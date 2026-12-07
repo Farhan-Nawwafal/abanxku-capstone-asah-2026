@@ -1,0 +1,3 @@
+Uji,selisih_RMSE,CI95_bawah,CI95_atas,model_lebih_baik_bermakna
+Regresi: RMSE model - RMSE konstanta (negatif = model lebih baik),-0.0012139126923829124,-0.004036752177477221,0.0014439056253773498,False
+Klasifikasi: ROC-AUC (0.5 = tebakan acak),0.5295639618076333,0.4907213310965713,0.5598820330812023,False
