@@ -1,0 +1,15 @@
+export async function api<T>(
+  path: string,
+  method = "GET",
+  data?: unknown,
+): Promise<T> {
+  const res = await fetch(`/api/${path}`, {
+    method,
+    headers: method === "GET" ? {} : { "Content-Type": "application/json" },
+    ...(method !== "GET" ? { body: JSON.stringify(data ?? {}) } : {}),
+  });
+  const result = await res.json();
+  if (!res.ok)
+    throw new Error(result.error ?? "Terjadi gangguan. Silakan coba lagi.");
+  return result as T;
+}

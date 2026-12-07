@@ -1,0 +1,82 @@
+# YONK JAYA Desktop
+
+YONK JAYA Desktop menyediakan aplikasi yang dapat dipasang melalui installer. Windows menggunakan `.exe`, macOS Apple Silicon menggunakan `.dmg`, dan Linux x64 menggunakan `.AppImage`.
+
+## Arsitektur data
+
+```mermaid
+flowchart LR
+  Desktop[Aplikasi desktop] -->|HTTPS + cookie sesi| Proxy[Nginx Proxy Manager]
+  Browser[Browser ponsel / komputer] -->|HTTPS + cookie sesi| Proxy
+  Proxy --> Next[Monolith Next.js]
+  Next --> DB[(PostgreSQL)]
+```
+
+PostgreSQL tetap berada di server bengkel. Installer tidak membawa salinan database, `DATABASE_URL`, akun PostgreSQL, atau kata sandi admin. Semua perangkat memakai server yang sama sehingga transaksi, stok, dan laporan tetap konsisten. Aplikasi memerlukan koneksi jaringan ke server; pencatatan offline dan sinkronisasi konflik tidak disediakan.
+
+Pola ini mempertahankan satu monolith Next.js beserta aturan akses, transaksi database, dan notifikasi yang juga digunakan aplikasi web. Port PostgreSQL tidak perlu dibuka ke internet. Detail server tersedia di [panduan deployment](DEPLOYMENT.md).
+
+## Memasang dan menghubungkan
+
+1. Unduh installer sesuai sistem operasi dari [GitHub Releases](https://github.com/alzakki624-afk/yonk-jaya/releases). Sebelum rilis bertag tersedia, hasil build ada pada artefak workflow **Desktop** di GitHub Actions.
+2. Cocokkan SHA-256 file dengan `SHA256SUMS` dari rilis yang sama. Di PowerShell: `Get-FileHash .\YONK-JAYA-1.0.0-win-x64.exe -Algorithm SHA256`.
+3. Jalankan installer lalu buka **YONK JAYA**.
+4. Isi origin HTTPS resmi bengkel, misalnya `https://bengkel.example.com`. Alamat ini disediakan pengelola server; jangan memasukkan alamat database atau kredensial.
+5. Masuk menggunakan akun yang telah diaktifkan admin. Hak akses kasir, montir, dan pemilik tetap diperiksa server.
+
+Menu **Aplikasi > Alamat server bengkel** membuka pengaturan koneksi. Pergantian server membersihkan penyimpanan sesi server sebelumnya pada perangkat tersebut. URL server tersimpan di direktori data aplikasi milik pengguna; kata sandi tidak disimpan pada file konfigurasi desktop.
+
+Unduhan PDF, XLSX, dan CSV dari `/api/export` menggunakan dialog simpan sistem. File tidak dijalankan atau dibuka otomatis. Tautan dashboard eksternal HTTPS dibuka melalui browser sistem setelah tujuan ditampilkan dan dikonfirmasi.
+
+## Build lokal
+
+Jalankan dari root repositori dengan Node.js 22.12 atau lebih baru:
+
+```powershell
+cd desktop
+npm ci
+npm run check
+npm run dist -- --win --x64
+npm run checksums
+```
+
+Installer berada di `desktop/dist/`. Build mengambil logo dan ilustrasi dari `public/icon.svg` serta `public/hero-dashboard.png`. `dist`, dependensi, dan aset hasil konversi tidak masuk Git. Package desktop mempunyai lockfile sendiri dan tidak mengubah dependensi runtime Next.js.
+
+Untuk menjalankan pengembangan terhadap server lokal:
+
+```powershell
+cd desktop
+npm ci
+npm run install:runtime
+npm run prepare:assets
+$env:YONK_DESKTOP_ALLOW_LOCAL_HTTP = "1"
+npm start
+```
+
+Masukkan `http://127.0.0.1:3000` ketika server pengembangan sudah berjalan. Pengecualian HTTP hanya berlaku bagi aplikasi yang **belum dipaketkan**, dengan flag di atas dan hostname loopback yang tepat. Installer tetap mewajibkan HTTPS, termasuk bila environment tersebut terpasang.
+
+## CI dan distribusi
+
+Workflow `.github/workflows/desktop.yml` memeriksa sintaks, kebijakan keamanan, audit dependensi, lalu membangun installer pada runner sistem operasi masing-masing. Semua build harus berhasil sebelum job rilis berjalan.
+
+Tag `desktop-v*` memicu publikasi installer dan checksum sebagai prerelease GitHub. Pastikan versi di `desktop/package.json` dan lockfile sudah disesuaikan sebelum membuat tag. Untuk versi awal:
+
+```powershell
+git tag desktop-v1.0.0
+git push origin desktop-v1.0.0
+```
+
+Repo privat memerlukan akses GitHub untuk mengunduh rilis. Publikasi untuk pengguna umum memerlukan kanal distribusi yang dapat diakses pengguna tersebut; workflow tidak mengubah visibilitas repositori.
+
+Paket awal belum memakai sertifikat code signing Windows atau Apple Developer notarization. Karena itu OS dapat menampilkan peringatan penerbit yang belum terverifikasi. Distribusi produksi memerlukan sertifikat, proses signing/notarization, serta pembaruan Electron rutin. Aplikasi tidak mengunduh atau menjalankan pembaruan otomatis; instal versi baru dari kanal rilis yang dipercaya.
+
+## Batas keamanan desktop
+
+- Halaman server berjalan tanpa Node.js, tanpa preload atau IPC desktop, dengan sandbox, context isolation, dan web security aktif.
+- Kamera, mikrofon, lokasi, perangkat, webview, dan pop-up tidak diberi akses.
+- Navigasi dan redirect pada jendela aplikasi dibatasi ke origin bengkel yang dikonfigurasi. Halaman setup lokal memakai CSP ketat dan memvalidasi pengirim IPC sampai ke frame utama.
+- Sertifikat TLS tidak valid tetap ditolak. Tautan `file:`, `javascript:`, custom protocol, dan URL yang membawa kredensial tidak boleh dibuka secara eksternal.
+- Unduhan dibatasi ke origin server, endpoint ekspor, tipe PDF/XLSX/CSV, dan ukuran maksimum 25 MiB. Redirect unduhan ke origin lain ditolak.
+- Perubahan server menghapus sesi lokal lama. Sesudah memakai komputer bersama, keluar dari akun melalui aplikasi web sebelum menutup jendela.
+
+Kontrol tersebut mengikuti [panduan keamanan Electron](https://www.electronjs.org/docs/latest/tutorial/security). Keamanan data tetap bergantung pada autentikasi dan otorisasi server, pembaruan dependensi, konfigurasi HTTPS, backup, dan pengelolaan perangkat pengguna.

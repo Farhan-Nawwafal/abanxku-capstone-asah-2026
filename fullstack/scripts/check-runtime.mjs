@@ -1,0 +1,98 @@
+import "dotenv/config";
+import { chromium, expect } from "@playwright/test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
+const dev = process.argv.includes("--dev");
+const base = process.env.APP_URL || "http://localhost:3000";
+const browser = await chromium.launch({
+  channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+  headless: true,
+});
+const context = await browser.newContext({ reducedMotion: "reduce" });
+const page = await context.newPage();
+page.setDefaultTimeout(60000);
+const errors = [],
+  results = [];
+page.on("pageerror", (error) => errors.push(error.message));
+page.on("console", (message) => {
+  if (
+    message.type() === "error" &&
+    /content security policy|refused to/i.test(message.text())
+  )
+    errors.push(message.text());
+});
+try {
+  await page.goto(base + "/login");
+  await page
+    .getByLabel("Alamat email", { exact: true })
+    .fill(process.env.SEED_ADMIN_EMAIL);
+  await page
+    .locator('input[type="password"]')
+    .fill(process.env.SEED_ADMIN_PASSWORD);
+  const [login] = await Promise.all([
+    page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === "/api/auth/login" &&
+        response.request().method() === "POST",
+    ),
+    page.getByRole("button", { name: "Masuk ke bengkel" }).click(),
+  ]);
+  assert.equal(login.status(), 200, "Login fixture harus berhasil");
+  await page.waitForURL("**/dashboard");
+  await page.goto(base + "/analisis");
+  await expect(page.locator(".analytics-kpi")).toHaveCount(6);
+  await expect(page.locator(".chart-grid > *")).toHaveCount(8);
+  await expect(
+    page.getByText("Pembaruan langsung aktif", { exact: false }),
+  ).toBeVisible();
+  results.push("login, halaman analisis 6 KPI / 8 visual, SSE tersambung");
+  assert.ok(
+    await page.evaluate(
+      () => matchMedia("(prefers-reduced-motion: reduce)").matches,
+    ),
+  );
+  if (!dev) {
+    await page.evaluate(() => navigator.serviceWorker.ready);
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    const cached = await page.evaluate(async () => {
+      const entries = await Promise.all(
+        (await caches.keys()).map(async (name) => {
+          return (await (await caches.open(name)).keys()).map(
+            (request) => new URL(request.url).pathname,
+          );
+        }),
+      );
+      return entries.flat();
+    });
+    assert.deepEqual(cached, ["/offline.html"]);
+    await context.setOffline(true);
+    await page.goto(base + "/dashboard");
+    await expect(
+      page.getByRole("heading", { name: "Koneksi sedang terputus." }),
+    ).toBeVisible();
+    assert.equal(await page.locator(".analytics-kpi").count(), 0);
+    await context.setOffline(false);
+    await page.getByRole("link", { name: "Coba hubungkan kembali" }).click();
+    // Streaming navigation can briefly contain both the loading fallback and
+    // the hidden completed tree. Wait for the actual workspace to settle.
+    await expect(page.locator("main.page-enter")).toBeVisible({
+      timeout: 15000,
+    });
+    await expect(page.locator("main")).toHaveCount(1);
+    results.push(
+      "cache hanya pemberitahuan publik, fallback offline dan pemulihan koneksi",
+    );
+  }
+  assert.deepEqual(errors, []);
+  console.log(
+    `${dev ? "Development" : "Production"} runtime: PASS (${results.length} groups)`,
+  );
+} finally {
+  await fs.mkdir(".work/qa", { recursive: true });
+  await fs.writeFile(
+    `.work/qa/runtime-${dev ? "dev" : "production"}.json`,
+    JSON.stringify({ results, errors }, null, 2),
+  );
+  await browser.close();
+}

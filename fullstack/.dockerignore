@@ -1,0 +1,27 @@
+node_modules
+.next
+.git
+.env*
+!.env.example
+.work
+Dokumen Capstone
+PERINTAH PERBAIKAN.txt
+artifacts
+docs/previews
+*.log
+*.tsbuildinfo
+*.zip
+**/__pycache__
+.agents
+AGENTS.md
+docs/audit
+docs/SOURCE-STATES.md
+docs/UI-REVISION.md
+docs/CAPSTONE-CHECKLIST.md
+docs/AI-AND-TIMELINE.md
+scripts/audit_sources.py
+scripts/document-audit.py
+
+desktop
+streamlit
+.vscode

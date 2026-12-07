@@ -1,0 +1,16 @@
+node_modules
+src/generated
+.next
+.work
+Dokumen Capstone
+artifacts
+data/*.json
+docs/audit/*.json
+docs/previews
+prisma/migrations
+.agents
+AGENTS.md
+docs/SOURCE-STATES.md
+docs/UI-REVISION.md
+docs/CAPSTONE-CHECKLIST.md
+docs/AI-AND-TIMELINE.md

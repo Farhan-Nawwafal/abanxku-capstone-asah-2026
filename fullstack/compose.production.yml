@@ -1,0 +1,119 @@
+services:
+  redis:
+    image: redis:7-alpine
+    profiles: [redis]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
+    restart: unless-stopped
+    networks: [backend]
+    volumes: [redisdata:/data]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+  db:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: yonk_jaya
+      POSTGRES_USER: yonk_jaya
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Required}
+      TZ: Asia/Jakarta
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [backend]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U yonk_jaya -d yonk_jaya"]
+      interval: 5s
+      timeout: 3s
+      retries: 15
+  migrate:
+    image: ${MIGRATION_IMAGE:?Required image tag ending in -migrate}
+    env_file: .env.production
+    environment:
+      DATABASE_URL: ${MIGRATION_DATABASE_URL:?Required administrator connection for migrations only}
+    networks: [backend]
+    depends_on:
+      db: { condition: service_healthy }
+    restart: "no"
+  app:
+    image: ${APP_IMAGE:?Required immutable application image tag}
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      HOSTNAME: 0.0.0.0
+      PORT: 3000
+      DATABASE_URL: ${DATABASE_URL:?Required restricted runtime database connection}
+      APP_URL: ${APP_URL:?Required public HTTPS origin}
+      DEMO_DATA: ${DEMO_DATA:-false}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_FROM: ${SMTP_FROM:-}
+      SSE_DATABASE_URL: ${SSE_DATABASE_URL:-}
+      RATE_LIMIT_REDIS_URL: ${RATE_LIMIT_REDIS_URL:-}
+      MODEL_SERVICE_URL: ${MODEL_SERVICE_URL:-}
+      MODEL_EXECUTABLE: ${MODEL_EXECUTABLE:-}
+    networks:
+      backend: {}
+      proxy:
+        aliases: [nextjs-app]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:3000/api/health/ready',{signal:AbortSignal.timeout(4000)}).then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))",
+        ]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+  model-worker:
+    profiles: [model]
+    image: ${MODEL_WORKER_IMAGE:-${MIGRATION_IMAGE}}
+    command:
+      ["node", "node_modules/tsx/dist/cli.mjs", "scripts/model-worker.ts"]
+    user: node
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      DATABASE_URL: ${DATABASE_URL:?Required restricted runtime connection}
+      MODEL_SERVICE_URL: ${MODEL_SERVICE_URL:-}
+      MODEL_EXECUTABLE: ${MODEL_EXECUTABLE:-}
+      MODEL_ARGS: ${MODEL_ARGS:-[]}
+      MODEL_QUEUE_REDIS_URL: ${MODEL_QUEUE_REDIS_URL:-}
+    volumes:
+      - ./models:/models:ro
+    networks: [backend]
+    depends_on:
+      migrate: { condition: service_completed_successfully }
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    read_only: true
+    tmpfs: ["/tmp:rw,noexec,nosuid,size=64m"]
+    mem_limit: 1g
+    cpus: 1.0
+    pids_limit: 64
+
+networks:
+  backend:
+    internal: true
+  proxy:
+    external: true
+    name: ${PROXY_NETWORK:-nginx-proxy-manager_default}
+volumes:
+  redisdata:
+  pgdata:

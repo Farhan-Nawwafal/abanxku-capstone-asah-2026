@@ -1,0 +1,181 @@
+import "dotenv/config";
+import { chromium, expect } from "@playwright/test";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+const base = process.env.APP_URL;
+if (!base?.endsWith(":3100"))
+  throw new Error("Use the isolated UI test runner.");
+const browser = await chromium.launch({
+  channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+  headless: true,
+});
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 1000 },
+  reducedMotion: "reduce",
+});
+const page = await context.newPage();
+page.setDefaultTimeout(15000);
+const results = [],
+  errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+const api = async (path, method = "GET", data) => {
+  const r = await context.request.fetch(base + "/api/" + path, {
+    method,
+    data,
+    headers: { Origin: base, "Content-Type": "application/json" },
+  });
+  return { status: r.status(), body: await r.json() };
+};
+const pass = (name) => {
+  results.push(name);
+  console.log("PASS " + name);
+};
+try {
+  await api("auth/login", "POST", {
+    email: process.env.SEED_ADMIN_EMAIL,
+    password: process.env.SEED_ADMIN_PASSWORD,
+  });
+  const dialog = page.getByRole("dialog");
+  await page.goto(base + "/stok");
+  await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
+  await page.locator(".master-row").first().click();
+  await page
+    .getByRole("button", { name: "Pindahkan barang", exact: true })
+    .click();
+  await dialog.getByLabel("Lokasi tujuan", { exact: true }).fill("Rak QA-2");
+  await dialog.getByRole("button", { name: "Simpan lokasi baru" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByRole("button", { name: "Riwayat stok", exact: true }).click();
+  await expect(dialog).toContainText("Rak QA-2");
+  await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+  await page
+    .getByRole("button", { name: "Lihat peta rak", exact: true })
+    .click();
+  await expect(dialog).toContainText("Rak QA-2");
+  await page.screenshot({
+    path: "docs/previews/peta-rak-modal.png",
+    fullPage: true,
+    caret: "initial",
+  });
+  await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+  await page.getByRole("button", { name: "Ubah barang", exact: true }).click();
+  await dialog.getByLabel("Batas minimum").fill("6");
+  await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
+  await expect(dialog).toHaveCount(0);
+  assert.equal(
+    (await api("snapshot")).body.products.find((p) => p.sku === "QA-001")
+      .minStock,
+    6,
+  );
+  pass("pindah rak, riwayat, peta rak dan edit barang");
+
+  await page.goto(base + "/montir");
+  await page
+    .getByRole("button", { name: "Tambah montir", exact: true })
+    .click();
+  await dialog.getByLabel("Nama montir").fill("Montir QA hari sepi");
+  await dialog.getByLabel("Keahlian utama").fill("Servis ringan");
+  await dialog.getByRole("button", { name: "Simpan montir" }).click();
+  await expect(dialog).toHaveCount(0);
+  await page.getByLabel("Cari montir").fill("Montir QA hari sepi");
+  await page.locator(".master-row").first().click();
+  await page.getByRole("button", { name: "Bayar ongkos", exact: true }).click();
+  await dialog.getByLabel("Tambahan / bonus (Rp)").fill("5000");
+  await page.screenshot({
+    path: "docs/previews/ongkos-modal.png",
+    fullPage: true,
+    caret: "initial",
+  });
+  await dialog.getByRole("button", { name: "Konfirmasi bayar ongkos" }).click();
+  await expect(dialog).toHaveCount(0);
+  const mechanic = (await api("snapshot")).body.mechanics.find(
+    (m) => m.name === "Montir QA hari sepi",
+  );
+  assert.equal(mechanic.wages[0].total, 40000);
+  pass("tambah montir dan pembayaran minimum Rp35.000 + bonus");
+
+  await page.goto(base + "/keuangan");
+  await page
+    .locator(".page-heading")
+    .getByRole("button", { name: "Catat transaksi", exact: true })
+    .click();
+  await dialog.getByLabel("Jenis transaksi").selectOption("EXPENSE");
+  await dialog
+    .getByLabel("Kategori", { exact: true })
+    .selectOption("Operasional");
+  await dialog.getByLabel("Nominal (Rp)").fill("20000");
+  await dialog.getByLabel("Keterangan").fill("Pembelian alat uji UI");
+  await dialog.getByRole("button", { name: "Simpan transaksi" }).click();
+  await expect(dialog).toHaveCount(0);
+  assert.ok(
+    (await api("snapshot")).body.cash.some(
+      (e) => e.description === "Pembelian alat uji UI" && e.amount === 20000,
+    ),
+  );
+  const exported = await context.request.get(base + "/api/export");
+  assert.equal(exported.status(), 200);
+  assert.ok((await exported.text()).includes("Pembelian alat uji UI"));
+  await page
+    .getByRole("button", { name: "Pilih rentang", exact: true })
+    .click();
+  await expect(dialog).toContainText("Pilih rentang tanggal");
+  await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+  pass("form kas, rentang dan ekspor CSV");
+
+  await page
+    .getByRole("button", { name: "Tutup kas hari ini", exact: true })
+    .click();
+  const snapshot = (await api("snapshot")).body;
+  const expected = snapshot.cash
+    .filter((e) => e.method === "CASH")
+    .reduce((n, e) => n + (e.kind === "INCOME" ? e.amount : -e.amount), 0);
+  await dialog.getByLabel("Jumlah uang fisik (Rp)").fill(String(expected));
+  await dialog
+    .getByLabel("Catatan selisih / penutupan")
+    .fill("Penutupan database pengujian UI");
+  await page.screenshot({
+    path: "docs/previews/tutup-kas-modal.png",
+    fullPage: true,
+    caret: "initial",
+  });
+  await dialog.getByRole("button", { name: "Konfirmasi tutup kas" }).click();
+  await expect(dialog).toHaveCount(0);
+  assert.equal((await api("snapshot")).body.closes[0].difference, 0);
+  assert.equal(
+    (
+      await api("cash", "POST", {
+        kind: "EXPENSE",
+        category: "Operasional",
+        description: "Ditolak",
+        amount: 1000,
+        date: snapshot.today,
+        method: "CASH",
+      })
+    ).status,
+    409,
+  );
+  pass("tutup kas UI dan penolakan perubahan periode tertutup");
+  // Public handoff screenshots use fixture identity, never the local owner's profile.
+  await page.goto(base + "/pengaturan");
+  await page.getByLabel("Nama lengkap", { exact: true }).waitFor();
+  for (const width of [1440, 834, 390]) {
+    await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
+    await page.screenshot({
+      path: `docs/previews/pengaturan-${width}.png`,
+      fullPage: true,
+      caret: "initial",
+    });
+  }
+  assert.equal(errors.length, 0);
+} catch (error) {
+  await page
+    .screenshot({ path: ".work/qa/secondary-failure.png", fullPage: true })
+    .catch(() => {});
+  throw error;
+} finally {
+  await fs.writeFile(
+    ".work/qa/secondary-report.json",
+    JSON.stringify({ results, errors }, null, 2),
+  );
+  await browser.close();
+}
