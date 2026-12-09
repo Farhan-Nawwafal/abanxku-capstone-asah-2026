@@ -99,7 +99,8 @@ export async function processModelJob() {
         skipDuplicates: true,
       });
     });
-  } catch {
+  } catch (error) {
+    console.log(error);
     await db.$transaction(async (tx) => {
       await setSystemActor(tx);
       await tx.modelJob.updateMany({

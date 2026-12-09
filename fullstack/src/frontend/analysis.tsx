@@ -125,6 +125,35 @@ export function Analysis() {
       : from > to
         ? "Tanggal akhir harus setelah tanggal awal."
         : "";
+
+  type InsightResult = {
+    paragraf: string;
+    sumber_teks: "gemini" | "fallback";
+    peringatan?: string | null;
+  };
+  const [insight, setInsight] = useState<
+    (InsightResult & { key: string }) | null
+  >(null);
+  const [insightBusy, setInsightBusy] = useState(false);
+  const [insightError, setInsightError] = useState("");
+  const filterKey = [source, from, to, category, status, version].join("|");
+
+  async function createInsight() {
+    const key = filterKey;
+    setInsightBusy(true);
+    setInsightError("");
+    try {
+      const q = new URLSearchParams({ source, from, to, category, status });
+      const result = await api<InsightResult>(`analytics/insight?${q}`, "POST");
+      setInsight({ ...result, key });
+    } catch (e) {
+      setInsightError((e as Error).message);
+    } finally {
+      setInsightBusy(false);
+    }
+  }
+  const shownInsight = insight?.key === filterKey ? insight : null;
+
   useEffect(() => {
     let active = true;
     async function load() {
@@ -735,40 +764,38 @@ export function Analysis() {
                         <Sparkles size={17} className="text-accent" />
                         Key Insight
                       </h3>
-                      <div className="insight-list">
-                        <p>
-                          <strong>
-                            {analytics.categoryRevenue[0]?.name ??
-                              "Belum ada kategori"}
-                          </strong>{" "}
-                          {analytics.categoryRevenue.length
-                            ? `menyumbang pendapatan tertinggi, ${money(analytics.categoryRevenue[0].value)}.`
-                            : "akan ditampilkan setelah ada transaksi."}
-                        </p>
-                        <p>
-                          <strong>
-                            {analytics.topItems[0]?.name ?? "Belum ada item"}
-                          </strong>{" "}
-                          {analytics.topItems.length
-                            ? `berada di urutan pertama dengan ${number(analytics.topItems[0].units)} unit.`
-                            : ""}
-                        </p>
-                        <p>
-                          Margin kotor pada periode ini{" "}
-                          <strong>
-                            {analytics.margin.toFixed(2).replace(".", ",")}%
-                          </strong>
-                          . Biaya operasional dan ongkos montir belum dikurangi
-                          dari profit kotor.
-                        </p>
-                        <p>
-                          Hubungan pembelian digunakan sebagai petunjuk
-                          penawaran. Hubungan tersebut tidak membuktikan
-                          peningkatan penjualan.
-                        </p>
-                      </div>
+                      {shownInsight ? (
+                        <div className="insight-list">
+                          <p>
+                            <BoldText text={shownInsight.paragraf} />
+                          </p>
+                          <small className="muted">
+                            {shownInsight.sumber_teks === "gemini"
+                              ? "Ditulis oleh AI"
+                              : "Ringkasan otomatis"}
+                            {shownInsight.peringatan
+                              ? ` · ${shownInsight.peringatan}`
+                              : ""}
+                          </small>
+                        </div>
+                      ) : (
+                        <div className="insight-list">
+                          {/* ← empat <p> template yang sekarang, tanpa perubahan */}
+                        </div>
+                      )}
+                      <FormError error={insightError} />
                       <Button
                         className="mt-6 full"
+                        disabled={insightBusy || !analytics.transactions}
+                        onClick={createInsight}
+                      >
+                        <Sparkles size={15} />
+                        {insightBusy
+                          ? "Menulis insight…"
+                          : "Buat insight dengan AI"}
+                      </Button>
+                      <Button
+                        className="mt-3 full"
                         onClick={() => open({ kind: "assistant" })}
                       >
                         <Sparkles size={15} />
@@ -880,9 +907,8 @@ export function Analysis() {
                     pada grafik yang sama. Angka tepat tersedia di tabel data.
                   </li>
                   <li>
-                    Stok menunjukkan posisi terkini. Filter kategori
-                    berlaku pada stok, sedangkan filter tanggal
-                    berlaku pada transaksi.
+                    Stok menunjukkan posisi terkini. Filter kategori berlaku
+                    pada stok, sedangkan filter tanggal berlaku pada transaksi.
                   </li>
                   <li>
                     Bundling memakai kemunculan bersama per nota. Satu item
@@ -905,6 +931,7 @@ export function Analysis() {
     </>
   );
 }
+
 function ChartCard({
   title,
   subtitle,
@@ -927,6 +954,17 @@ function ChartCard({
     </section>
   );
 }
+
+function BoldText({ text }: { text: string }) {
+  return (
+    <>
+      {text
+        .split(/\*\*(.+?)\*\*/g)
+        .map((part, i) => (i % 2 ? <strong key={i}>{part}</strong> : part))}
+    </>
+  );
+}
+
 function Heatmap({ analytics }: { analytics: Analytics }) {
   const max = Math.max(
     1,

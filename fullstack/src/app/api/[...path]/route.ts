@@ -3,6 +3,7 @@ import { readPhoto, savePhoto } from "@/backend/photos";
 import { payrollQuote, payrollHistory } from "@/backend/payroll-query";
 import { assistantRequest, assistantResult } from "@/backend/model-jobs";
 import { setSystemActor } from "@/backend/row-access";
+import { keyInsight } from "@/backend/key-insights";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z, ZodError } from "zod";
@@ -37,6 +38,25 @@ import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
+
+function analyticsFilters(q: URLSearchParams) {
+  const source = q.get("source") === "live" ? "live" : "historical";
+  const from = dateSchema.parse(
+    q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
+  );
+  const to = dateSchema.parse(
+    q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
+  );
+  if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
+    throw new AppError("Pilih rentang tanggal yang valid, maksimal 10 tahun.");
+  return {
+    source,
+    from,
+    to,
+    category: q.get("category") ?? "",
+    status: q.get("status") ?? "all",
+  };
+}
 
 async function handle(req: NextRequest, context: Context) {
   const release = acquireRequest();
@@ -267,27 +287,7 @@ async function handle(req: NextRequest, context: Context) {
       return json(await service.snapshot(user.role, user.id));
     if (method === "GET" && route === "analytics") {
       await requireUser(["OWNER", "CASHIER"]);
-      const q = req.nextUrl.searchParams;
-      const source = q.get("source") === "live" ? "live" : "historical";
-      const from = dateSchema.parse(
-        q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
-      );
-      const to = dateSchema.parse(
-        q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
-      );
-      if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
-        throw new AppError(
-          "Pilih rentang tanggal yang valid, maksimal 10 tahun.",
-        );
-      return json(
-        await analytics({
-          source,
-          from,
-          to,
-          category: q.get("category") ?? "",
-          status: q.get("status") ?? "all",
-        }),
-      );
+      return json(await analytics(analyticsFilters(req.nextUrl.searchParams)));
     }
     if (path[0] === "users") {
       await requireUser(["OWNER"]);
@@ -442,6 +442,20 @@ async function handle(req: NextRequest, context: Context) {
         },
       });
     }
+
+    if (method === "POST" && route === "analytics/insight") {
+      await requireUser(["OWNER", "CASHIER"]);
+      await rateLimit("insight", user.id, 10);
+      const filters = analyticsFilters(req.nextUrl.searchParams);
+      try {
+        return json(await keyInsight(filters));
+      } catch {
+        throw new AppError(
+          "Insight AI belum dapat dibuat. Pastikan layanan model menyala, lalu coba lagi.",
+        );
+      }
+    }
+
     if (path[0] === "products") {
       if (method === "POST" && path.length === 1)
         return json(await service.createProduct(body, user.id), 201);
