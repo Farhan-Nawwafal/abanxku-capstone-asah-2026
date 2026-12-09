@@ -20,10 +20,12 @@ try:  # .env hanya untuk pengembangan lokal
 except ImportError:  # pragma: no cover
     pass
 
-from .genai_service import StockSummaryGenerator
+from .genai_service import (INSIGHT_SYSTEM_PROMPT, StockSummaryGenerator, build_insight_prompt,
+                            insight_fallback, insight_valid)
 from .model_service import ModelNotLoaded, ModelService
-from .schemas import (DemandResponse, HealthResponse, ItemInput, LarisResponse, RestockInput,
-                      RestockResponse, StockSummaryRequest, StockSummaryResponse)
+from .schemas import (DemandResponse, HealthResponse, ItemInput, KeyInsightRequest, KeyInsightResponse,
+                      LarisResponse, RestockInput, RestockResponse, StockSummaryRequest,
+                      StockSummaryResponse)
 
 log = logging.getLogger("api")
 
@@ -129,6 +131,18 @@ def create_app(model_service: ModelService | None = None,
         res = gen.generate(rows)
         return StockSummaryResponse(ringkasan=res.text, sumber_teks=res.source, peringatan=res.warning,
                                     model_genai=res.model, items=rows)
+
+    @app.post("/generate/key-insights", response_model=KeyInsightResponse, tags=["generatif"])
+    def key_insights(req: KeyInsightRequest):
+        d = req.model_dump(mode="json")
+        fallback = insight_fallback(d)
+        if req.transaksi == 0:  # tidak ada yang perlu dinarasikan; hemat panggilan Gemini
+            return KeyInsightResponse(paragraf=fallback, sumber_teks="fallback",
+                                      peringatan="Tidak ada transaksi pada periode ini.")
+        res = gen.generate_text(build_insight_prompt(d), INSIGHT_SYSTEM_PROMPT, fallback,
+                                validate=insight_valid, max_tokens=600)
+        return KeyInsightResponse(paragraf=res.text, sumber_teks=res.source, peringatan=res.warning,
+                                  model_genai=res.model)
 
     return app
 
