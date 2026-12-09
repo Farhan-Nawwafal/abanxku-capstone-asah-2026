@@ -83,6 +83,7 @@ try {
     "runtime SQL role can read application tables but cannot migrate, create tables or truncate",
   );
   const auth = await account();
+  assert.equal((await api("analytics?source=live", auth.token)).status, 403);
   for (const wrong of [
     "a",
     "1",
@@ -197,7 +198,10 @@ try {
 
   // Seed distinct authenticated sessions so the workload measures normal API/SSE use, not password hashing.
   const clients = [];
-  for (let i = 0; i < 100; i++) clients.push(await account());
+  for (let i = 0; i < 100; i++) {
+    const role = i === 0 ? "OWNER" : "CASHIER";
+    clients.push({ ...(await account(role)), role });
+  }
   const open = async (client) => {
     const abort = new AbortController();
     streams.push(abort);
@@ -231,17 +235,23 @@ try {
   const start = performance.now();
   await Promise.all(
     clients.map(async (client) => {
-      for (let i = 0; i < 5; i++) {
+      const routes = [
+        "snapshot",
+        "notifications",
+        "sales",
+        client.role === "OWNER" ? "analytics?source=live" : "finance/history",
+        "snapshot",
+      ];
+      for (const route of routes) {
         const at = performance.now();
-        const response = await api(
-          i % 2 ? "analytics?source=live" : "snapshot",
-          client.token,
-        );
+        const response = await api(route, client.token);
         const body = await response.json();
         duration.push(performance.now() - at);
         statuses[response.status] = (statuses[response.status] ?? 0) + 1;
         if (response.status !== 200)
-          report.errors.push(`HTTP ${response.status}: ${body.error}`);
+          report.errors.push(
+            `${client.role} GET ${route}: HTTP ${response.status} ${body.error}`,
+          );
         assert.equal(response.headers.get("cache-control"), "no-store");
       }
     }),
@@ -256,7 +266,7 @@ try {
     p95Ms: Math.round(duration[Math.floor(duration.length * 0.95)]),
     elapsedMs: Math.round(performance.now() - start),
     postgresConnections: postgres.rows,
-    note: "Local Windows production build; seeded small dataset; not a claim about VPS capacity or sustained global traffic.",
+    note: "Production build with an isolated test database, one owner and 99 cashiers.",
   };
   assert.deepEqual(statuses, { 200: 500 });
   pass(

@@ -10,13 +10,24 @@ import {
   Send,
   Sparkles,
   Printer,
+  Check,
+  Clock3,
+  Ban,
   Download,
   ShieldCheck,
   Info,
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { StockAttention } from "./stock-attention";
-import { Modal, Button, Field, FormError, Badge, Pagination } from "./ui";
+import {
+  DateInput,
+  Modal,
+  Button,
+  Field,
+  FormError,
+  Badge,
+  Pagination,
+} from "./ui";
 import { assistantPrompts, type ModelOutput } from "@/lib/model-contract";
 import { api } from "@/lib/client";
 import { money, dateLabel, timeLabel } from "@/lib/format";
@@ -198,7 +209,7 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
         wide
         onClose={close}
       >
-        <RackMap initial={product?.location} />
+        <RackMap initial={request.location ?? product?.location} />
       </Modal>
     );
   if (kind === "mechanic" && user.role === "OWNER")
@@ -240,9 +251,8 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
               </select>
             </Field>
             <Field label="Tanggal">
-              <input
+              <DateInput
                 name="date"
-                type="date"
                 required
                 defaultValue={data.today}
                 max={data.today}
@@ -407,7 +417,9 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
         description={
           sale.status === "PAID"
             ? "Pembayaran berhasil. Nota dapat dicetak melalui peramban."
-            : "Ini adalah draf, bukan bukti pembayaran."
+            : sale.status === "VOID"
+              ? "Nota ini telah dibatalkan."
+              : "Pembayaran untuk nota ini belum diterima."
         }
         onClose={close}
       >
@@ -424,6 +436,17 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
   return null;
 }
 function ProductForm({ product }: { product?: Product }) {
+  const { data } = useWorkshop();
+  const categories = [
+    ...new Set(
+      data.products
+        .map((item) => item.category)
+        .concat(product?.category ?? [])
+        .filter(Boolean),
+    ),
+  ].sort((a, b) => a.localeCompare(b, "id"));
+  const [category, setCategory] = useState(product?.category ?? "");
+  const [custom, setCustom] = useState(!categories.length);
   const [buy, setBuy] = useState(product?.buyPrice ?? 0);
   const [sell, setSell] = useState(product?.sellPrice ?? 0);
   return (
@@ -460,32 +483,39 @@ function ProductForm({ product }: { product?: Product }) {
             />
           </Field>
           <Field label="Kategori">
-            <input
-              name="category"
+            <select
               required
-              maxLength={60}
-              defaultValue={product?.category}
-              placeholder="Contoh: Oli"
-              list="category-list"
-            />
-            <datalist id="category-list">
-              {[
-                "Oli",
-                "Mesin",
-                "Cvt",
-                "Kelistrikan",
-                "Ban",
-                "Rem",
-                "Aki",
-                "Spare Part Umum",
-                "Seal & Paking",
-                "Suspensi",
-                "Filter",
-              ].map((c) => (
-                <option key={c}>{c}</option>
+              value={custom ? "__new" : category}
+              name={custom ? undefined : "category"}
+              onChange={(event) => {
+                setCustom(
+                  event.target.selectedIndex ===
+                    event.target.options.length - 1,
+                );
+                setCategory(event.target.value);
+              }}
+            >
+              <option value="" disabled>
+                Pilih kategori
+              </option>
+              {categories.map((name) => (
+                <option key={name} value={name}>
+                  {name}
+                </option>
               ))}
-            </datalist>
+              <option value="__new">Tambah kategori baru...</option>
+            </select>
           </Field>
+          {custom && (
+            <Field label="Nama kategori baru">
+              <input
+                required
+                name="category"
+                maxLength={60}
+                placeholder="Nama kategori"
+              />
+            </Field>
+          )}
           <Field label="Satuan">
             <select name="unit" defaultValue={product?.unit ?? "pcs"}>
               {["pcs", "botol", "set", "liter", "pasang"].map((x) => (
@@ -617,9 +647,8 @@ function ReceiveForm({ product }: { product: Product }) {
           </Field>
         </div>
         <Field label="Tanggal pembelian">
-          <input
+          <DateInput
             name="date"
-            type="date"
             required
             defaultValue={data.today}
             max={data.today}
@@ -761,6 +790,7 @@ function RackMap({ initial }: { initial?: string }) {
           <button
             key={l}
             className={`rack ${selected === l ? "active" : ""}`}
+            aria-pressed={selected === l}
             onClick={() => setSelected(l)}
           >
             <BoxesIcon />
@@ -817,6 +847,24 @@ function BoxesIcon() {
 }
 function MechanicForm({ mechanic }: { mechanic?: Mechanic }) {
   const [cycle, setCycle] = useState<PayCycle>(mechanic?.payCycle ?? "DAILY");
+  const [deleting, setDeleting] = useState(false);
+  if (mechanic && deleting)
+    return (
+      <ActionForm
+        label="Ya, hapus profil"
+        danger
+        action={() => api("mechanics/" + mechanic.id, "DELETE")}
+      >
+        <p>
+          Hapus profil {mechanic.name}? Profil harus bebas dari akun, pekerjaan,
+          dan pembayaran ongkos. Untuk menyimpan riwayatnya, gunakan status
+          Nonaktif.
+        </p>
+        <Button type="button" onClick={() => setDeleting(false)}>
+          Kembali ke profil
+        </Button>
+      </ActionForm>
+    );
   return (
     <ActionForm
       label="Simpan montir"
@@ -886,12 +934,17 @@ function MechanicForm({ mechanic }: { mechanic?: Mechanic }) {
           </Field>
         ))}
         {mechanic && (
-          <Field label="Status profil">
-            <select name="active" defaultValue={String(mechanic.active)}>
-              <option value="true">Aktif</option>
-              <option value="false">Nonaktif</option>
-            </select>
-          </Field>
+          <>
+            <Field label="Status profil">
+              <select name="active" defaultValue={String(mechanic.active)}>
+                <option value="true">Aktif</option>
+                <option value="false">Nonaktif</option>
+              </select>
+            </Field>
+            <Button type="button" onClick={() => setDeleting(true)}>
+              Hapus profil montir
+            </Button>
+          </>
         )}
       </div>
       <div className="info-box mt-5">
@@ -941,8 +994,7 @@ function WageForm({
           label="Tanggal dalam periode"
           hint="Pilih tanggal yang termasuk dalam periode kerja yang ingin dibayar."
         >
-          <input
-            type="date"
+          <DateInput
             required
             value={date}
             max={data.today}
@@ -1020,9 +1072,8 @@ function ExportForm({ filters }: { filters?: Record<string, string> }) {
     <form action="/api/export" method="get" target="_blank" rel="noopener">
       <div className="form-grid">
         <Field label="Tanggal mulai">
-          <input
+          <DateInput
             name="from"
-            type="date"
             required
             max={to}
             value={from}
@@ -1030,9 +1081,8 @@ function ExportForm({ filters }: { filters?: Record<string, string> }) {
           />
         </Field>
         <Field label="Tanggal akhir">
-          <input
+          <DateInput
             name="to"
-            type="date"
             required
             min={from}
             value={to}
@@ -1221,16 +1271,16 @@ function ExistingPayment({ sale }: { sale: Sale }) {
 }
 function Receipt({ sale }: { sale: Sale }) {
   const { data } = useWorkshop();
+  const paid = sale.status === "PAID";
+  const voided = sale.status === "VOID";
+  const StatusIcon = paid ? Check : voided ? Ban : Clock3;
   return (
     <div className="receipt">
       <div className="align-right">
-        <Badge tone={sale.status === "PAID" ? "success" : "warning"}>
-          {sale.status === "PAID"
-            ? "LUNAS"
-            : sale.status === "VOID"
-              ? "DIBATALKAN"
-              : "DRAF"}
-        </Badge>
+        <span className="receipt-status">
+          <StatusIcon size={15} aria-hidden="true" />
+          {paid ? "LUNAS" : voided ? "DIBATALKAN" : "BELUM LUNAS"}
+        </span>
       </div>
       <h2>YONK JAYA</h2>
       <p className="small">
@@ -1263,7 +1313,7 @@ function Receipt({ sale }: { sale: Sale }) {
           <tr>
             <th>Barang / jasa</th>
             <th className="numeric">Jumlah</th>
-            <th className="numeric">Jumlah</th>
+            <th className="numeric">Subtotal</th>
           </tr>
         </thead>
         <tbody>
@@ -1422,8 +1472,8 @@ export function Assistant() {
             <div className="chat-welcome">
               <h3>Ada yang ingin Anda cek?</h3>
               <p>
-                Mulai dari barang yang menipis, lokasi sparepart, atau
-                ringkasan kondisi bengkel hari ini.
+                Mulai dari barang yang menipis, lokasi sparepart, atau ringkasan
+                kondisi bengkel hari ini.
               </p>
               <small>
                 Jawaban otomatis memakai data yang dapat diakses akun Anda.

@@ -1,5 +1,5 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Plus,
@@ -13,6 +13,7 @@ import {
   Save,
   UserRound,
 } from "lucide-react";
+import { availability } from "@/lib/service-work";
 import { useWorkshop } from "./workshop";
 import { InvoiceList, OperatingKpis } from "./overview";
 import { Button, Field, Modal, FormError, Badge, Empty } from "./ui";
@@ -45,16 +46,33 @@ export function Cashier() {
   const [plate, setPlate] = useState("");
   const [notes, setNotes] = useState("");
   const [discount, setDiscount] = useState(0);
+  const assignable = data.mechanics
+    .filter((m) => m.active)
+    .sort((a, b) => {
+      const load = (m: typeof a) =>
+        m.workload.waiting + m.workload.working + m.workload.finishing;
+      return (
+        Number(load(a) > 0) - Number(load(b) > 0) ||
+        load(a) - load(b) ||
+        b.workload.finishing - a.workload.finishing ||
+        a.name.localeCompare(b.name, "id")
+      );
+    });
+  const hasService = cart.some((line) => line.kind === "service");
   const [service, setService] = useState(false);
   const [serviceForm, setServiceForm] = useState({
     name: "Servis ringan",
     price: 50000,
-    mechanicId: data.mechanics[0]?.id ?? "",
+    mechanicId: assignable[0]?.id ?? "",
     wage: 25000,
     difficulty: "Ringan" as "Ringan" | "Sedang" | "Berat",
   });
   const [pay, setPay] = useState(false);
   const [mobileCart, setMobileCart] = useState(false);
+  const cartHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (mobileCart) cartHeading.current?.focus();
+  }, [mobileCart]);
   const [discard, setDiscard] = useState(false);
   const [destination, setDestination] = useState("/kasir");
   const [method, setMethod] = useState("CASH");
@@ -183,7 +201,9 @@ export function Cashier() {
       notify(
         status === "PAID"
           ? "Nota tersimpan. Stok dan kas berhasil diperbarui."
-          : "Draf tersimpan. Stok belum dikurangi.",
+          : hasService
+            ? "Nota tersimpan. Pekerjaan sudah masuk ke antrean montir."
+            : "Draf tersimpan. Stok belum dikurangi.",
       );
       if (status === "PAID") open({ kind: "receipt", sale });
     } catch (e) {
@@ -232,13 +252,7 @@ export function Cashier() {
       </div>
       {!mobileCart && cart.length > 0 && (
         <div className="mobile-cart-bar">
-          <Button
-            variant="primary"
-            onClick={() => {
-              setMobileCart(true);
-              window.scrollTo({ top: 180, behavior: "smooth" });
-            }}
-          >
+          <Button variant="primary" onClick={() => setMobileCart(true)}>
             <span>
               {cart.reduce((n, l) => n + l.quantity, 0)} item · {money(total)}
             </span>
@@ -281,7 +295,12 @@ export function Cashier() {
                 ))}
             </select>
           </div>
-          <div className="catalog-grid">
+          <div
+            className="catalog-grid"
+            role="region"
+            aria-label="Katalog barang"
+            tabIndex={0}
+          >
             {catalog.slice(0, 30).map((p) => (
               <button
                 key={p.id}
@@ -324,7 +343,9 @@ export function Cashier() {
         </section>
         <aside className="glass cart">
           <div className="cart-heading">
-            <h2>Rincian nota</h2>
+            <h2 ref={cartHeading} tabIndex={-1}>
+              Rincian nota
+            </h2>
             <ReceiptIcon />
           </div>
           <div className="stack">
@@ -471,23 +492,29 @@ export function Cashier() {
                 setError("Isi nama pelanggan terlebih dahulu.");
                 return;
               }
+              if (hasService) {
+                void save("DRAFT");
+                return;
+              }
               setError("");
               setPay(true);
               setTendered(total);
             }}
           >
             <CreditCard size={17} />
-            Lanjut ke pembayaran
+            {hasService ? "Kirim pekerjaan ke montir" : "Lanjut ke pembayaran"}
           </Button>
-          <Button
-            className="full mt-3"
-            busy={busy}
-            disabled={!cart.length || discount > subtotal}
-            onClick={() => save("DRAFT")}
-          >
-            <Save size={16} />
-            Simpan sebagai draf
-          </Button>
+          {!hasService && (
+            <Button
+              className="full mt-3"
+              busy={busy}
+              disabled={!cart.length || discount > subtotal}
+              onClick={() => save("DRAFT")}
+            >
+              <Save size={16} />
+              Simpan sebagai draf
+            </Button>
+          )}
           <p className="data-note mb-0">
             Stok dikurangi saat pembayaran selesai. Harga barang diverifikasi
             kembali oleh server.
@@ -551,9 +578,10 @@ export function Cashier() {
                   }
                 >
                   <option value="">Pilih montir</option>
-                  {data.mechanics.map((m) => (
+                  {assignable.map((m) => (
                     <option key={m.id} value={m.id}>
-                      {m.name}
+                      {m.name} - {availability(m.workload)} (
+                      {m.workload.waiting} menunggu)
                     </option>
                   ))}
                 </select>

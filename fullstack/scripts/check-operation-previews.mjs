@@ -34,6 +34,10 @@ try {
     await page.route(chunks, (route) => route.abort());
     await page.goto(base + "/login");
     await expect(page.locator(".startup-splash")).toBeVisible();
+    await expect(
+      page.locator(".startup-splash .glass, .startup-splash .splash-card"),
+    ).toHaveCount(0);
+    await expect(page.locator(".splash-title")).toHaveText("Yonk Jaya");
     await page
       .locator(".startup-splash img")
       .evaluate((image) => image.decode());
@@ -68,8 +72,61 @@ try {
       headers: { Origin: base },
     });
     assert.equal(login.status(), 200);
+    await page.goto(base + "/montir");
+    await page
+      .getByRole("button", { name: "Tambah montir", exact: true })
+      .click();
+    const footer = page.getByRole("dialog").locator(".modal-footer");
+    await expect(footer).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+    await expect(footer).toHaveCSS("position", "static");
+    await page.getByRole("button", { name: "Tutup dialog" }).click();
+    await page.goto(base + "/kasir?buat=1");
+    await expect(
+      page.getByRole("link", { name: "Buat nota baru", exact: true }),
+    ).toHaveCount(0);
+    const catalog = page.getByRole("region", { name: "Katalog barang" });
+    await catalog.locator("button:enabled").first().click();
+    if (width === 390) {
+      await page.getByRole("button", { name: /Lihat nota/ }).click();
+      await expect(catalog).toBeHidden();
+    } else {
+      await page.setViewportSize({ width: 834, height: 900 });
+      const boxes = await Promise.all([
+        catalog.boundingBox(),
+        page.locator(".cart").boundingBox(),
+      ]);
+      assert.ok(boxes[0].x + boxes[0].width <= boxes[1].x);
+      for (const width of [834, 1440]) {
+        await page.setViewportSize({ width, height: 900 });
+        const heights = await page
+          .locator(".pos-layout > :is(.catalog, .cart)")
+          .evaluateAll((panels) =>
+            panels.map((panel) => panel.getBoundingClientRect().height),
+          );
+        assert.ok(
+          Math.abs(heights[0] - heights[1]) <= 1,
+          JSON.stringify(heights),
+        );
+      }
+      await expect(catalog).toHaveJSProperty("scrollTop", 0);
+    }
+    await page
+      .getByLabel("Nama pelanggan", { exact: true })
+      .fill("Pelanggan uji");
+    await page.getByRole("button", { name: "Lanjut ke pembayaran" }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await page.getByRole("button", { name: "Tutup dialog" }).click();
     await page.goto(base + "/keuangan");
     await page.locator('.kpi-grid[aria-busy="false"]').waitFor();
+    // Observe calls from trusted pointer events without leaving a native popup open.
+    const startDate = page.getByLabel("Awal periode keuangan");
+    await startDate.evaluate((input) => {
+      input.showPicker = () => {
+        input.dataset.picker = "opened";
+      };
+    });
+    await startDate.click({ position: { x: 12, y: 15 } });
+    await expect(startDate).toHaveAttribute("data-picker", "opened");
     for (const screen of [320, 390, 834, 1440]) {
       await page.setViewportSize({ width: screen, height: 900 });
       if (width === 1440) {
@@ -140,10 +197,7 @@ try {
     });
     await expect(attention).toBeVisible();
     await page.keyboard.press("Escape");
-    const messages = page.getByRole("button", {
-      name: "Buka pesan bengkel",
-    });
-    await messages.click();
+    await bell.click();
     await expect(attention).toBeInViewport();
     await capture("stok-perlu-perhatian-pesan");
     await page.keyboard.press("Escape");
@@ -171,7 +225,7 @@ try {
       await attention.getByRole("combobox").selectOption("Habis");
       await expect(row).toContainText("Sisa 0", { timeout: 20000 });
       await page.keyboard.press("Escape");
-      await page.getByRole("button", { name: "Buka pesan bengkel" }).click();
+      await bell.click();
       await expect(row).toContainText("Habis");
       const receive = () =>
         context.request.post(base + "/api/products/" + id + "/receive", {
@@ -191,7 +245,7 @@ try {
 
     // Validate the real local dialog and destination without loading remote business data.
     await page.route(
-      "https://dashboard-bengkel-terus-jaya.streamlit.app/**",
+      "https://dashboard-bengkel-terus-jaya-motor.streamlit.app/**",
       (route) => route.abort(),
     );
     await page.goto(base + "/analisis");
@@ -201,7 +255,7 @@ try {
     const link = dialog.getByRole("link", { name: "Buka di tab baru" });
     await expect(link).toHaveAttribute(
       "href",
-      /^https:\/\/dashboard-bengkel-terus-jaya\.streamlit\.app\//,
+      /^https:\/\/dashboard-bengkel-terus-jaya-motor\.streamlit\.app\//,
     );
     const frame = dialog.locator("iframe");
     await expect(frame).toHaveAttribute("src", /embed=true/);
