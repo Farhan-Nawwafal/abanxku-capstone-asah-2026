@@ -543,7 +543,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
           </div>
         ) : result.loading ? (
           <div className="panel-empty" role="status">
-            Memuat daftar nota...
+            Memuat daftar nota…
           </div>
         ) : (
           <div className="panel-empty">
@@ -566,7 +566,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
       </NotchedPanel>
       {result.loading && (
         <p className="small muted" role="status">
-          Memuat daftar nota...
+          Memuat daftar nota…
         </p>
       )}
       <Pagination

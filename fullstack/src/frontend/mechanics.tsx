@@ -330,7 +330,7 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
       <FormError error={result.error ?? ""} />
       {result.loading && (
         <p role="status" className="small py-5">
-          Memuat rekap ongkos...
+          Memuat rekap ongkos…
         </p>
       )}
       {quote && (
@@ -507,7 +507,7 @@ function PayrollLedger() {
       <FormError error={result.error ?? ""} />
       {result.loading && (
         <p role="status" className="small muted">
-          Memuat pembayaran...
+          Memuat pembayaran…
         </p>
       )}
       <div

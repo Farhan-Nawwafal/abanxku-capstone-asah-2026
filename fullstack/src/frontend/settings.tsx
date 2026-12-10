@@ -209,7 +209,7 @@ export function Settings() {
                 </div>
                 <p className="small muted" role="status">
                   {teamLoading
-                    ? "Memuat anggota tim..."
+                    ? "Memuat anggota tim…"
                     : `${visibleUsers.length} dari ${users.length} anggota`}
                 </p>
                 {!teamLoading && !visibleUsers.length && (
@@ -252,7 +252,7 @@ export function Settings() {
                       <div className="stack team-access-form">
                         <Field
                           label={`Peran ${u.name}`}
-                          hint="Perubahan akses mengakhiri sesi pengguna; pengguna perlu masuk kembali."
+                          hint="Setelah akses berubah, pengguna perlu masuk kembali."
                         >
                           <select
                             value={u.role}

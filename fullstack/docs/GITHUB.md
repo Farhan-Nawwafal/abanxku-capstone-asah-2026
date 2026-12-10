@@ -1,6 +1,37 @@
 # Kontribusi dan alur Git
 
-Pengembangan dilakukan melalui branch terpisah dan Pull Request ke `main`.
+Tim mengembangkan fitur pada cabang terpisah dan mengajukan pull request ke `main`.
+
+## Serah terima ke repositori tim
+
+Ketua tim menerima `yonk_jaya.zip`. Ekstrak arsip, buka folder `yonk_jaya`, lalu pastikan `package.json`, `.github/workflows`, `.gitignore`, dan `.env.example` berada di dalamnya. Kode aplikasi, migrasi, pengujian, dan dokumentasi dapat ditinjau sebelum mengisi konfigurasi AE atau memasang paket DS.
+
+**Untuk repositori grup yang masih kosong**, buka PowerShell di folder hasil ekstraksi yang memuat `package.json`. Siapkan URL HTTPS repositori privat milik grup. Jalankan perintah berikut dan periksa daftar berkas sebelum membuat commit.
+
+```powershell
+git init -b main
+git add .
+git diff --cached --stat
+```
+
+Setelah daftar berkas sesuai, simpan commit awal dan kirim ke tujuan yang ditetapkan ketua tim.
+
+```powershell
+git commit -m "Tambahkan aplikasi bengkel YONK JAYA"
+$repoTim = Read-Host "Masukkan URL HTTPS repositori grup capstone"
+git remote add origin $repoTim
+git remote -v
+git push -u origin main
+```
+
+**Untuk repositori grup yang sudah memiliki commit**, klon repositori grup terlebih dahulu. Buat cabang dengan `git switch -c serah-terima/yonk-jaya`. Salin isi folder proyek ke akar salinan repositori itu, termasuk berkas tersembunyi. Tinjau berkas yang namanya sama dengan milik tim sebelum menggantinya. Periksa `git status` dan `git diff`, lalu buat commit, kirim cabang, dan buka pull request. Riwayat grup tetap tersimpan.
+
+**Konfigurasi oleh ketua tim**
+
+- **AE.** Biarkan `MODEL_SERVICE_URL` dan `MODEL_EXECUTABLE` kosong sampai layanan atau adapter tersedia. Saat tim AE menyerahkan API, ketua mengatur URL internal pada lingkungan server dan worker. Simpan kredensial layanan di lingkungan yang menggunakannya. [Kontrak dan cara menjalankan worker](INTEGRATIONS.md)
+- **DS.** Ketua memasang paket integrasi saat tim DS siap. Pengelola dasbor mengisi koneksi PostgreSQL khusus baca dan kredensial login Google di Streamlit Secrets. Membuka tautan dasbor saja belum menghubungkan transaksi. [Paket dan petunjuk pemasangan](SERAH-TERIMA-STREAMLIT.md)
+
+Untuk demo lokal, salin `.env.example` menjadi `.env`, isi koneksi PostgreSQL, lalu ikuti [panduan instalasi](SETUP.md).
 
 ## Memulai pekerjaan
 
@@ -29,7 +60,7 @@ Jalankan pengujian integrasi dan browser sesuai dampak perubahan. Jangan memasuk
 
 PR menjelaskan masalah, perilaku setelah perubahan, dan validasi. Reviewer memeriksa logika bisnis, hak akses, migrasi, dan dampak antarmuka. Check `quality` dan `container` harus lulus pada commit terakhir sebelum merge.
 
-Untuk repository yang mendukung branch protection, wajibkan PR dan kedua check tersebut; larang force push serta penghapusan `main`. Ketersediaan fitur proteksi repository privat mengikuti paket GitHub. Workflow CI tidak menggantikan aturan proteksi branch.
+Untuk repositori yang mendukung proteksi cabang, wajibkan PR dan kedua pemeriksaan tersebut. Blokir force push dan penghapusan `main`. Ketersediaan proteksi cabang pada repositori privat mengikuti paket GitHub.
 
 Migrasi yang sudah digabungkan tidak diedit. Perubahan schema berikutnya memakai migrasi baru dan harus kompatibel dengan prosedur deployment serta rollback.
 
@@ -42,7 +73,7 @@ npm ci
 npm run db:migrate
 ```
 
-Jalankan migrasi menggunakan koneksi database yang sesuai lingkungan. Autentikasi Git HTTPS memakai Git Credential Manager atau GitHub CLI; jangan menyimpan token pada URL remote atau dokumentasi.
+Jalankan migrasi menggunakan koneksi basis data yang sesuai dengan lingkungan. Gunakan Git Credential Manager atau GitHub CLI untuk autentikasi melalui HTTPS. Simpan token di pengelola kredensial.
 
 ## CI/CD
 

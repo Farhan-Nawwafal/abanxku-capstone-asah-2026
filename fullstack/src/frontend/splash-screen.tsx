@@ -32,7 +32,7 @@ export function SplashScreen() {
           />
         </div>
         <strong className="splash-title">Stok rapi. Bengkel lancar.</strong>
-        <p>Menyiapkan ruang kerja Anda...</p>
+        <p>Menyiapkan ruang kerja Anda…</p>
         <div className="splash-progress" aria-hidden="true">
           <span />
         </div>

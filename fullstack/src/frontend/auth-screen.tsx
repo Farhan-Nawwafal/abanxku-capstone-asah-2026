@@ -82,12 +82,12 @@ export function AuthScreen({
   }
   const title =
     mode === "login"
-      ? "Selamat datang kembali."
+      ? "Selamat Datang Kembali"
       : mode === "register"
-        ? "Mulai lebih teratur."
+        ? "Daftar Akun Bengkel"
         : mode === "forgot"
-          ? "Lupa kata sandi?"
-          : "Buat kata sandi baru.";
+          ? "Lupa Kata Sandi?"
+          : "Buat Kata Sandi Baru";
   return (
     <main id="main-content" className="auth-layout">
       <aside className="auth-art-panel">
@@ -113,8 +113,7 @@ export function AuthScreen({
             Bengkel lancar.
           </h2>
           <p>
-            Dari menemukan sparepart hingga mencatat penjualan. Semua urusan
-            bengkel, dalam satu tempat.
+            Temukan sparepart dan catat penjualan bengkel dalam satu tempat.
           </p>
         </div>
       </aside>

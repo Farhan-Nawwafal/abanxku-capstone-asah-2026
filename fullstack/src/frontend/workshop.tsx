@@ -108,7 +108,7 @@ const headings: Record<Module, [string, string]> = {
   ],
   keuangan: [
     "Keuangan Bengkel",
-    "Pahami pemasukan dan pengeluaran, dari hari ke hari.",
+    "Pahami pemasukan dan pengeluaran dari hari ke hari.",
   ],
   analisis: [
     "Analisis Bengkel",
@@ -120,7 +120,7 @@ const headings: Record<Module, [string, string]> = {
   ],
   panduan: [
     "Panduan Penggunaan",
-    "Mulai dari pencarian barang, sampai melihat hasil penjualan.",
+    "Pelajari cara mencari barang, mencatat transaksi, dan melihat hasil penjualan.",
   ],
 };
 export function Workshop({

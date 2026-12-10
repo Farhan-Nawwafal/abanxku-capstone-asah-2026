@@ -77,7 +77,7 @@ export function Finance() {
       <FormError error={result.error ?? ""} />
       {result.loading && (
         <p role="status" className="small muted">
-          Memuat laporan...
+          Memuat laporan…
         </p>
       )}
       <div

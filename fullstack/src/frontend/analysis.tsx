@@ -880,8 +880,8 @@ export function Analysis() {
                     pada grafik yang sama. Angka tepat tersedia di tabel data.
                   </li>
                   <li>
-                    Stok menunjukkan posisi terkini, bukan saldo pada tanggal yang
-                    dipilih. Filter kategori berlaku pada stok; filter tanggal
+                    Stok menunjukkan posisi terkini. Filter kategori
+                    berlaku pada stok, sedangkan filter tanggal
                     berlaku pada transaksi.
                   </li>
                   <li>

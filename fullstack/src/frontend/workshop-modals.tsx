@@ -682,7 +682,7 @@ function StockHistory({ product }: { product: Product }) {
       <FormError error={result.error ?? ""} />
       {result.loading && (
         <p role="status" className="small muted">
-          Memuat riwayat stok...
+          Memuat riwayat stok…
         </p>
       )}
       <div className="timeline-list">

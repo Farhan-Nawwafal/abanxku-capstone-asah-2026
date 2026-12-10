@@ -194,7 +194,7 @@ export function SystemSettings() {
             </Field>
             <Field
               label="Alamat dasbor Streamlit"
-              hint="URL HTTPS dasbor tim. Kosongkan sampai dasbor tersedia; akses dasbor mengikuti kebijakan server Streamlit."
+              hint="Masukkan URL HTTPS saat dasbor tim tersedia. Akses mengikuti pengaturan server Streamlit."
               error={fields.streamlitUrl}
             >
               <input
