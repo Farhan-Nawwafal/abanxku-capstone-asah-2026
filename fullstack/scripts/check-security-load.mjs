@@ -84,6 +84,10 @@ try {
   );
   const auth = await account();
   assert.equal((await api("analytics?source=live", auth.token)).status, 403);
+  assert.equal(
+    (await api("analytics/insight", auth.token, "POST", {})).status,
+    403,
+  );
   for (const wrong of [
     "a",
     "1",
@@ -181,6 +185,10 @@ try {
     );
     for (const path of ["analytics?source=live", "export", "audit", "users"])
       assert.equal((await api(path, who.token)).status, 403);
+    assert.equal(
+      (await api("analytics/insight", who.token, "POST", {})).status,
+      403,
+    );
   }
   const profile = await api("profile", a.token, "PATCH", {
     name: "Profil sendiri",

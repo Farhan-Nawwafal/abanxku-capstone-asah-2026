@@ -181,6 +181,12 @@ try {
   );
   assert.equal(await page.locator(".analytics-kpi").count(), 6);
   assert.equal(await page.locator(".chart-grid > *").count(), 8);
+  const insight = page.locator("p.insight-summary");
+  await expect(insight).toHaveCSS("text-align", "justify");
+  await expect(insight.locator("strong").first()).toHaveText(
+    "Pendapatan mencapai Rp4.637.507.712",
+  );
+  await expect(insight).toContainText("laba kotor mencapai Rp1.227.867.712");
   const charts = page.locator(".chart-grid > *");
   assert.equal(await charts.nth(3).locator(".recharts-line").count(), 2);
   assert.equal(await charts.nth(5).locator(".recharts-line").count(), 1);

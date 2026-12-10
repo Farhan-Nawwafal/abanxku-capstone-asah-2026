@@ -2155,6 +2155,12 @@ label {
   font-size: 0.875rem;
   line-height: 1.8;
   color: var(--text);
+  text-align: justify;
+  text-align-last: start;
+  overflow-wrap: anywhere;
+}
+.insight-summary strong {
+  font-weight: 750;
 }
 .data-note {
   margin: 18px 0;
@@ -3863,18 +3869,36 @@ label {
   gap: 12px;
   margin-bottom: 16px;
 }
-.team-access-form {
-  width: min(100%, 290px);
+.team-directory {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+.team-directory .user-card {
+  flex: 1 1 min(100%, 32rem);
   min-width: 0;
-}
-.team-disable-confirm {
-  padding: 14px;
-  border: 1px solid var(--border);
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 14px 16px;
+  border: 1px solid var(--line);
   border-radius: var(--radius-sm);
-  background: var(--glass);
 }
-.team-disable-confirm p {
-  margin-bottom: 12px;
+.team-directory .user-card > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.team-directory .user-card > .button {
+  flex: 1 0 auto;
+  max-width: 100%;
+}
+.team-account-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.team-account-actions .button {
+  flex: 1 1 8rem;
 }
 .topbar-tools .icon-button,
 .nav-link,
@@ -4115,9 +4139,6 @@ label {
   }
   .team-filters {
     grid-template-columns: 1fr;
-  }
-  .team-access-form {
-    width: 100%;
   }
   .settings-actions .button-row {
     width: 100%;

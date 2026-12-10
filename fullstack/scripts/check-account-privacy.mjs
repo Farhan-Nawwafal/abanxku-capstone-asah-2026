@@ -102,12 +102,21 @@ try {
   assert.ok(
     persistent.httpOnly && persistent.expires > Date.now() / 1000 + 29 * 86400,
   );
-  await teamPage.getByRole("button", { name: "Ubah identitas" }).click();
+  await teamPage
+    .getByRole("button", { name: "Kelola akun Montir Tim Uji", exact: true })
+    .click();
+  await form.getByRole("button", { name: "Ubah identitas" }).click();
   await form.getByLabel("Nama anggota").fill("Montir Tim Uji Baru");
   await form.getByRole("button", { name: "Simpan identitas" }).click();
   await expect(form).toHaveCount(0);
   assert.equal((await api(trusted, "session")).status(), 401);
   await trusted.close();
+  await teamPage
+    .getByRole("button", {
+      name: "Kelola akun Montir Tim Uji Baru",
+      exact: true,
+    })
+    .click();
   await teamPage
     .getByRole("button", { name: "Hapus akun", exact: true })
     .click();
@@ -146,9 +155,10 @@ try {
   for (const width of [1440, 834, 390, 320]) {
     await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
     await page.goto(base + "/pengaturan");
-    await page
-      .getByLabel("Profil montir untuk Montir Demo", { exact: true })
-      .waitFor();
+    const manage = accountCard.getByRole("button", {
+      name: "Kelola akun Montir Demo",
+    });
+    await manage.waitFor();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
@@ -161,18 +171,38 @@ try {
       path: `docs/previews/pengaturan-${width}.png`,
       fullPage: true,
     });
+    await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
+    await page.screenshot({
+      path: `docs/previews/pengaturan-tinted-${width}.png`,
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Gunakan tema terang" }).click();
+    await manage.click();
+    const access = page.getByRole("dialog", { name: "Kelola akun tim" });
+    await expect(
+      access.getByLabel("Profil montir untuk Montir Demo", { exact: true }),
+    ).toBeVisible();
+    await access
+      .getByLabel("Peran Montir Demo", { exact: true })
+      .selectOption("CASHIER");
+    await access.getByRole("button", { name: "Batal", exact: true }).click();
+    await expect(access).toHaveCount(0);
     report.push({ width, overflow, violations: axe.violations.length });
   }
+  await accountCard
+    .getByRole("button", { name: "Kelola akun Montir Demo" })
+    .click();
   await page
     .getByLabel("Profil montir untuk Montir Demo", { exact: true })
     .selectOption(mechanic.id);
   await expect(accountCard).toHaveCount(1);
-  await accountCard
+  await page
+    .getByRole("dialog")
     .getByRole("button", { name: "Setujui akun", exact: true })
     .click();
-  await expect(
-    accountCard.getByRole("button", { name: "Simpan akses akun" }),
-  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(accountCard.getByText("Aktif", { exact: true })).toBeVisible();
   const linked = (await (await api(owner, "users")).json()).find(
     (u) => u.id === createdId,
   );

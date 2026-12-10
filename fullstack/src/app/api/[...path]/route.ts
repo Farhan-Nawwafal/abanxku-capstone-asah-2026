@@ -30,6 +30,7 @@ import {
   dateSchema,
   newPasswordSchema,
 } from "@/lib/schemas";
+import { keyInsight } from "@/backend/key-insights";
 import { acquireRequest } from "@/backend/capacity";
 import { AppError } from "@/lib/errors";
 import { sendReset } from "@/backend/mail";
@@ -42,6 +43,25 @@ import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
+
+function analyticsFilters(q: URLSearchParams) {
+  const source = q.get("source") === "live" ? "live" : "historical";
+  const from = dateSchema.parse(
+    q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
+  );
+  const to = dateSchema.parse(
+    q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
+  );
+  if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
+    throw new AppError("Pilih rentang tanggal yang valid, maksimal 10 tahun.");
+  return {
+    source,
+    from,
+    to,
+    category: q.get("category") ?? "",
+    status: q.get("status") ?? "all",
+  };
+}
 
 async function handle(req: NextRequest, context: Context) {
   const release = acquireRequest();
@@ -278,27 +298,12 @@ async function handle(req: NextRequest, context: Context) {
       return json(await service.snapshot(user.role, user.id));
     if (method === "GET" && route === "analytics") {
       await requireUser(["OWNER"]);
-      const q = req.nextUrl.searchParams;
-      const source = q.get("source") === "live" ? "live" : "historical";
-      const from = dateSchema.parse(
-        q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
-      );
-      const to = dateSchema.parse(
-        q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
-      );
-      if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
-        throw new AppError(
-          "Pilih rentang tanggal yang valid, maksimal 10 tahun.",
-        );
-      return json(
-        await analytics({
-          source,
-          from,
-          to,
-          category: q.get("category") ?? "",
-          status: q.get("status") ?? "all",
-        }),
-      );
+      return json(await analytics(analyticsFilters(req.nextUrl.searchParams)));
+    }
+    if (method === "POST" && route === "analytics/insight") {
+      await requireUser(["OWNER"]);
+      await rateLimit("insight", user.id, 10);
+      return json(await keyInsight(analyticsFilters(req.nextUrl.searchParams)));
     }
     if (path[0] === "users") {
       await requireUser(["OWNER"]);

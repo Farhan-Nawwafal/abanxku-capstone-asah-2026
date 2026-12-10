@@ -30,6 +30,7 @@ import {
   Wallet,
   Boxes,
 } from "lucide-react";
+import type { KeyInsight } from "@/backend/key-insights";
 import type { Analytics } from "@/backend/analytics";
 import { api } from "@/lib/client";
 import { money, compact, number, dateLabel, chartOpacity } from "@/lib/format";
@@ -96,14 +97,20 @@ const lineDomain = ([minimum, maximum]: readonly [number, number]): [
     Math.ceil(maximum + padding),
   ];
 };
-function salesInsight(data: Analytics) {
+function SalesInsight({ data }: { data: Analytics }) {
   const period =
     data.from === data.to
       ? `pada ${dateLabel(data.from)}`
       : `selama periode ${dateLabel(data.from)} hingga ${dateLabel(data.to)}`;
   const live = data.source === "live";
   if (!data.transactions)
-    return `Belum ada transaksi yang sesuai dengan filter ${period}. Pilih rentang tanggal atau kategori lain untuk melihat pendapatan, laba kotor, dan pola pembelian.`;
+    return (
+      <>
+        <strong>Belum ada transaksi</strong> yang sesuai dengan filter {period}.
+        Pilih rentang tanggal atau kategori lain untuk melihat pendapatan, laba
+        kotor, dan pola pembelian.
+      </>
+    );
 
   const category = data.categoryRevenue[0];
   const item = data.topItems[0];
@@ -113,31 +120,77 @@ function salesInsight(data: Analytics) {
     { name: "", value: 0 },
   );
   const low = data.stock.find((group) => group.name === "Kritis")?.value ?? 0;
-  const summary = [
-    `${live ? "Penjualan bengkel" : "Arsip penjualan"} ${period} mencatat ${number(data.transactions)} nota${live ? " lunas" : ""} dengan total ${number(data.units)} unit barang dan jasa. Pendapatan mencapai ${money(data.revenue)}, dengan rata-rata ${money(data.aov)} per nota.`,
-    `Harga pokok tercatat sebesar ${money(data.cogs)}, sehingga ${data.grossProfit < 0 ? "rugi" : "laba"} kotor mencapai ${money(Math.abs(data.grossProfit))}${data.revenue > 0 ? ` (margin ${number(Number(data.margin.toFixed(2)))}%)` : ""}. Angka tersebut belum memperhitungkan ongkos montir dan biaya operasional.`,
-  ];
-  if (category && item)
-    summary.push(
-      `Kategori ${category.name} menyumbang pendapatan terbesar, yaitu ${money(category.value)}, sedangkan ${item.name} mencatat penjualan terbanyak dengan ${number(item.units)} unit.`,
-    );
-  if (peak.value)
-    summary.push(
-      `Pada rentang pukul ${peak.name} hingga ${peak.name.slice(0, 2)}.59 WIB, tercatat ${number(peak.value)} nota. Rentang ini termasuk jam tersibuk dalam periode tersebut.`,
-    );
-  if (pair)
-    summary.push(
-      `${pair.a.name} dan ${pair.b.name} dibeli bersama pada ${number(pair.count)} nota${pair.count > 1 ? ", sehingga keduanya dapat dipertimbangkan untuk penawaran paket" : ""}.`,
-    );
-  if (data.negativeStock)
-    summary.push(
-      `Dalam rekonstruksi stok per ${dateLabel(data.stockAsOf)}, saldo ${number(data.negativeStock)} jenis barang bernilai negatif. Periksa catatan pergerakannya sebelum menggunakan angka arsip untuk merencanakan pembelian.`,
-    );
-  else if (low)
-    summary.push(
-      `Pada ${dateLabel(data.stockAsOf)}, stok ${number(low)} jenis barang berada pada atau di bawah batas minimum. Periksa jumlah fisiknya sebelum memesan kembali.`,
-    );
-  return summary.join(" ");
+  return (
+    <>
+      {live ? "Penjualan bengkel" : "Arsip penjualan"} {period} mencatat{" "}
+      {number(data.transactions)} nota{live ? " lunas" : ""} dengan total{" "}
+      {number(data.units)} unit barang dan jasa.{" "}
+      <strong>Pendapatan mencapai {money(data.revenue)}</strong> dengan
+      rata-rata {money(data.aov)} per nota. Setelah dikurangi harga pokok
+      sebesar {money(data.cogs)},{" "}
+      <strong>
+        {data.grossProfit < 0 ? "rugi" : "laba"} kotor mencapai{" "}
+        {money(Math.abs(data.grossProfit))}
+      </strong>
+      {data.revenue > 0 &&
+        ` (margin ${number(Number(data.margin.toFixed(2)))}%)`}
+      . Perhitungan ini belum mencakup ongkos montir dan biaya operasional.
+      {category && (
+        <>
+          {" "}
+          <strong>
+            Kategori {category.name} menyumbang pendapatan terbesar
+          </strong>
+          , yaitu {money(category.value)}.
+        </>
+      )}
+      {item && (
+        <>
+          {" "}
+          {item.name} mencatat penjualan terbanyak dengan {number(item.units)}{" "}
+          unit.
+        </>
+      )}
+      {peak.value > 0 && (
+        <>
+          {" "}
+          Waktu tersibuk tercatat pada pukul {peak.name} hingga{" "}
+          {peak.name.slice(0, 2)}.59 WIB dengan {number(peak.value)} nota.
+        </>
+      )}
+      {pair && (
+        <>
+          {" "}
+          {pair.a.name} dan {pair.b.name} dibeli bersama pada{" "}
+          {number(pair.count)} nota.
+          {pair.count > 1 &&
+            " Keduanya dapat dipertimbangkan untuk penawaran paket."}
+        </>
+      )}
+      {data.negativeStock > 0 ? (
+        <>
+          {" "}
+          Dalam rekonstruksi stok per {dateLabel(data.stockAsOf)},{" "}
+          <strong>
+            saldo {number(data.negativeStock)} jenis barang bernilai negatif
+          </strong>
+          . Periksa riwayat pergerakan stok sebelum merencanakan pembelian.
+        </>
+      ) : (
+        low > 0 && (
+          <>
+            {" "}
+            Pada {dateLabel(data.stockAsOf)},{" "}
+            <strong>
+              stok {number(low)} jenis barang mencapai atau berada di bawah
+              batas minimum
+            </strong>
+            . Periksa jumlah fisiknya sebelum memesan kembali.
+          </>
+        )
+      )}
+    </>
+  );
 }
 
 function subscribeMotion(callback: () => void) {
@@ -784,11 +837,29 @@ export function Analysis() {
                         <Sparkles size={17} className="text-accent" />
                         Key Insight
                       </h3>
-                      <p className="insight-summary">
-                        {salesInsight(analytics)}
-                      </p>
+                      <InsightSummary
+                        key={JSON.stringify([
+                          source,
+                          from,
+                          to,
+                          category,
+                          status,
+                          version,
+                          liveRevision,
+                        ])}
+                        analytics={analytics}
+                        query={
+                          new URLSearchParams({
+                            source,
+                            from,
+                            to,
+                            category,
+                            status,
+                          })
+                        }
+                      />
                       <Button
-                        className="mt-6 full"
+                        className="mt-3 full"
                         onClick={() => open({ kind: "assistant" })}
                       >
                         <Sparkles size={15} />
@@ -925,6 +996,63 @@ export function Analysis() {
     </>
   );
 }
+function InsightSummary({
+  analytics,
+  query,
+}: {
+  analytics: Analytics;
+  query: URLSearchParams;
+}) {
+  const [result, setResult] = useState<KeyInsight | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function generate() {
+    setBusy(true);
+    setError("");
+    try {
+      setResult(await api<KeyInsight>(`analytics/insight?${query}`, "POST"));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <p className="insight-summary" aria-live="polite">
+        {result ? (
+          result.paragraf
+            .replace(/Rp\s+(?=\d)/g, "Rp")
+            .split(/\*\*(.+?)\*\*/g)
+            .map((part, index) =>
+              index % 2 ? <strong key={index}>{part}</strong> : part,
+            )
+        ) : (
+          <SalesInsight data={analytics} />
+        )}
+      </p>
+      {result && (
+        <small className="muted">
+          {result.sumber_teks === "gemini"
+            ? "Ringkasan AI"
+            : "Ringkasan otomatis"}
+          {result.peringatan ? " · " + result.peringatan : ""}
+        </small>
+      )}
+      <FormError error={error} />
+      <Button
+        className="mt-6 full"
+        disabled={!analytics.transactions}
+        busy={busy}
+        onClick={generate}
+      >
+        <Sparkles size={15} />
+        {busy ? "Menyusun ringkasan…" : "Buat ringkasan dengan AI"}
+      </Button>
+    </>
+  );
+}
+
 function ChartCard({
   title,
   subtitle,
