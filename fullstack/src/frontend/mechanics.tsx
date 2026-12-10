@@ -1,4 +1,7 @@
 "use client";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { availability, workLabels, type WorkStage } from "@/lib/service-work";
 import { useState } from "react";
 import {
   Wrench,
@@ -10,7 +13,16 @@ import {
   Pencil,
 } from "lucide-react";
 import { useWorkshop } from "./workshop";
-import { Kpi, Badge, Button, Empty, FormError, Pagination, Field } from "./ui";
+import {
+  DateInput,
+  Kpi,
+  Badge,
+  Button,
+  Empty,
+  FormError,
+  Pagination,
+  Field,
+} from "./ui";
 import { money, initials, dateLabel } from "@/lib/format";
 import { cycleLabels } from "@/lib/payroll";
 import type { Mechanic, Serialized } from "@/lib/types";
@@ -23,7 +35,13 @@ export function Mechanics() {
   const [query, setQuery] = useState("");
   const [cycle, setCycle] = useState("all");
   const [active, setActive] = useState("active");
-  const [selected, setSelected] = useState("");
+  const requested = useSearchParams().get("montir");
+  const [selection, setSelection] = useState({
+    requested,
+    id: requested ?? "",
+  });
+  const selected =
+    selection.requested === requested ? selection.id : (requested ?? "");
   const [mobile, setMobile] = useState(false);
   const canReadPay = user.role !== "CASHIER";
   const mechanics = data.mechanics.filter(
@@ -127,7 +145,7 @@ export function Mechanics() {
             setQuery("");
             setCycle("all");
             setActive("active");
-            setSelected("");
+            setSelection({ requested, id: "" });
           }}
         >
           Atur ulang
@@ -146,14 +164,16 @@ export function Mechanics() {
                   className={`master-row ${mechanic.id === m.id ? "active" : ""}`}
                   key={m.id}
                   onClick={() => {
-                    setSelected(m.id);
+                    setSelection({ requested, id: m.id });
                     setMobile(true);
                   }}
                 >
                   <span className="avatar">{initials(m.name)}</span>
                   <div className="grow">
                     <strong>{m.name}</strong>
-                    <small>{m.specialty}</small>
+                    <small>
+                      {m.specialty} · {availability(m.workload)}
+                    </small>
                   </div>
                   <Badge tone={m.active ? "info" : "warning"}>
                     {m.active
@@ -235,7 +255,7 @@ export function Mechanics() {
   );
 }
 function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
-  const { revision, refresh } = useWorkshop();
+  const { revision, refresh, user } = useWorkshop();
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -243,7 +263,7 @@ function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
     `mechanics/${mechanic.id}/work?page=${page}`,
     revision,
   );
-  async function advance(id: string, progress: "IN_PROGRESS" | "DONE") {
+  async function advance(id: string, progress: WorkStage) {
     setPending(true);
     setError("");
     try {
@@ -256,7 +276,11 @@ function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
     }
   }
   return (
-    <section className="glass p-5 stack" aria-label="Pekerjaan servis">
+    <section
+      id="pekerjaan"
+      className="glass p-5 stack service-queue"
+      aria-label="Pekerjaan servis"
+    >
       <h2>Pekerjaan servis {mechanic.name}</h2>
       <FormError error={error || result.error || ""} />
       {result.loading && <p role="status">Memuat pekerjaan servis…</p>}
@@ -268,28 +292,53 @@ function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
           <div>
             <strong>{job.name}</strong>
             <p className="small muted">
-              {job.sale.number} ·{" "}
-              {job.progress === "DONE"
-                ? "Selesai"
-                : job.progress === "IN_PROGRESS"
-                  ? "Sedang dikerjakan"
-                  : "Menunggu"}
+              {user.role === "MECHANIC" ? (
+                job.sale.number
+              ) : (
+                <Link className="text-link" href={"/kasir?nota=" + job.sale.id}>
+                  {job.sale.number}
+                </Link>
+              )}{" "}
+              · {job.sale.plate || "Nomor kendaraan belum dicatat"} ·{" "}
+              {workLabels[job.progress ?? "PENDING"]}
             </p>
           </div>
-          {job.progress !== "DONE" && (
-            <Button
-              disabled={pending}
-              onClick={() =>
-                advance(
-                  job.id,
-                  job.progress === "IN_PROGRESS" ? "DONE" : "IN_PROGRESS",
-                )
-              }
-            >
-              {job.progress === "IN_PROGRESS"
-                ? "Selesaikan pekerjaan"
-                : "Mulai pekerjaan"}
-            </Button>
+          {user.role !== "CASHIER" && job.progress !== "DONE" && (
+            <div className="button-row">
+              {job.progress === "PENDING" ? (
+                <Button
+                  variant="primary"
+                  disabled={pending}
+                  onClick={() => advance(job.id, "IN_PROGRESS")}
+                >
+                  Mulai pekerjaan
+                </Button>
+              ) : (
+                <>
+                  {job.progress === "IN_PROGRESS" && (
+                    <Button
+                      disabled={pending}
+                      onClick={() => advance(job.id, "FINISHING")}
+                    >
+                      Tandai hampir selesai
+                    </Button>
+                  )}
+                  <Button
+                    disabled={pending}
+                    onClick={() => advance(job.id, "PENDING")}
+                  >
+                    Tunda pekerjaan
+                  </Button>
+                  <Button
+                    variant="primary"
+                    disabled={pending}
+                    onClick={() => advance(job.id, "DONE")}
+                  >
+                    Selesaikan pekerjaan
+                  </Button>
+                </>
+              )}
+            </div>
           )}
         </div>
       ))}
@@ -316,8 +365,7 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
   return (
     <>
       <Field label="Tanggal dalam periode kerja">
-        <input
-          type="date"
+        <DateInput
           value={date}
           max={data.today}
           required
@@ -473,8 +521,7 @@ function PayrollLedger() {
             ))}
           </select>
         )}
-        <input
-          type="date"
+        <DateInput
           aria-label="Akhir periode kerja mulai tanggal"
           value={from}
           max={to || undefined}
@@ -483,8 +530,7 @@ function PayrollLedger() {
             setPage(1);
           }}
         />
-        <input
-          type="date"
+        <DateInput
           aria-label="Akhir periode kerja sampai tanggal"
           value={to}
           min={from || undefined}

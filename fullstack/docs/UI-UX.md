@@ -28,7 +28,7 @@ Radius elemen bersarang memperhitungkan border dan padding dari tepi luar. Radiu
 
 Tombol aksi mempunyai target sentuh yang memadai. Formulir memakai label, petunjuk, status penyimpanan, dan pesan validasi yang terkait dengan input. Aksi pembatalan, pengarsipan, dan tutup kas meminta konfirmasi yang menjelaskan akibatnya.
 
-Dialog memiliki judul, focus trap, tombol tutup, dukungan Escape, dan pengembalian fokus. Scrollbar modal disembunyikan tanpa menghilangkan gulir. Panel Pesan bengkel berada di kanan desktop dan memenuhi layar ponsel. Panel menampilkan stok yang perlu perhatian serta pemberitahuan akun. Tombol **Tanya asisten** membuka percakapan. Daftar stok muncul dalam jawaban saat pengguna menanyakan stok kritis atau kebutuhan restok. Pertanyaan yang gagal dikirim tetap tersedia untuk dicoba kembali.
+Dialog memiliki judul, focus trap, tombol tutup, dukungan Escape, dan pengembalian fokus. Scrollbar modal disembunyikan tanpa menghilangkan gulir. Panel Pemberitahuan berada di kanan desktop dan memenuhi layar ponsel. Panel menampilkan stok yang perlu perhatian serta pemberitahuan akun. Ikon percakapan **Asisten bengkel** di bilah atas langsung membuka panel percakapan. Daftar stok muncul dalam jawaban saat pengguna menanyakan stok kritis atau kebutuhan restok. Pertanyaan yang gagal dikirim tetap tersedia untuk dicoba kembali.
 
 Tabel dan grafik menyediakan label, satuan, serta keterangan sumber. Heatmap dapat digeser tanpa melebarkan halaman. Kontras, overflow, dan interaksi keyboard diperiksa melalui [suite pengujian](QA.md).
 

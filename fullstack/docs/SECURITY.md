@@ -17,22 +17,22 @@ flowchart LR
 
 ## Kontrol yang diterapkan
 
-| Area        | Implementasi                                                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Password    | scrypt, salt acak per akun, perbandingan timing-safe; minimal 15 karakter untuk akun baru/reset                                  |
-| Sesi        | Token acak 32 byte, hash SHA-256 dalam database, expiry 8 jam / 7 hari; cookie HttpOnly, SameSite=Lax, Secure bila APP_URL HTTPS |
-| Pendaftaran | CASHIER/MECHANIC saja, PENDING, persetujuan OWNER; backend menolak pemilihan OWNER                                               |
-| Pemulihan   | Token sekali pakai 30 menit, respons generik, revoke seluruh sesi setelah reset                                                  |
-| Rate limit  | Counter atomik PostgreSQL untuk login, daftar, reset, profil, asisten dan semua API terautentikasi                               |
-| CSRF        | Origin harus cocok APP_URL untuk mutasi, Content-Type JSON, cookie same-site; tidak membuka CORS publik                          |
-| Validasi    | ID/role/status/tanggal/nominal/jumlah tervalidasi; maksimum nota Rp1 miliar; ukuran payload dibatasi                             |
-| Integritas  | Serializable dengan retry konflik, update stok bersyarat, idempotency key, unique pembayaran dan ledger, SQL CHECK constraint    |
-| Riwayat     | Soft archive barang, pembatalan hanya draf, snapshot baris nota dan audit aksi bisnis                                            |
-| Tutup kas   | Advisory lock + pengecekan periode tertutup dalam transaksi server, termasuk penolakan backdating                                |
-| Ekspor      | CSV quoting dan pencegahan formula injection                                                                                     |
-| Browser     | CSP, frame denial, nosniff, referrer/permissions policy, font/gambar lokal, React escaping                                       |
-| Offline     | Service worker hanya menyimpan halaman pemberitahuan publik; halaman akun/nota/API tidak dicache                                 |
-| Rahasia     | .env dan dokumen asli diabaikan Git/ZIP proyek; tidak dicetak dalam log                                                          |
+| Area        | Implementasi                                                                                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password    | scrypt, salt acak per akun, perbandingan timing-safe; minimal 15 karakter untuk akun baru/reset                                                                                              |
+| Sesi        | Token acak 32 byte, hash SHA-256 dalam database, sesi peramban maksimal 8 jam atau 30 hari jika pengguna memilih perangkat pribadi; cookie HttpOnly, SameSite=Lax, Secure bila APP_URL HTTPS |
+| Pendaftaran | CASHIER/MECHANIC saja, PENDING, persetujuan OWNER; backend menolak pemilihan OWNER                                                                                                           |
+| Pemulihan   | Token sekali pakai 30 menit, respons generik, revoke seluruh sesi setelah reset                                                                                                              |
+| Rate limit  | Counter atomik PostgreSQL untuk login, daftar, reset, profil, asisten dan semua API terautentikasi                                                                                           |
+| CSRF        | Origin harus cocok APP_URL untuk mutasi, Content-Type JSON, cookie same-site; tidak membuka CORS publik                                                                                      |
+| Validasi    | ID/role/status/tanggal/nominal/jumlah tervalidasi; maksimum nota Rp1 miliar; ukuran payload dibatasi                                                                                         |
+| Integritas  | Serializable dengan retry konflik, update stok bersyarat, idempotency key, unique pembayaran dan ledger, SQL CHECK constraint                                                                |
+| Riwayat     | Soft archive barang, pembatalan hanya draf, snapshot baris nota dan audit aksi bisnis                                                                                                        |
+| Tutup kas   | Advisory lock + pengecekan periode tertutup dalam transaksi server, termasuk penolakan backdating                                                                                            |
+| Ekspor      | CSV quoting dan pencegahan formula injection                                                                                                                                                 |
+| Browser     | CSP, frame denial, nosniff, referrer/permissions policy, font/gambar lokal, React escaping                                                                                                   |
+| Offline     | Service worker hanya menyimpan halaman pemberitahuan publik; halaman akun/nota/API tidak dicache                                                                                             |
+| Rahasia     | .env dan dokumen asli diabaikan Git/ZIP proyek; tidak dicetak dalam log                                                                                                                      |
 
 ## Hak akses
 

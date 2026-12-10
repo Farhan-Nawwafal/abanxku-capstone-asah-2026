@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useWorkshop } from "./workshop";
 import {
+  DateInput,
   Kpi,
   Button,
   Badge,
@@ -127,8 +128,7 @@ export function Finance() {
       <div className="filter-bar">
         <div className="filter-label">Periode laporan</div>
         <div className="filter-control">
-          <input
-            type="date"
+          <DateInput
             aria-label="Awal periode keuangan"
             value={from}
             max={to}
@@ -140,8 +140,7 @@ export function Finance() {
           />
         </div>
         <div className="filter-control">
-          <input
-            type="date"
+          <DateInput
             aria-label="Akhir periode keuangan"
             value={to}
             min={from}
@@ -488,16 +487,14 @@ export function Finance() {
           </div>
           <div className="form-grid">
             <Field label="Dari tanggal">
-              <input
-                type="date"
+              <DateInput
                 max={draftTo}
                 value={draftFrom}
                 onChange={(e) => setDraftFrom(e.target.value)}
               />
             </Field>
             <Field label="Sampai tanggal">
-              <input
-                type="date"
+              <DateInput
                 min={draftFrom}
                 value={draftTo}
                 onChange={(e) => setDraftTo(e.target.value)}

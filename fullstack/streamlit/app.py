@@ -204,9 +204,26 @@ def dashboard():
         bars(hourly.groupby("hour")["receipts"].sum().reindex(range(24), fill_value=0), "Jam", "Nota")
         st.subheader("Key Insight")
         if receipts:
-            st.write(f"{int(receipts)} nota lunas menghasilkan laba kotor {rupiah(profit)}.")
+            summary = (f"Pada periode yang dipilih, {int(receipts):,} nota lunas".replace(",", ".")
+                       + f" mencakup {int(hourly.units.sum()):,} unit barang dan jasa. ".replace(",", ".")
+                       + f"Pendapatan mencapai {rupiah(revenue)}, dengan rata-rata {rupiah(revenue / receipts)} per nota. "
+                       + f"Harga pokok tercatat sebesar {rupiah(hourly.cogs.sum())}, sehingga "
+                       + f"{'rugi' if profit < 0 else 'laba'} kotor mencapai {rupiah(abs(profit))}")
+            if revenue > 0:
+                summary += f" (margin {100 * profit / revenue:.2f}%)".replace(".", ",")
+            summary += ". Angka tersebut belum memperhitungkan ongkos montir dan biaya operasional."
             if not ranking.empty:
-                st.write(f"Penjualan terbanyak adalah {ranking.index[0]} dengan {int(ranking.iloc[0])} unit.")
+                categories = items.groupby("category")["revenue"].sum()
+                summary += (f" Kategori {categories.idxmax()} menyumbang pendapatan terbesar, yaitu {rupiah(categories.max())}, "
+                            f"sedangkan {ranking.index[0]} mencatat penjualan terbanyak dengan {int(ranking.iloc[0])} unit.")
+            by_hour = hourly.groupby("hour")["receipts"].sum()
+            peak_hour = int(by_hour.idxmax())
+            summary += (f" Pukul {peak_hour:02d}.00 hingga {peak_hour:02d}.59 WIB termasuk jam tersibuk "
+                        f"dengan {int(by_hour.max())} nota.")
+            critical = int(stock.loc[stock.status.eq("Perlu restok"), "products"].sum())
+            if critical:
+                summary += f" Saat ini, stok {critical} jenis barang berada pada atau di bawah batas minimum. Periksa jumlah fisiknya sebelum memesan kembali."
+            st.write(summary)
         else:
             st.write("Belum ada nota lunas pada periode ini.")
     st.caption("Warna yang lebih pekat menunjukkan nilai yang lebih tinggi pada grafik yang sama.")

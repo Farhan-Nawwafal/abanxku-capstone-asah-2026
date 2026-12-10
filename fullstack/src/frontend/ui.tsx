@@ -16,6 +16,7 @@ import {
   type ReactNode,
   type ReactElement,
   type ButtonHTMLAttributes,
+  type InputHTMLAttributes,
 } from "react";
 export function Button({
   children,
@@ -76,6 +77,26 @@ export function Pagination({
     </nav>
   );
 }
+export function DateInput(
+  props: Omit<InputHTMLAttributes<HTMLInputElement>, "type">,
+) {
+  return (
+    <input
+      {...props}
+      type="date"
+      onClick={(event) => {
+        props.onClick?.(event);
+        if (event.defaultPrevented || props.readOnly || props.disabled) return;
+        try {
+          event.currentTarget.showPicker?.();
+        } catch {
+          // Embedded browsers can restrict showPicker. Keep native editing available.
+        }
+      }}
+    />
+  );
+}
+
 export function Field({
   label,
   children,
@@ -93,8 +114,9 @@ export function Field({
       if (!isValidElement(child)) return child;
       const element = child as ReactElement<Record<string, unknown>>;
       if (
-        typeof element.type === "string" &&
-        ["input", "select", "textarea"].includes(element.type)
+        element.type === DateInput ||
+        (typeof element.type === "string" &&
+          ["input", "select", "textarea"].includes(element.type))
       ) {
         return cloneElement(element, {
           "aria-labelledby": `${id}-label`,

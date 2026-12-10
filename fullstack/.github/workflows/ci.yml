@@ -79,15 +79,19 @@ jobs:
           npm run test:hydration
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
+        continue-on-error: true
         with:
           name: qa-results
           path: .work/qa/
+          retention-days: 3
       - name: Build UI preview gallery
         run: python3 scripts/gallery.py
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true
         with:
           name: ui-previews
           path: docs/previews/
+          retention-days: 3
   container:
     needs: quality
     runs-on: ubuntu-latest
@@ -135,9 +139,11 @@ jobs:
         run: bash scripts/check-container.sh "$APP_IMAGE"
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
+        continue-on-error: true
         with:
           name: container-qa
           path: .work/qa/container-smoke.json
+          retention-days: 3
   deploy:
     needs: container
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'

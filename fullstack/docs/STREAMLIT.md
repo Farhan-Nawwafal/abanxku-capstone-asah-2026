@@ -1,6 +1,6 @@
 # Dashboard operasional Streamlit
 
-Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-terus-jaya.streamlit.app/). Halaman Analisis membuka alamat tersebut dengan `embed=true`. Kode dashboard yang membaca transaksi PostgreSQL ada di `streamlit/app.py`. Pengelola aplikasi Cloud memilih repository, branch dan file tersebut pada pengaturan deployment. Pembaruan repository web saja tidak mengubah deployment Streamlit yang dikelola secara terpisah.
+Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-terus-jaya-motor.streamlit.app/). Halaman Analisis membuka alamat tersebut dengan `embed=true`. Kode dashboard yang membaca transaksi PostgreSQL ada di `streamlit/app.py`. Pengelola aplikasi Cloud memilih repository, branch dan file tersebut pada pengaturan deployment. Pembaruan repository web saja tidak mengubah deployment Streamlit yang dikelola secara terpisah.
 
 ## Koneksi dan akses
 
@@ -22,7 +22,7 @@ Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-
    url = "postgresql+psycopg2://streamlit_reader:PASSWORD_TERPERSEN@HOST:5432/yonk_jaya?sslmode=verify-full"
 
    [auth]
-   redirect_uri = "https://dashboard-bengkel-terus-jaya.streamlit.app/oauth2callback"
+   redirect_uri = "https://dashboard-bengkel-terus-jaya-motor.streamlit.app/oauth2callback"
    cookie_secret = "RAHASIA_ACAK_KHUSUS_STREAMLIT"
    client_id = "CLIENT_ID_GOOGLE"
    client_secret = "CLIENT_SECRET_GOOGLE"

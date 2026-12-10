@@ -18,6 +18,7 @@ export async function publishOperationalEvent(
   let title = "Pengaturan diperbarui";
   let body = event.detail;
   let severity = "info";
+  let href: string | undefined;
   let roles: Role[] = ["OWNER"];
   let stockProductId: string | undefined;
   let mechanicId: string | undefined;
@@ -53,7 +54,7 @@ export async function publishOperationalEvent(
       select: {
         name: true,
         mechanicId: true,
-        sale: { select: { number: true } },
+        sale: { select: { id: true, number: true } },
       },
     });
     if (!line) return;
@@ -65,8 +66,16 @@ export async function publishOperationalEvent(
     title =
       event.detail === "DONE"
         ? "Pekerjaan servis selesai"
-        : "Pekerjaan servis dimulai";
-    body = line.name + " ? Nota " + line.sale.number;
+        : event.detail === "FINISHING"
+          ? "Pekerjaan servis hampir selesai"
+          : event.detail === "PENDING"
+            ? "Pekerjaan kembali ke antrean"
+            : "Pekerjaan servis dimulai";
+    href =
+      "/montir?montir=" +
+      encodeURIComponent(line.mechanicId ?? "") +
+      "#pekerjaan";
+    body = line.name + " pada nota " + line.sale.number + ".";
   } else if (/SALE|SERVICE|DRAFT/.test(event.action)) {
     category = "kasir";
     roles = ["OWNER", "CASHIER"];
@@ -83,6 +92,32 @@ export async function publishOperationalEvent(
       include: { lines: true },
     });
     if (!sale) return;
+    href = "/kasir?nota=" + encodeURIComponent(sale.id);
+    if (event.action === "CREATE_SALE" && sale.status === "DRAFT") {
+      for (const id of new Set(
+        sale.lines.flatMap((l) =>
+          l.kind === "service" && l.mechanicId ? [l.mechanicId] : [],
+        ),
+      )) {
+        const names = sale.lines
+          .filter((l) => l.mechanicId === id && l.kind === "service")
+          .map((l) => l.name);
+        await deliver(
+          tx,
+          event.id + ":assignment:" + id,
+          {
+            category: "montir",
+            title: "Tugas servis baru",
+            body: `${names.slice(0, 2).join(", ")}${names.length > 2 ? " dan " + (names.length - 2) + " jasa lainnya" : ""} pada nota ${sale.number}${sale.plate ? " (" + sale.plate + ")" : ""}.`,
+            severity: "info",
+          },
+          ["OWNER", "MECHANIC"],
+          id,
+          undefined,
+          "/montir?montir=" + encodeURIComponent(id) + "#pekerjaan",
+        );
+      }
+    }
     body = `${sale.number}, total ${money(sale.total)}. Status: ${sale.status === "PAID" ? "lunas" : sale.status === "COMPLETED" ? "selesai" : sale.status === "VOID" ? "dibatalkan" : "draf"}.`;
     severity = sale.status === "PAID" ? "success" : "info";
     if (sale.status === "PAID") {
@@ -147,6 +182,7 @@ export async function publishOperationalEvent(
     roles,
     mechanicId,
     stockProductId,
+    href,
   );
 }
 
@@ -157,6 +193,7 @@ export async function deliver(
   roles: Role[],
   mechanicId?: string,
   stockProductId?: string,
+  href?: string,
 ) {
   await setSystemActor(tx);
   const users = await tx.user.findMany({
@@ -174,7 +211,7 @@ export async function deliver(
       userId: u.id,
       eventKey,
       ...content,
-      href: `/${content.category}`,
+      href: href ?? `/${content.category}`,
     })),
     skipDuplicates: true,
   });

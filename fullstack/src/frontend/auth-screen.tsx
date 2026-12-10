@@ -330,7 +330,7 @@ export function AuthScreen({
                         checked={form.remember}
                         onChange={(e) => field("remember", e.target.checked)}
                       />
-                      Ingat saya selama 7 hari
+                      Tetap masuk 30 hari di perangkat pribadi
                     </label>
                     <Link className="text-link" href="/forgot-password">
                       Lupa kata sandi?

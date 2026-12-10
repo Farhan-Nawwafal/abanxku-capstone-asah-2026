@@ -14,6 +14,7 @@ import { Button, Field, Badge, FormError, Empty } from "./ui";
 import { api } from "@/lib/client";
 import { dateLabel, timeLabel } from "@/lib/format";
 import type { User } from "@/lib/types";
+import { TeamAccountDialog, type TeamDialog } from "./team-account-dialog";
 import { SystemSettings } from "./system-settings";
 import { PhotoEditor } from "./photo-editor";
 export function Settings() {
@@ -34,12 +35,26 @@ export function Settings() {
   const [version, setVersion] = useState(0);
   const [teamQuery, setTeamQuery] = useState("");
   const [teamStatus, setTeamStatus] = useState("all");
+  const [teamRole, setTeamRole] = useState("all");
+  const [dialog, setDialog] = useState<TeamDialog | null>(null);
+  const unlinked = data.mechanics.filter(
+    (m) => !users.some((account) => account.mechanicId === m.id),
+  );
+  const profiles = unlinked.filter(
+    (m) =>
+      (teamRole === "all" || teamRole === "MECHANIC") &&
+      (teamStatus === "all" || teamStatus === "NO_ACCOUNT") &&
+      m.name
+        .toLocaleLowerCase("id")
+        .includes(teamQuery.trim().toLocaleLowerCase("id")),
+  );
   const [confirmDisable, setConfirmDisable] = useState<string | null>(null);
   const [teamLoading, setTeamLoading] = useState(user.role === "OWNER");
   const visibleUsers = users.filter(
     (account) =>
+      (teamRole === "all" || account.role === teamRole) &&
       (teamStatus === "all" || account.status === teamStatus) &&
-      `${account.name} ${account.email}`
+      `${account.name} ${account.email} ${data.mechanics.find((m) => m.id === account.mechanicId)?.name ?? ""}`
         .toLowerCase()
         .includes(teamQuery.toLowerCase()),
   );
@@ -174,7 +189,7 @@ export function Settings() {
           </form>
         </section>
         {user.role === "OWNER" && (
-          <section className="glass settings-card">
+          <section id="tim" className="glass settings-card">
             <h2 className="row">
               <ShieldCheck size={19} />
               Akses tim bengkel
@@ -182,10 +197,18 @@ export function Settings() {
             {user.role === "OWNER" ? (
               <>
                 <p className="small muted mb-4">
-                  Pendaftar baru menunggu persetujuan Anda. Akun pemilik tidak
-                  dapat dibuat dari formulir daftar.
+                  Kasir memerlukan akun pribadi untuk mencatat transaksi. Profil
+                  montir cukup untuk mencatat pekerjaan dan ongkos. Hubungkan
+                  akun jika montir perlu masuk dan melihat pekerjaannya sendiri.
                 </p>
-                <div className="team-filters">
+                <Button
+                  variant="primary"
+                  disabled={teamLoading}
+                  onClick={() => setDialog({ kind: "create" })}
+                >
+                  Tambah akun tim
+                </Button>
+                <div className="team-filters mt-4">
                   <Field label="Cari anggota tim">
                     <input
                       type="search"
@@ -194,6 +217,17 @@ export function Settings() {
                       placeholder="Nama atau email"
                       onChange={(e) => setTeamQuery(e.target.value)}
                     />
+                  </Field>
+                  <Field label="Filter peran">
+                    <select
+                      value={teamRole}
+                      onChange={(e) => setTeamRole(e.target.value)}
+                    >
+                      <option value="all">Semua peran</option>
+                      <option value="CASHIER">Kasir</option>
+                      <option value="MECHANIC">Montir</option>
+                      <option value="OWNER">Pemilik</option>
+                    </select>
                   </Field>
                   <Field label="Status akun">
                     <select
@@ -204,20 +238,42 @@ export function Settings() {
                       <option value="PENDING">Menunggu persetujuan</option>
                       <option value="ACTIVE">Aktif</option>
                       <option value="DISABLED">Nonaktif</option>
+                      <option value="NO_ACCOUNT">Belum memiliki akun</option>
                     </select>
                   </Field>
                 </div>
                 <p className="small muted" role="status">
                   {teamLoading
                     ? "Memuat anggota tim…"
-                    : `${visibleUsers.length} dari ${users.length} anggota`}
+                    : `${visibleUsers.length + profiles.length} dari ${users.length + unlinked.length} anggota`}
                 </p>
-                {!teamLoading && !visibleUsers.length && (
+                {!teamLoading && !visibleUsers.length && !profiles.length && (
                   <Empty
                     title="Anggota tidak ditemukan"
                     text="Ubah pencarian atau status untuk melihat anggota lainnya."
                   />
                 )}
+                {!teamLoading &&
+                  profiles.map((m) => (
+                    <div className="user-card" key={m.id}>
+                      <div>
+                        <strong>{m.name}</strong>
+                        <small>
+                          Montir {m.active ? "aktif" : "nonaktif"} - Belum
+                          memiliki akun
+                        </small>
+                      </div>
+                      {m.active && (
+                        <Button
+                          onClick={() =>
+                            setDialog({ kind: "create", mechanic: m })
+                          }
+                        >
+                          Buat akun montir
+                        </Button>
+                      )}
+                    </div>
+                  ))}
                 {visibleUsers.map((u) => (
                   <div className="user-card" key={u.id}>
                     <div>
@@ -316,6 +372,22 @@ export function Settings() {
                             </select>
                           </Field>
                         )}
+                        <div className="button-row">
+                          <Button
+                            onClick={() =>
+                              setDialog({ kind: "edit", account: u })
+                            }
+                          >
+                            Ubah identitas
+                          </Button>
+                          <Button
+                            onClick={() =>
+                              setDialog({ kind: "delete", account: u })
+                            }
+                          >
+                            Hapus akun
+                          </Button>
+                        </div>
                         {u.status === "ACTIVE" && (
                           <Button
                             disabled={busy}
@@ -386,6 +458,18 @@ export function Settings() {
                   perlu mengubah peran.
                 </p>
               </div>
+            )}
+            {dialog && (
+              <TeamAccountDialog
+                dialog={dialog}
+                available={unlinked.filter((m) => m.active)}
+                close={() => setDialog(null)}
+                saved={() => {
+                  setDialog(null);
+                  setVersion((v) => v + 1);
+                  notify("Perubahan akun tim tersimpan.");
+                }}
+              />
             )}
             <div className="divider" />
             <h3 className="mb-3">Tentang aplikasi</h3>

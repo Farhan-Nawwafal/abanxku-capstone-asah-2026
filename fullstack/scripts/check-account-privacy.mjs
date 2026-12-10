@@ -55,6 +55,85 @@ try {
     ).status(),
     201,
   );
+  const sessionCookie = (await owner.cookies()).find(
+    (c) => c.name === "yonk_session",
+  );
+  assert.equal(sessionCookie.expires, -1);
+  const createProfile = await api(owner, "mechanics", "POST", {
+    name: "Montir Tim Uji",
+    specialty: "Mesin",
+    phone: "",
+  });
+  assert.equal(createProfile.status(), 201);
+  const profile = await createProfile.json();
+  const teamPage = await owner.newPage();
+  await teamPage.goto(base + "/login");
+  await expect(teamPage).toHaveURL(base + "/dashboard");
+  await teamPage.goto(base + "/pengaturan#tim");
+  const search = teamPage.getByLabel("Cari anggota tim");
+  await search.fill("Montir Tim Uji");
+  await teamPage.getByRole("button", { name: "Buat akun montir" }).click();
+  const form = teamPage.getByRole("dialog");
+  await expect(form.getByLabel("Profil kerja montir")).toHaveValue(profile.id);
+  const memberEmail = "tim-" + randomUUID() + "@example.test";
+  await form.getByLabel("Email anggota").fill(memberEmail);
+  await form.getByLabel("Kata sandi awal").fill(password);
+  await form.getByRole("button", { name: "Buat akun aktif" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(teamPage.getByText(memberEmail, { exact: true })).toBeVisible();
+  assert.equal(
+    (await api(owner, "mechanics/" + profile.id, "DELETE", {})).status(),
+    409,
+  );
+  const trusted = await browser.newContext();
+  assert.equal(
+    (
+      await api(trusted, "auth/login", "POST", {
+        email: memberEmail,
+        password,
+        remember: true,
+      })
+    ).status(),
+    200,
+  );
+  const persistent = (await trusted.cookies()).find(
+    (c) => c.name === "yonk_session",
+  );
+  assert.ok(
+    persistent.httpOnly && persistent.expires > Date.now() / 1000 + 29 * 86400,
+  );
+  await teamPage.getByRole("button", { name: "Ubah identitas" }).click();
+  await form.getByLabel("Nama anggota").fill("Montir Tim Uji Baru");
+  await form.getByRole("button", { name: "Simpan identitas" }).click();
+  await expect(form).toHaveCount(0);
+  assert.equal((await api(trusted, "session")).status(), 401);
+  await trusted.close();
+  await teamPage
+    .getByRole("button", { name: "Hapus akun", exact: true })
+    .click();
+  await form.getByRole("button", { name: "Ya, hapus akun" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(
+    teamPage.getByRole("button", { name: "Buat akun montir" }),
+  ).toBeVisible();
+  assert.equal(
+    (await api(owner, "mechanics/" + profile.id, "DELETE", {})).status(),
+    200,
+  );
+  const cashier = await api(owner, "users", "POST", {
+    name: "Kasir Tim",
+    email: "kasir-" + randomUUID() + "@example.test",
+    role: "CASHIER",
+    password,
+  });
+  assert.equal(cashier.status(), 201);
+  assert.equal(
+    (
+      await api(owner, "users/" + (await cashier.json()).id, "DELETE", {})
+    ).status(),
+    200,
+  );
+  await teamPage.close();
   const accounts = await (await api(owner, "users")).json();
   createdId = accounts.find((u) => u.email === email).id;
   const snapshot = await (await api(owner, "snapshot")).json();

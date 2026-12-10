@@ -27,7 +27,7 @@ export default async function ModulePage({
   if (!user) redirect("/login");
   if (
     user.role === "MECHANIC" &&
-    !["stok", "montir", "panduan", "pengaturan"].includes(module)
+    !["dashboard", "stok", "montir", "panduan", "pengaturan"].includes(module)
   )
     redirect("/stok");
   const data = JSON.parse(

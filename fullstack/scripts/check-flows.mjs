@@ -65,6 +65,28 @@ try {
   assert.ok(cookie?.httpOnly && cookie.sameSite === "Lax");
   pass("login UI dan cookie HttpOnly/SameSite");
 
+  const shortcuts = page.getByRole("region", { name: "Akses cepat" });
+  await shortcuts.getByRole("button", { name: "Buka peta rak stok" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Peta lokasi penyimpanan" }),
+  ).toBeVisible();
+  await closeModal();
+  await shortcuts.getByRole("button", { name: "Catat transaksi kas" }).click();
+  await expect(
+    page.getByRole("dialog", { name: "Catat transaksi kas" }),
+  ).toBeVisible();
+  await closeModal();
+  const rack = shortcuts.locator(".rack-preview button").first();
+  const location = await rack.locator("strong").innerText();
+  await rack.click();
+  await expect(
+    page.getByRole("dialog").getByRole("button", { pressed: true }),
+  ).toContainText(location);
+  await closeModal();
+  await expect(
+    shortcuts.getByRole("link", { name: "Cari nota pelanggan" }),
+  ).toHaveCount(0);
+
   const anon = await browser.newContext();
   assert.equal((await api("snapshot", "GET", undefined, anon)).status, 401);
   assert.equal(
@@ -149,7 +171,8 @@ try {
   const dialog = page.getByRole("dialog");
   await dialog.getByLabel("Kode barang").fill("QA-001");
   await dialog.getByLabel("Nama barang").fill("Oli pengujian UI");
-  await dialog.getByLabel("Kategori", { exact: true }).fill("Oli");
+  await dialog.getByLabel("Kategori", { exact: true }).selectOption("__new");
+  await dialog.getByLabel("Nama kategori baru").fill("Perlengkapan uji");
   await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
   await dialog.getByLabel("Harga jual (Rp)").fill("30000");
   await dialog.getByLabel("Stok awal", { exact: false }).fill("10");
@@ -159,6 +182,15 @@ try {
     .getByRole("button", { name: "Simpan barang", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
+  await page
+    .getByRole("button", { name: "Tambah barang", exact: true })
+    .click();
+  await expect(
+    dialog
+      .getByLabel("Kategori", { exact: true })
+      .getByRole("option", { name: "Perlengkapan uji", exact: true }),
+  ).toHaveCount(1);
+  await dialog.getByRole("button", { name: "Batal", exact: true }).click();
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
   await page.locator(".master-row").first().click();
   await page.getByRole("button", { name: "Barang masuk", exact: true }).click();
@@ -175,35 +207,126 @@ try {
   assert.equal(product.stock, 12);
   pass("form tambah barang dan penerimaan memperbarui stok/kas");
 
-  await page.goto(base + "/kasir?buat=1");
-  await page.getByLabel("Cari barang untuk nota").fill("QA-001");
-  await page
-    .getByRole("button", {
-      name: "Tambah Oli pengujian UI ke nota",
-      exact: true,
-    })
-    .click();
-  await page
-    .getByLabel("Nama pelanggan", { exact: true })
-    .fill("Pelanggan pengujian UI");
-  await page.getByRole("button", { name: "Tambah jasa", exact: true }).click();
-  await dialog.getByLabel("Nama pekerjaan").fill("Servis pengujian UI");
-  await dialog.getByRole("button", { name: "Tambahkan jasa" }).click();
-  await page.getByRole("button", { name: "Simpan sebagai draf" }).click();
-  await page.waitForURL("**/kasir?nota=*");
-  await page.getByRole("button", { name: "Selesaikan", exact: true }).click();
-  await dialog.getByRole("button", { name: "Pekerjaan sudah selesai" }).click();
-  await expect(dialog).toHaveCount(0);
-  await page.getByRole("button", { name: "Bayar nota", exact: true }).click();
-  await dialog.getByLabel("Uang diterima (Rp)").fill("100000");
-  await dialog.getByRole("button", { name: /Selesaikan pembayaran/ }).click();
-  await expect(dialog).toContainText("Pembayaran berhasil");
-  await page.screenshot({
-    path: "docs/previews/nota-modal.png",
-    fullPage: true,
-    caret: "initial",
-  });
-  await closeModal();
+  {
+    const cashier = await browser.newContext({ reducedMotion: "reduce" });
+    assert.equal(
+      (
+        await api(
+          "auth/login",
+          "POST",
+          {
+            email: "cashier@example.test",
+            password: "A sufficiently long test password",
+          },
+          cashier,
+        )
+      ).status,
+      200,
+    );
+    const page = await cashier.newPage();
+    page.on("pageerror", (e) => errors.push(e.message));
+    const dialog = page.getByRole("dialog");
+    await page.goto(base + "/kasir?buat=1");
+    await page.getByLabel("Cari barang untuk nota").fill("QA-001");
+    await page
+      .getByRole("button", {
+        name: "Tambah Oli pengujian UI ke nota",
+        exact: true,
+      })
+      .click();
+    await page
+      .getByLabel("Nama pelanggan", { exact: true })
+      .fill("Pelanggan pengujian UI");
+    await page
+      .getByRole("button", { name: "Tambah jasa", exact: true })
+      .click();
+    const worker = await browser.newContext({ reducedMotion: "reduce" });
+    assert.equal(
+      (
+        await api(
+          "auth/login",
+          "POST",
+          {
+            email: "mechanic@example.test",
+            password: "A sufficiently long test password",
+          },
+          worker,
+        )
+      ).status,
+      200,
+    );
+    const assigned = (await api("snapshot", "GET", undefined, worker)).body
+      .mechanics[0];
+    const workerPage = await worker.newPage();
+    await workerPage.goto(base + "/dashboard");
+    await expect(
+      workerPage.getByRole("link", { name: "Buka antrean saya" }),
+    ).toBeVisible();
+    await expect(
+      workerPage.getByRole("link", { name: "Mulai transaksi" }),
+    ).toHaveCount(0);
+    await workerPage.getByRole("link", { name: "Buka antrean saya" }).click();
+    await workerPage
+      .getByRole("heading", { name: "Pekerjaan servis " + assigned.name })
+      .waitFor();
+    await dialog.getByLabel("Montir bertugas").selectOption(assigned.id);
+    await dialog.getByLabel("Nama pekerjaan").fill("Servis pengujian UI");
+    await dialog.getByRole("button", { name: "Tambahkan jasa" }).click();
+    await page
+      .getByRole("button", { name: "Kirim pekerjaan ke montir" })
+      .click();
+    await page.waitForURL("**/kasir?nota=*");
+    await expect(
+      page.getByRole("button", { name: "Bayar nota" }),
+    ).toBeDisabled();
+    const job = workerPage
+      .locator("#pekerjaan .row")
+      .filter({ hasText: "Servis pengujian UI" });
+    await expect(
+      job.getByRole("button", { name: "Mulai pekerjaan" }),
+    ).toBeVisible({ timeout: 35000 });
+    const inbox = (await api("notifications", "GET", undefined, worker)).body;
+    assert.ok(
+      inbox.items.some(
+        (n) => n.title === "Tugas servis baru" && n.href.includes(assigned.id),
+      ),
+    );
+    await job.getByRole("button", { name: "Mulai pekerjaan" }).click();
+    await job.getByRole("button", { name: "Tandai hampir selesai" }).click();
+    await expect(page.locator(".service-line-detail")).toContainText(
+      "Hampir selesai",
+      { timeout: 35000 },
+    );
+    await job.getByRole("button", { name: "Tunda pekerjaan" }).click();
+    await job.getByRole("button", { name: "Mulai pekerjaan" }).click();
+    await job.getByRole("button", { name: "Selesaikan pekerjaan" }).click();
+    await expect(page.getByRole("button", { name: "Bayar nota" })).toBeEnabled({
+      timeout: 35000,
+    });
+    await worker.close();
+    await page.getByRole("button", { name: "Bayar nota", exact: true }).click();
+    await dialog.getByLabel("Uang diterima (Rp)").fill("100000");
+    await dialog.getByRole("button", { name: /Selesaikan pembayaran/ }).click();
+    await expect(dialog).toContainText("Pembayaran berhasil");
+    await expect(dialog.locator(".receipt-status")).toHaveText("LUNAS");
+    await expect(dialog.locator(".receipt")).not.toContainText(/Rp\s+\d/);
+    await page.emulateMedia({ media: "print" });
+    await expect(dialog.locator(".receipt-status svg")).toBeVisible();
+    await expect(dialog.locator(".receipt-status")).toHaveCSS(
+      "color",
+      "rgb(0, 0, 0)",
+    );
+    await page.emulateMedia({ media: "screen" });
+    await page.screenshot({
+      path: "docs/previews/nota-modal.png",
+      fullPage: true,
+      caret: "initial",
+    });
+    await dialog
+      .getByRole("button", { name: "Tutup dialog", exact: true })
+      .click();
+    await cashier.close();
+  }
   assert.equal(
     (await api("snapshot")).body.products.find((p) => p.id === product.id)
       .stock,
@@ -215,6 +338,8 @@ try {
   await page.locator(".analytics-kpi").first().waitFor();
   assert.equal(await page.locator(".analytics-kpi").count(), 6);
   assert.equal(await page.locator(".chart-grid > *").count(), 8);
+  await expect(page.locator(".insight-card p")).toHaveCount(1);
+  await expect(page.locator(".insight-summary")).toContainText("pendapatan");
   await expect(page.getByText(/Pembaruan langsung aktif/))
     .toBeVisible({ timeout: 20000 })
     .catch((error) => {

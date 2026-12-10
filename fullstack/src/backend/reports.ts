@@ -106,7 +106,7 @@ export async function cashSpreadsheet(report: CashReport) {
     sheet.getCell(i, 1).value = title;
     sheet.mergeCells(i, 5, i, 6);
     sheet.getCell(i, 5).value = value;
-    sheet.getCell(i, 5).numFmt = '"Rp" #,##0;[Red]("Rp" #,##0)';
+    sheet.getCell(i, 5).numFmt = '"Rp"#,##0;[Red]("Rp"#,##0)';
     sheet.getRow(i).font = { bold: true };
   }
   sheet.getRow(8).values = labels;

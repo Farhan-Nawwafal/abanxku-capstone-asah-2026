@@ -8,7 +8,7 @@ import {
   useCallback,
   type ReactNode,
 } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import {
   LayoutDashboard,
   Boxes,
@@ -28,7 +28,6 @@ import {
   LogOut,
   CheckCircle2,
   X,
-  Sparkles,
   RefreshCw,
   ShieldCheck,
 } from "lucide-react";
@@ -42,6 +41,7 @@ import type {
 } from "@/lib/types";
 import { api } from "@/lib/client";
 import { initials, dateLabel } from "@/lib/format";
+import { streamlitOrigin } from "@/lib/streamlit";
 import { Button, Modal, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
@@ -63,6 +63,7 @@ export type ModalRequest = {
   sale?: Sale;
   mechanic?: Mechanic;
   date?: string;
+  location?: string;
   filters?: Record<string, string>;
 };
 type WorkshopContext = {
@@ -145,6 +146,8 @@ export function Workshop({
   } | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
+  const params = useSearchParams();
+  const creatingInvoice = module === "kasir" && params.get("buat") === "1";
   useEffect(() => {
     const saved = localStorage.getItem("yonk-theme") ?? "clear";
     document.documentElement.dataset.theme = saved;
@@ -160,7 +163,8 @@ export function Workshop({
     (message: string, error = false) => setToast({ message, error }),
     [],
   );
-  const inbox = useInbox(user.id, revision, notify);
+  const [inboxUpdates, setInboxUpdates] = useState(0);
+  const inbox = useInbox(user.id, revision + inboxUpdates, notify);
   const refresh = useCallback(async () => {
     setRefreshing(true);
     try {
@@ -197,11 +201,13 @@ export function Workshop({
     };
     const queue = () => {
       clearTimeout(timer);
-      timer = setTimeout(() => void reload(), 180);
+      timer = setTimeout(() => {
+        if (document.hidden) setInboxUpdates((v) => v + 1);
+        else void reload();
+      }, 180);
     };
     const connect = () => {
       source?.close();
-      if (document.hidden) return;
       source = new EventSource("/api/events");
       source.addEventListener("ready", () => {
         setSyncStatus("Pembaruan langsung aktif");
@@ -220,7 +226,7 @@ export function Workshop({
       if (!document.hidden) queue();
     };
     connect();
-    const fallback = setInterval(() => void reload(), 30000);
+    const fallback = setInterval(queue, 30000);
     document.addEventListener("visibilitychange", visibility);
     window.addEventListener("online", visibility);
     return () => {
@@ -248,14 +254,30 @@ export function Workshop({
     }
   };
   const allowedNav = navigation.filter(
-    (n) => user.role !== "MECHANIC" || ["stok", "montir"].includes(n.id),
+    (n) =>
+      user.role !== "MECHANIC" ||
+      ["dashboard", "stok", "montir"].includes(n.id),
   );
   const [title, subtitle] =
     module === "dashboard"
-      ? [data.settings.heroTitle, data.settings.heroSubtitle]
-      : headings[module];
+      ? user.role === "MECHANIC"
+        ? [
+            "Ruang kerja montir",
+            "Lihat tugas servis, lokasi barang, dan ongkos Anda.",
+          ]
+        : [data.settings.heroTitle, data.settings.heroSubtitle]
+      : creatingInvoice
+        ? [
+            "Buat nota",
+            "Pilih barang atau jasa, lalu lengkapi rincian pembayaran.",
+          ]
+        : headings[module];
   let action: ReactNode = null;
-  if (["dashboard", "kasir"].includes(module))
+  if (
+    user.role !== "MECHANIC" &&
+    ["dashboard", "kasir"].includes(module) &&
+    !creatingInvoice
+  )
     action = (
       <Link href="/kasir?buat=1" className="button primary">
         <Plus size={16} />
@@ -286,8 +308,7 @@ export function Workshop({
   else if (module === "analisis")
     action =
       data.settings.streamlitUrl &&
-      new URL(data.settings.streamlitUrl).origin ===
-        "https://dashboard-bengkel-terus-jaya.streamlit.app" ? (
+      new URL(data.settings.streamlitUrl).origin === streamlitOrigin ? (
         <Button
           variant="primary"
           onClick={() => setModal({ kind: "streamlit" })}
@@ -323,10 +344,7 @@ export function Workshop({
     >
       <div className="app-container">
         <header className="topbar">
-          <Link
-            href={user.role === "MECHANIC" ? "/stok" : "/dashboard"}
-            className="brand"
-          >
+          <Link href="/dashboard" className="brand">
             <img
               className="brand-mark"
               src={
@@ -376,24 +394,25 @@ export function Workshop({
               className="icon-button relative"
               onClick={() => setModal({ kind: "notifications" })}
               aria-label={`Notifikasi: ${inbox.data.unread} belum dibaca`}
+              title="Pemberitahuan"
+              aria-haspopup="dialog"
+              aria-expanded={modal?.kind === "notifications"}
             >
               <Bell size={16} />
               {inbox.data.unread > 0 && (
                 <span className="absolute right-2 top-1.5 h-1.5 w-1.5 rounded-full bg-rose-500" />
               )}
             </button>
-            {
-              <button
-                className="icon-button message-trigger"
-                onClick={() => setModal({ kind: "messages" })}
-                aria-label="Buka pesan bengkel"
-                aria-haspopup="dialog"
-                aria-expanded={modal?.kind === "messages"}
-                title="Pesan bengkel"
-              >
-                <MessageCircle size={19} />
-              </button>
-            }
+            <button
+              className="icon-button message-trigger"
+              onClick={() => setModal({ kind: "assistant" })}
+              aria-label="Buka asisten bengkel"
+              aria-haspopup="dialog"
+              aria-expanded={modal?.kind === "assistant"}
+              title="Asisten bengkel"
+            >
+              <MessageCircle size={19} />
+            </button>
             <Link
               className="icon-button hide-mobile"
               href="/pengaturan"
@@ -517,16 +536,10 @@ export function Workshop({
             />
           </Modal>
         )}
-      {(modal?.kind === "notifications" ||
-        modal?.kind === "messages" ||
-        modal?.kind === "assistant") && (
+      {(modal?.kind === "notifications" || modal?.kind === "assistant") && (
         <Modal
           title={
-            {
-              notifications: "Pemberitahuan",
-              messages: "Pesan bengkel",
-              assistant: "Asisten bengkel",
-            }[modal.kind]
+            modal.kind === "assistant" ? "Asisten bengkel" : "Pemberitahuan"
           }
           description={
             modal.kind === "assistant"
@@ -539,22 +552,17 @@ export function Workshop({
           {modal.kind === "assistant" ? (
             <Assistant />
           ) : (
-            <div className="stack">
-              {modal.kind === "messages" && (
-                <Button onClick={() => setModal({ kind: "assistant" })}>
-                  <Sparkles size={16} /> Tanya asisten
-                </Button>
-              )}
-              <NotificationInbox
-                data={inbox.data}
-                error={inbox.error}
-                onClose={() => setModal(null)}
-                onRead={async (id) => {
-                  await api("notifications/read", "POST", id ? { id } : {});
-                  inbox.setData(await api<InboxData>("notifications"));
-                }}
-              />
-            </div>
+            <NotificationInbox
+              data={inbox.data}
+              sound={inbox.sound}
+              onSound={inbox.changeSound}
+              error={inbox.error}
+              onClose={() => setModal(null)}
+              onRead={async (id) => {
+                await api("notifications/read", "POST", id ? { id } : {});
+                inbox.setData(await api<InboxData>("notifications"));
+              }}
+            />
           )}
         </Modal>
       )}
@@ -607,15 +615,6 @@ export function Workshop({
           </div>
         </Modal>
       )}
-      {
-        <button
-          className="sr-only focus:not-sr-only"
-          onClick={() => setModal({ kind: "assistant" })}
-        >
-          <Sparkles />
-          Buka asisten bengkel
-        </button>
-      }
       {toast && (
         <div
           className={`toast ${toast.error ? "error" : ""}`}

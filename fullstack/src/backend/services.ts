@@ -235,7 +235,11 @@ async function deductStock(
     });
   }
 }
-export async function createSale(input: unknown, userId: string) {
+export async function createSale(
+  input: unknown,
+  userId: string,
+  dispatchService = false,
+) {
   const data = saleSchema.parse(input);
   return transaction(async (tx) => {
     const duplicate = await tx.sale.findUnique({
@@ -248,6 +252,15 @@ export async function createSale(input: unknown, userId: string) {
       return duplicate;
     }
     const date = localDate();
+    if (
+      dispatchService &&
+      data.status === "PAID" &&
+      data.lines.some((l) => l.kind === "service")
+    )
+      throw new AppError(
+        "Kirim jasa ke antrean montir terlebih dahulu. Pembayaran tersedia setelah servis selesai.",
+        409,
+      );
     if (data.status === "PAID") await openCashDay(tx, date);
     const lines = [];
     for (const line of data.lines) {
@@ -374,6 +387,11 @@ export async function paySale(id: string, input: unknown, userId: string) {
     if (sale.status === "PAID") return sale;
     if (sale.status !== "DRAFT" && sale.status !== "COMPLETED")
       throw new AppError("Nota ini tidak dapat dibayar.", 409);
+    if (sale.lines.some((l) => l.kind === "service" && l.progress !== "DONE"))
+      throw new AppError(
+        "Tunggu seluruh pekerjaan servis selesai sebelum menerima pembayaran.",
+        409,
+      );
     await openCashDay(tx, date);
     for (const line of sale.lines)
       if (
@@ -469,7 +487,7 @@ export async function openServiceWork(
           id: true,
           name: true,
           progress: true,
-          sale: { select: { number: true } },
+          sale: { select: { id: true, number: true, plate: true } },
         },
       }),
     ],
@@ -479,8 +497,15 @@ export async function openServiceWork(
 }
 
 export async function advanceWork(id: string, body: unknown, user: User) {
+  if (user.role === "CASHIER")
+    throw new AppError(
+      "Kemajuan servis dikelola pemilik atau montir bertugas.",
+      403,
+    );
   const { progress } = z
-    .object({ progress: z.enum(["IN_PROGRESS", "DONE"]) })
+    .object({
+      progress: z.enum(["PENDING", "IN_PROGRESS", "FINISHING", "DONE"]),
+    })
     .strict()
     .parse(body);
   return transaction(async (tx) => {
@@ -489,7 +514,14 @@ export async function advanceWork(id: string, body: unknown, user: User) {
         id,
         kind: "service",
         sale: { status: "DRAFT" },
-        progress: progress === "DONE" ? "IN_PROGRESS" : "PENDING",
+        progress: {
+          in:
+            progress === "IN_PROGRESS"
+              ? ["PENDING"]
+              : progress === "FINISHING"
+                ? ["IN_PROGRESS"]
+                : ["IN_PROGRESS", "FINISHING"],
+        },
         ...(user.role === "MECHANIC"
           ? { mechanic: { account: { id: user.id, status: "ACTIVE" } } }
           : {}),
@@ -502,6 +534,28 @@ export async function advanceWork(id: string, body: unknown, user: User) {
         409,
       );
     await audit(tx, user.id, "SERVICE_PROGRESS", id, progress);
+    if (progress === "DONE") {
+      const { saleId } = await tx.saleLine.findUniqueOrThrow({
+        where: { id },
+        select: { saleId: true },
+      });
+      const done = await tx.sale.updateMany({
+        where: {
+          id: saleId,
+          status: "DRAFT",
+          lines: { none: { kind: "service", progress: { not: "DONE" } } },
+        },
+        data: { status: "COMPLETED" },
+      });
+      if (done.count)
+        await audit(
+          tx,
+          user.id,
+          "COMPLETE_SERVICE",
+          saleId,
+          "Semua pekerjaan servis selesai.",
+        );
+    }
     return { progress };
   });
 }
@@ -516,6 +570,11 @@ export async function completeSale(id: string, userId: string) {
     if (sale.status === "COMPLETED" || sale.status === "PAID") return sale;
     if (sale.status !== "DRAFT")
       throw new AppError("Nota dibatalkan tidak dapat diselesaikan.", 409);
+    if (sale.lines.some((l) => l.kind === "service" && l.progress !== "DONE"))
+      throw new AppError(
+        "Selesaikan pekerjaan melalui antrean montir terlebih dahulu.",
+        409,
+      );
     const updated = await tx.sale.update({
       where: { id },
       data: {
@@ -731,6 +790,7 @@ export async function snapshot(role: string, userId?: string) {
     dailyTotals,
     settings,
     cashTotals,
+    workCounts,
   ] = await db.$transaction(
     [
       db.product.findMany({
@@ -792,9 +852,39 @@ export async function snapshot(role: string, userId?: string) {
         where: canReadFinance ? undefined : { id: "" },
         _sum: { amount: true },
       }),
+      db.saleLine.groupBy({
+        by: ["mechanicId", "progress"],
+        where: {
+          kind: "service",
+          sale: { status: "DRAFT" },
+          progress: { not: "DONE" },
+          ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
+        },
+        _count: { _all: true },
+      }),
     ],
     { isolationLevel: "RepeatableRead" },
   );
+  const workloads = new Map<
+    string,
+    { waiting: number; working: number; finishing: number }
+  >();
+  for (const row of workCounts) {
+    if (!row.mechanicId || !row.progress) continue;
+    const load = workloads.get(row.mechanicId) ?? {
+      waiting: 0,
+      working: 0,
+      finishing: 0,
+    };
+    if (row.progress === "PENDING") load.waiting += row._count._all;
+    if (row.progress === "IN_PROGRESS") load.working += row._count._all;
+    if (row.progress === "FINISHING") load.finishing += row._count._all;
+    workloads.set(row.mechanicId, load);
+  }
+  const staff = mechanics.map((m) => ({
+    ...m,
+    workload: workloads.get(m.id) ?? { waiting: 0, working: 0, finishing: 0 },
+  }));
   return {
     settings: {
       photoVersion: 0,
@@ -824,7 +914,7 @@ export async function snapshot(role: string, userId?: string) {
     sales,
     mechanics:
       role === "CASHIER"
-        ? mechanics.map((m) => ({
+        ? staff.map((m) => ({
             ...m,
             wages: [],
             dailyMinimum: 0,
@@ -833,8 +923,8 @@ export async function snapshot(role: string, userId?: string) {
             lines: m.lines.map((line) => ({ ...line, wage: 0 })),
           }))
         : canReadFinance
-          ? mechanics
-          : mechanics.map((m) => ({
+          ? staff
+          : staff.map((m) => ({
               ...m,
               lines: m.lines.map((line) => ({
                 ...line,
