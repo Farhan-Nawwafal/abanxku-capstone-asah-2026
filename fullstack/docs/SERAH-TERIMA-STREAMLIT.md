@@ -6,7 +6,7 @@ Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim
 
 ## 1. Dapatkan paket
 
-1. Masuk ke GitHub menggunakan akun yang memiliki akses ke repositori privat YONK JAYA. Buka rilis **YONK JAYA 1.1.2**, gulir ke **Assets**, lalu klik **dashboard-bengkel-integrasi.zip**. [Halaman rilis GitHub](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/v1.1.2)
+1. Masuk ke GitHub menggunakan akun yang memiliki akses ke repositori YONK JAYA. Pada halaman **Releases**, pilih tag yang sama dengan versi aplikasi dari ketua tim. Buka **Assets**, lalu klik **dashboard-bengkel-integrasi.zip**. Paket ini menggunakan skema pelaporan yang sesuai dengan versi aplikasi tersebut. [Daftar rilis GitHub](https://github.com/alzakki624-afk/yonk-jaya/releases)
 2. Pada komputer pengembang YONK JAYA, salinan paket juga tersedia di `C:\laragon\www\yonk_jaya\artifacts\dashboard-bengkel-integrasi.zip`. Untuk membuat ulang dari kode sumber, jalankan `npm run package` dari akar proyek. Gunakan Python 3 jika diminta oleh skrip pengemasan.
 3. Di Windows, klik kanan ZIP, pilih **Extract All** atau **Ekstrak Semua**, lalu buka folder hasil ekstraksi. File **app.py** harus terlihat. Simpan folder ini terpisah dari repositori DS agar Anda dapat memilih berkas yang akan diterapkan.
 
@@ -72,7 +72,7 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 
 ## 6. Buktikan satu transaksi sampai ke dasbor
 
-1. Masuk sebagai Pemilik atau Kasir aktif. Buka halaman Analisis YONK JAYA dengan sumber **Operasional**, dan buka Streamlit. Pada keduanya pilih periode yang mencakup hari pembayaran dalam WIB. Catat pendapatan, jumlah nota lunas, dan unit terjual.
+1. Masuk sebagai Pemilik aktif. Buka halaman Analisis YONK JAYA dengan sumber **Operasional**, dan buka Streamlit. Pada keduanya pilih periode yang mencakup hari pembayaran dalam WIB. Catat pendapatan, jumlah nota lunas, dan unit terjual.
 2. Di **lingkungan uji**, buat satu nota berisi dua unit barang seharga Rp3.000 per unit tanpa diskon. Simpan sebagai draf. Ketiga indikator penjualan masih sama.
 3. Lunasi nota sejumlah Rp6.000. Pada aplikasi, tunggu pembaruan langsung. Pada Streamlit, biarkan halaman aktif selama satu siklus pembaruan, sekitar 15 detik.
 4. Cocokkan selisih dengan urutan berikut: **pendapatan +Rp6.000, nota lunas +1, dan unit terjual +2**. Gunakan rentang tenang tanpa penjualan lain untuk pemeriksaan tersebut. Catat waktu uji, lingkungan, dan hasil pengamatan untuk logbook tim. Montir dan akun yang dinonaktifkan tidak mendapat akses laporan.
@@ -84,7 +84,7 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 | Aplikasi masih menampilkan halaman CSV lama | Periksa commit cabang deployment dan letak `app.py` pada repositori DS. Mulai ulang setelah pembaruan selesai. |
 | Tombol masuk Google belum tersedia | Periksa bagian `[auth]` dalam Secrets dan pemasangan dependensi dari `requirements.txt`. |
 | Google menampilkan `redirect_uri_mismatch` | Bandingkan skema, domain, dan akhiran `/oauth2callback` di Secrets dengan URI pada Google Cloud. |
-| Login berhasil, tetapi akses ditolak | Pengelola YONK JAYA memeriksa kecocokan email terverifikasi, status akun, dan peran Pemilik atau Kasir. |
+| Login berhasil, tetapi akses ditolak | Pengelola YONK JAYA memeriksa kecocokan email terverifikasi, status akun, dan peran Pemilik. |
 | Koneksi laporan gagal | Periksa endpoint, TLS, akun pembaca, hasil migrasi, dan izin schema. Baca log melalui **Manage app**. Bagikan pesan galat yang sudah dibersihkan dari kredensial. |
 | Angka tidak bergerak | Periksa basis data tujuan, status lunas, tanggal pembayaran WIB, periode kedua dasbor, dan sesi yang masih aktif. |
 

@@ -1,10 +1,11 @@
 ﻿import "dotenv/config";
-import { chromium, expect } from "@playwright/test";
+import { chromium, expect as baseExpect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 
 const base = process.env.APP_URL;
+const expect = baseExpect.configure({ timeout: 15000 });
 if (!base?.endsWith(":3100"))
   throw new Error("Run via npm run test:e2e against isolated fixtures.");
 const browser = await chromium.launch({
@@ -17,6 +18,7 @@ const context = await browser.newContext({
 });
 const page = await context.newPage();
 page.setDefaultTimeout(15000);
+page.setDefaultNavigationTimeout(60000);
 const streamStatuses = [];
 page.on("response", (response) => {
   if (new URL(response.url()).pathname === "/api/events")
@@ -58,7 +60,7 @@ try {
     .locator('input[type="password"]')
     .fill(process.env.SEED_ADMIN_PASSWORD);
   await page.getByRole("button", { name: "Masuk ke bengkel" }).click();
-  await page.waitForURL("**/dashboard");
+  await page.waitForURL("**/dashboard", { waitUntil: "commit" });
   const cookie = (await context.cookies()).find(
     (c) => c.name === "yonk_session",
   );
@@ -148,6 +150,111 @@ try {
     );
     assert.equal((await api("users", "GET", undefined, anon)).status, 403);
     assert.equal((await api("cash/close", "POST", {}, anon)).status, 403);
+    for (const endpoint of ["analytics?source=live", "export", "settings"]) {
+      assert.equal((await api(endpoint, "GET", undefined, anon)).status, 403);
+    }
+    const rolePage = await anon.newPage();
+    await rolePage.goto(base + "/analisis");
+    await expect(rolePage).toHaveURL(base + "/dashboard");
+    await expect(rolePage.locator('a[href="/analisis"]')).toHaveCount(0);
+    const snap = (await api("snapshot", "GET", undefined, anon)).body;
+    assert.deepEqual(snap.dailySales, []);
+    assert.equal(snap.settings.streamlitUrl, "");
+    if (role === "CASHIER") {
+      await expect(
+        rolePage.getByRole("heading", { name: "Meja kasir", level: 1 }),
+      ).toBeVisible();
+      const ledger = await api(
+        "finance/history?recordedById=ignored",
+        "GET",
+        undefined,
+        anon,
+      );
+      assert.equal(ledger.status, 200);
+      assert.deepEqual(ledger.body.items, []);
+      assert.deepEqual(snap.cash, []);
+      await rolePage.goto(base + "/keuangan");
+      await expect(
+        rolePage.getByRole("heading", { name: "Buku kas saya" }),
+      ).toBeVisible();
+      await expect(
+        rolePage.getByRole("button", {
+          name: /Ekspor laporan|Tutup kas|Unduh laporan/,
+        }),
+      ).toHaveCount(0);
+    }
+    await rolePage.goto(base + "/panduan");
+    await expect(rolePage.locator('a[href="/analisis"]')).toHaveCount(0);
+    if (role === "MECHANIC")
+      await expect(rolePage.locator('a[href^="/kasir"]')).toHaveCount(0);
+    const workspace = role === "CASHIER" ? "kasir" : "montir";
+    for (const width of [320, 834, 1440]) {
+      await rolePage.setViewportSize({
+        width,
+        height: width === 1440 ? 1000 : 844,
+      });
+      for (const path of role === "CASHIER"
+        ? [
+            "dashboard",
+            "keuangan",
+            "kasir",
+            "montir",
+            "stok",
+            "pengaturan",
+            "panduan",
+          ]
+        : ["dashboard", "montir", "stok", "pengaturan", "panduan"]) {
+        await rolePage.goto(base + "/" + path);
+        await expect(rolePage.locator("h1")).toBeVisible();
+        if (path === "keuangan")
+          await expect(
+            rolePage.locator('.kpi-grid[aria-busy="false"]'),
+          ).toBeVisible();
+        if (path === "dashboard" && role === "CASHIER")
+          await expect(rolePage.locator(".master-row").first()).toBeVisible();
+        if (path === "montir")
+          await expect(rolePage.locator("#pekerjaan")).toBeVisible();
+        if (path === "dashboard" && role === "MECHANIC") {
+          const queue = rolePage.locator("#pekerjaan");
+          await expect(queue).toBeVisible();
+          await expect(queue.getByText("Memuat pekerjaan servis…")).toHaveCount(
+            0,
+          );
+          await expect(
+            queue
+              .locator(".row")
+              .first()
+              .or(queue.getByText(/^Antrean kosong/))
+              .first(),
+          ).toBeVisible();
+        }
+        if (path === "pengaturan") {
+          await expect(rolePage.locator("#tim, .system-settings")).toHaveCount(
+            0,
+          );
+          const profile = rolePage.locator(".profile-settings");
+          const grid = await rolePage.locator(".settings-grid").boundingBox();
+          const card = await profile.boundingBox();
+          assert.ok(grid && card && Math.abs(grid.width - card.width) <= 1);
+        }
+        assert.equal(
+          await rolePage.evaluate(
+            () => document.documentElement.scrollWidth > innerWidth,
+          ),
+          false,
+          workspace + "/" + path + " " + width,
+        );
+        if ((path === "dashboard" || path === "pengaturan") && width !== 834) {
+          await rolePage.evaluate(() => document.fonts.ready);
+          await rolePage.screenshot({
+            path: `docs/previews/${path === "dashboard" ? "dasbor" : "profil"}-${workspace}-${width}.png`,
+            fullPage: true,
+            animations: "disabled",
+          });
+        }
+      }
+    }
+    await rolePage.close();
     if (role === "MECHANIC") {
       assert.equal(
         (await api("analytics?source=live", "GET", undefined, anon)).status,
@@ -257,6 +364,14 @@ try {
     );
     const assigned = (await api("snapshot", "GET", undefined, worker)).body
       .mechanics[0];
+    await worker.addInitScript(() => {
+      window.notificationNotes = [];
+      const start = OscillatorNode.prototype.start;
+      OscillatorNode.prototype.start = function (...args) {
+        window.notificationNotes.push(Math.round(this.frequency.value));
+        return start.apply(this, args);
+      };
+    });
     const workerPage = await worker.newPage();
     await workerPage.goto(base + "/dashboard");
     await expect(
@@ -269,6 +384,14 @@ try {
     await workerPage
       .getByRole("heading", { name: "Pekerjaan servis " + assigned.name })
       .waitFor();
+    await workerPage.getByRole("button", { name: /^Notifikasi:/ }).click();
+    const bell = workerPage.getByRole("dialog", { name: "Pemberitahuan" });
+    await expect(bell.getByLabel("Bunyi pemberitahuan")).toBeChecked();
+    await bell.getByRole("button", { name: "Coba nada" }).click();
+    await expect
+      .poll(() => workerPage.evaluate(() => window.notificationNotes.slice(-2)))
+      .toEqual([523, 659]);
+    await workerPage.keyboard.press("Escape");
     await dialog.getByLabel("Montir bertugas").selectOption(assigned.id);
     await dialog.getByLabel("Nama pekerjaan").fill("Servis pengujian UI");
     await dialog.getByRole("button", { name: "Tambahkan jasa" }).click();
@@ -286,6 +409,12 @@ try {
       job.getByRole("button", { name: "Mulai pekerjaan" }),
     ).toBeVisible({ timeout: 35000 });
     const inbox = (await api("notifications", "GET", undefined, worker)).body;
+    await expect
+      .poll(
+        () => workerPage.evaluate(() => window.notificationNotes.includes(554)),
+        { timeout: 40000 },
+      )
+      .toBe(true);
     assert.ok(
       inbox.items.some(
         (n) => n.title === "Tugas servis baru" && n.href.includes(assigned.id),

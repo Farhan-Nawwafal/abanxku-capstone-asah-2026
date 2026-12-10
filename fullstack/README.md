@@ -30,11 +30,19 @@ Capstone Project **Asah Led 2026 by Dicoding Supported by Goto**, tim **AbanXku*
 
 Antarmuka mendukung desktop, tablet, dan ponsel dengan tema **Clear** dan **Tinted**. Pemilik, kasir, dan montir memiliki hak akses yang berbeda. Setiap montir dapat melihat pekerjaan dan ongkos yang terhubung dengan profilnya.
 
+| Peran | Ruang kerja setelah akun aktif |
+| --- | --- |
+| Pemilik | Seluruh modul, termasuk laporan usaha, Streamlit, tutup kas, pembayaran ongkos, dan pengaturan tim. |
+| Kasir | Meja kasir, lokasi dan penerimaan barang, nota bersama, penugasan servis, serta buku kas untuk transaksi yang ia catat. |
+| Montir | Lokasi barang, antrean servis yang ditugaskan kepadanya, pembaruan progres, serta rincian ongkos dan pembayaran pribadi. |
+
+[Dasbor kasir](docs/previews/dasbor-kasir-1440.png) · [Dasbor montir](docs/previews/dasbor-montir-1440.png)
+
 Aplikasi desktop untuk Windows, macOS, dan Linux mengakses server bengkel melalui HTTPS. Transaksi dari semua perangkat tersimpan di basis data PostgreSQL yang sama. [Panduan desktop](docs/DESKTOP.md) · [Unduh aplikasi desktop](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.0.0)
 
 Melalui Pengaturan, pemilik mengelola identitas bengkel, konten dasbor, nota, akses tim, dan URL Streamlit. Lonceng menampilkan pemberitahuan sesuai peran, termasuk stok yang menipis atau habis. Ikon percakapan membuka **Asisten bengkel** untuk pertanyaan tentang restok atau pekerjaan.
 
-Saat membuat nota servis, kasir memilih montir berdasarkan antrean dan status ketersediaannya. **Kirim pekerjaan ke montir** menyimpan draf dan mengirim pemberitahuan ke pemilik serta akun montir yang ditugaskan. Dari antrean, montir atau pemilik dapat memulai, menunda, menandai pekerjaan hampir selesai, dan menyelesaikannya. Setelah seluruh jasa selesai, kasir dapat menerima pembayaran pada nota yang sama. Stok, buku kas, dan penjualan diperbarui saat pembayaran tersimpan. Bunyi tugas mengikuti pengaturan pemberitahuan dan izin audio peramban.
+Saat membuat nota servis, kasir memilih montir berdasarkan antrean dan status ketersediaannya. **Kirim pekerjaan ke montir** menyimpan draf dan mengirim pemberitahuan ke pemilik serta akun montir yang ditugaskan. Dari antrean, montir atau pemilik dapat memulai, menunda, menandai pekerjaan hampir selesai, dan menyelesaikannya. Setelah seluruh jasa selesai, kasir dapat menerima pembayaran pada nota yang sama. Stok, buku kas, dan penjualan diperbarui saat pembayaran tersimpan. Setiap peran mendengar nada lembut saat pemberitahuan baru masuk. Penugasan servis memakai tiga nada agar montir dapat mengenalinya. Di panel **Pemberitahuan**, pilih **Coba nada** untuk memeriksa suara atau matikan **Bunyi pemberitahuan**. Preferensi tersimpan per akun pada perangkat tersebut. Peramban mengizinkan suara setelah pengguna berinteraksi dengan aplikasi.
 
 Di **Pengaturan > Akses tim bengkel**, pemilik dapat membuat, mencari, mengubah, dan menghapus akun kasir atau montir. Kasir memakai akun pribadi untuk bertransaksi. Untuk mencatat pekerjaan serta ongkos, montir cukup memiliki profil di modul Montir. Pemilik dapat menghubungkan profil itu ke akun agar montir bisa melihat dan memperbarui pekerjaannya sendiri. Akun atau profil yang sudah memiliki riwayat operasional dapat dinonaktifkan.
 
@@ -109,6 +117,8 @@ docs/              Dokumentasi teknis dan galeri antarmuka
 
 ## Dokumentasi
 
+- [Penjelasan sistem, bahan Project Brief, dan serah terima untuk ketua tim](docs/SERAH-TERIMA-PROYEK.md)
+- [Unduh bahan Project Brief dan serah terima dalam format Word](docs/Bahan-Project-Brief-A26-CS049.docx)
 - [Instalasi dan konfigurasi](docs/SETUP.md)
 - [Alur kontribusi dan Pull Request](docs/GITHUB.md)
 - [Data dan definisi metrik](docs/DATA.md)

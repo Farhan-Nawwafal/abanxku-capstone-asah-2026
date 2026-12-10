@@ -39,6 +39,7 @@ import type {
   Sale,
   Mechanic,
 } from "@/lib/types";
+import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { initials, dateLabel } from "@/lib/format";
 import { streamlitOrigin } from "@/lib/streamlit";
@@ -89,7 +90,7 @@ export const navigation = [
   { id: "montir", label: "Montir", icon: Wrench },
   { id: "keuangan", label: "Keuangan", icon: Wallet },
   { id: "analisis", label: "Analisis", icon: ChartNoAxesCombined },
-];
+] as const;
 const headings: Record<Module, [string, string]> = {
   dashboard: [
     "Bengkel dalam kendali.",
@@ -253,11 +254,47 @@ export function Workshop({
       notify((e as Error).message, true);
     }
   };
-  const allowedNav = navigation.filter(
-    (n) =>
-      user.role !== "MECHANIC" ||
-      ["dashboard", "stok", "montir"].includes(n.id),
-  );
+  const allowedNav = navigation.filter((n) => canOpenModule(user.role, n.id));
+  const sectionNames: Partial<Record<Module, [string, string]>> =
+    user.role === "CASHIER"
+      ? {
+          dashboard: [
+            "Meja kasir",
+            "Layani pelanggan, pilih montir, dan terima pembayaran.",
+          ],
+          montir: [
+            "Antrean montir",
+            "Lihat ketersediaan montir dan ikuti progres servis pelanggan.",
+          ],
+          keuangan: [
+            "Kas saya",
+            "Periksa pemasukan dan pengeluaran yang tercatat atas akun Anda.",
+          ],
+        }
+      : user.role === "MECHANIC"
+        ? {
+            montir: [
+              "Pekerjaan dan ongkos saya",
+              "Perbarui tugas servis dan periksa pembayaran ongkos Anda.",
+            ],
+          }
+        : {};
+  if (user.role !== "OWNER") {
+    sectionNames.pengaturan = [
+      "Profil saya",
+      "Kelola nama dan foto akun Anda.",
+    ];
+    sectionNames.panduan = [
+      "Panduan kerja",
+      "Langkah penggunaan untuk pekerjaan Anda di bengkel.",
+    ];
+  }
+  const navLabel = (id: Module, fallback: string) =>
+    id === "keuangan" && user.role === "CASHIER"
+      ? "Kas saya"
+      : id === "montir" && user.role === "MECHANIC"
+        ? "Pekerjaan saya"
+        : fallback;
   const [title, subtitle] =
     module === "dashboard"
       ? user.role === "MECHANIC"
@@ -265,13 +302,16 @@ export function Workshop({
             "Ruang kerja montir",
             "Lihat tugas servis, lokasi barang, dan ongkos Anda.",
           ]
-        : [data.settings.heroTitle, data.settings.heroSubtitle]
+        : (sectionNames.dashboard ?? [
+            data.settings.heroTitle,
+            data.settings.heroSubtitle,
+          ])
       : creatingInvoice
         ? [
             "Buat nota",
             "Pilih barang atau jasa, lalu lengkapi rincian pembayaran.",
           ]
-        : headings[module];
+        : (sectionNames[module] ?? headings[module]);
   let action: ReactNode = null;
   if (
     user.role !== "MECHANIC" &&
@@ -368,7 +408,7 @@ export function Workshop({
                 aria-current={module === n.id ? "page" : undefined}
               >
                 <n.icon size={14} />
-                {n.label}
+                {navLabel(n.id, n.label)}
               </Link>
             ))}
           </nav>
@@ -450,7 +490,7 @@ export function Workshop({
               </div>
             </div>
             <div className="heading-actions">
-              {module === "keuangan" && (
+              {module === "keuangan" && user.role === "OWNER" && (
                 <Button onClick={() => setModal({ kind: "export" })}>
                   Ekspor laporan
                 </Button>
@@ -496,12 +536,17 @@ export function Workshop({
             className={`${module === n.id ? "active" : ""} ${n.id === "kasir" ? "central" : ""}`}
           >
             <n.icon size={19} />
-            {n.id === "stok" ? "Stok" : n.id === "kasir" ? "Kasir" : n.label}
+            {n.id === "stok"
+              ? "Stok"
+              : n.id === "kasir"
+                ? "Kasir"
+                : navLabel(n.id, n.label)}
           </Link>
         ))}
         <button
           className={
-            ["analisis", "montir", "pengaturan", "panduan"].includes(module)
+            ["analisis", "pengaturan", "panduan"].includes(module) ||
+            (module === "montir" && user.role !== "MECHANIC")
               ? "active"
               : ""
           }
@@ -514,7 +559,7 @@ export function Workshop({
       {modal && <BusinessModals request={modal} />}
       {modal?.kind === "streamlit" &&
         module === "analisis" &&
-        user.role !== "MECHANIC" && (
+        user.role === "OWNER" && (
           <Modal title="Dasbor Streamlit" wide onClose={() => setModal(null)}>
             <a
               href={data.settings.streamlitUrl}
@@ -601,7 +646,7 @@ export function Workshop({
             {allowedNav.map((n) => (
               <Link key={n.id} href={`/${n.id}`} onClick={() => setModal(null)}>
                 <n.icon size={19} />
-                {n.label}
+                {navLabel(n.id, n.label)}
               </Link>
             ))}
             <Link href="/pengaturan">

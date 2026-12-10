@@ -238,7 +238,10 @@ async function handle(req: NextRequest, context: Context) {
       return json(await markNotificationsRead(user.id, id));
     }
     if (route === "settings") {
-      if (method === "GET") return json(await getSettings());
+      if (method === "GET") {
+        await requireUser(["OWNER"]);
+        return json(await getSettings());
+      }
       if (method === "PATCH") {
         await requireUser(["OWNER"]);
         return json(await saveSettings(body, user.id));
@@ -250,7 +253,10 @@ async function handle(req: NextRequest, context: Context) {
       return json(
         route === "sales"
           ? await saleHistory(query)
-          : await financeHistory(query),
+          : await financeHistory(
+              query,
+              user.role === "CASHIER" ? user.id : undefined,
+            ),
       );
     }
     if (
@@ -271,7 +277,7 @@ async function handle(req: NextRequest, context: Context) {
     if (method === "GET" && route === "snapshot")
       return json(await service.snapshot(user.role, user.id));
     if (method === "GET" && route === "analytics") {
-      await requireUser(["OWNER", "CASHIER"]);
+      await requireUser(["OWNER"]);
       const q = req.nextUrl.searchParams;
       const source = q.get("source") === "live" ? "live" : "historical";
       const from = dateSchema.parse(
@@ -443,6 +449,7 @@ async function handle(req: NextRequest, context: Context) {
       return json(await assistantResult(user.id, path[1]));
     await requireUser(["OWNER", "CASHIER"]);
     if (method === "GET" && route === "export") {
+      await requireUser(["OWNER"]);
       await rateLimit("export", user.id, 6);
       const report = await exportCash(
         Object.fromEntries(req.nextUrl.searchParams),

@@ -112,7 +112,7 @@ def dashboard():
                 allowed = db.scalar(text("SELECT workshop_reporting.can_view(:email)"),
                                     {"email": st.user.email})
                 if not allowed:
-                    st.error("Dasbor tersedia untuk pemilik dan kasir aktif.")
+                    st.error("Dasbor tersedia untuk pemilik bengkel yang aktif.")
                     return
 
                 def query(sql):

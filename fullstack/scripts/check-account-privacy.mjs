@@ -185,8 +185,17 @@ try {
   const staffPage = await staff.newPage();
   staffPage.on("pageerror", (error) => errors.push(error.message));
   await staffPage.goto(base + "/montir");
-  await expect(staffPage.locator(".master-row")).toHaveCount(1);
-  await expect(staffPage.locator(".master-row")).toContainText(mechanic.name);
+  await expect(
+    staffPage.getByRole("heading", {
+      name: "Ongkos saya",
+      level: 2,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(staffPage.locator("#ongkos")).toContainText(mechanic.name);
+  await expect(
+    staffPage.getByRole("textbox", { name: "Cari montir" }),
+  ).toHaveCount(0);
   // Active mechanics cannot be detached from their own profile.
   assert.equal(
     (

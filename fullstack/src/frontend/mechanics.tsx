@@ -51,6 +51,31 @@ export function Mechanics() {
       (active === "all" || m.active === (active === "active")),
   );
   const mechanic = mechanics.find((m) => m.id === selected) ?? mechanics[0];
+  if (user.role === "MECHANIC") {
+    const profile = data.mechanics[0];
+    if (!profile)
+      return (
+        <Empty
+          title="Profil montir belum dihubungkan"
+          text="Hubungi pemilik agar akun Anda terhubung dengan profil pekerjaan."
+        />
+      );
+    return (
+      <>
+        <ServiceWork mechanic={profile} />
+        <section id="ongkos" className="ink-panel workspace-panel">
+          <div className="panel-topline">
+            <h2>Ongkos saya</h2>
+            <span>{profile.name}</span>
+          </div>
+          <article className="violet-panel detail-panel">
+            <PayrollDetail mechanic={profile} />
+          </article>
+        </section>
+        <PayrollLedger />
+      </>
+    );
+  }
   return (
     <>
       <div
@@ -59,9 +84,7 @@ export function Mechanics() {
         aria-label="Ringkasan montir, geser untuk melihat semua"
       >
         <Kpi
-          label={
-            user.role === "MECHANIC" ? "Profil montir Anda" : "Tim montir aktif"
-          }
+          label="Tim montir aktif"
           value={data.mechanics.filter((m) => m.active).length}
           caption="Profil kerja terdaftar"
           icon={<UsersRound size={16} />}
@@ -236,16 +259,8 @@ export function Mechanics() {
           </div>
         ) : (
           <Empty
-            title={
-              user.role === "MECHANIC" && !data.mechanics.length
-                ? "Profil montir belum dihubungkan"
-                : "Tidak ada montir pada filter ini"
-            }
-            text={
-              user.role === "MECHANIC"
-                ? "Minta pemilik menghubungkan akun Anda ke profil montir melalui Pengaturan."
-                : "Ubah pencarian atau status untuk melihat profil lain."
-            }
+            title="Tidak ada montir pada filter ini"
+            text="Ubah pencarian atau status untuk melihat profil lain."
           />
         )}
       </section>
@@ -254,7 +269,7 @@ export function Mechanics() {
     </>
   );
 }
-function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
+export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const { revision, refresh, user } = useWorkshop();
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
@@ -285,7 +300,11 @@ function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
       <FormError error={error || result.error || ""} />
       {result.loading && <p role="status">Memuat pekerjaan servis…</p>}
       {result.data && !result.data.rows.length && (
-        <p>Belum ada pekerjaan pada halaman ini.</p>
+        <p>
+          {page === 1
+            ? "Antrean kosong. Tugas baru dari kasir akan muncul di sini."
+            : "Belum ada pekerjaan pada halaman ini."}
+        </p>
       )}
       {result.data?.rows.map((job) => (
         <div className="row space-between flex-wrap gap-2" key={job.id}>

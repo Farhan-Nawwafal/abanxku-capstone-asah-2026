@@ -31,6 +31,7 @@ import {
   FormError,
 } from "./ui";
 import { NotchedPanel } from "./notched-panel";
+import { ServiceWork } from "./mechanics";
 import {
   money,
   compact,
@@ -43,7 +44,45 @@ import type { Sale, Serialized } from "@/lib/types";
 import type { saleHistory } from "@/backend/history";
 import { useQuery } from "./use-query";
 export function OperatingKpis() {
-  const { data, open } = useWorkshop();
+  const { data, open, user } = useWorkshop();
+  if (user.role === "CASHIER") {
+    const active = data.mechanics.filter((m) => m.active);
+    const available = active.filter(
+      ({ workload: w }) => !w.waiting && !w.working && !w.finishing,
+    );
+    return (
+      <div className="kpi-grid" tabIndex={0} aria-label="Ringkasan meja kasir">
+        <Kpi
+          label="Barang tersedia"
+          value={data.products.filter((p) => p.stock > 0).length}
+          caption="Jenis barang yang bisa dijual"
+          icon={<Boxes size={16} />}
+        />
+        <Kpi
+          label="Montir tersedia"
+          value={available.length}
+          caption="Tanpa antrean servis"
+          icon={<Wrench size={16} />}
+        />
+        <Kpi
+          label="Servis hampir selesai"
+          value={active.reduce((n, m) => n + m.workload.finishing, 0)}
+          caption="Siapkan nota untuk pelanggan"
+          icon={<ReceiptText size={16} />}
+        />
+        <Kpi
+          label="Pencatatan kas"
+          value={
+            data.closes.some((c) => c.date === data.today)
+              ? "Ditutup"
+              : "Terbuka"
+          }
+          caption={dateLabel(data.today)}
+          icon={<Wallet size={16} />}
+        />
+      </div>
+    );
+  }
   const todaySummary = data.dailySales.find((s) => s.date === data.today);
   const revenue = todaySummary?.revenue ?? 0;
   const count = todaySummary?.count ?? 0;
@@ -235,7 +274,7 @@ export function Overview() {
                   <Wallet size={18} /> Ongkos saya
                 </h3>
                 <p>{mine.lines.length} baris jasa pada nota lunas hari ini.</p>
-                <Link className="button secondary" href="/montir">
+                <Link className="button secondary" href="/montir#ongkos">
                   Periksa rincian ongkos
                 </Link>
               </article>
@@ -281,11 +320,16 @@ export function Overview() {
               </article>
               <article className="glass dashboard-tool">
                 <h3>
-                  <Wallet size={18} /> Buku kas
+                  <Wallet size={18} />{" "}
+                  {user.role === "OWNER" ? "Buku kas" : "Kas saya"}
                 </h3>
                 <dl className="cash-preview">
                   <div>
-                    <dt>Saldo tunai tercatat</dt>
+                    <dt>
+                      {user.role === "OWNER"
+                        ? "Saldo tunai tercatat"
+                        : "Mutasi tunai bersih saya"}
+                    </dt>
                     <dd>{money(data.cashSummary.cashBalance)}</dd>
                   </div>
                   <div>
@@ -335,36 +379,44 @@ export function Overview() {
                     : "Lihat pekerjaan montir"}
                 </Link>
               </article>
-              <article className="glass dashboard-tool">
-                <h3>
-                  <TrendingUp size={18} /> Analisis penjualan
-                </h3>
-                <dl className="cash-preview">
-                  <div>
-                    <dt>Pendapatan tujuh hari</dt>
-                    <dd>
-                      {money(
-                        data.dailySales.reduce(
-                          (sum, day) => sum + day.revenue,
+              {user.role === "OWNER" && (
+                <article className="glass dashboard-tool">
+                  <h3>
+                    <TrendingUp size={18} /> Analisis penjualan
+                  </h3>
+                  <dl className="cash-preview">
+                    <div>
+                      <dt>Pendapatan tujuh hari</dt>
+                      <dd>
+                        {money(
+                          data.dailySales.reduce(
+                            (sum, day) => sum + day.revenue,
+                            0,
+                          ),
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Nota lunas tujuh hari</dt>
+                      <dd>
+                        {data.dailySales.reduce(
+                          (sum, day) => sum + day.count,
                           0,
-                        ),
-                      )}
-                    </dd>
-                  </div>
-                  <div>
-                    <dt>Nota lunas tujuh hari</dt>
-                    <dd>
-                      {data.dailySales.reduce((sum, day) => sum + day.count, 0)}
-                    </dd>
-                  </div>
-                </dl>
-                <Link className="cash-close-link" href="/analisis?tab=bundling">
-                  Lihat pasangan barang <ArrowUpRight size={14} />
-                </Link>
-                <Link className="button secondary" href="/analisis">
-                  Buka analisis penjualan
-                </Link>
-              </article>
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <Link
+                    className="cash-close-link"
+                    href="/analisis?tab=bundling"
+                  >
+                    Lihat pasangan barang <ArrowUpRight size={14} />
+                  </Link>
+                  <Link className="button secondary" href="/analisis">
+                    Buka analisis penjualan
+                  </Link>
+                </article>
+              )}
               <article className="glass dashboard-tool">
                 <h3>
                   <ReceiptText size={18} /> Meja kasir
@@ -405,6 +457,7 @@ export function Overview() {
           )}
         </div>
       </section>
+      {personal && mine && <ServiceWork mechanic={mine} />}
       {!personal && <InvoiceList dashboard />}
     </>
   );

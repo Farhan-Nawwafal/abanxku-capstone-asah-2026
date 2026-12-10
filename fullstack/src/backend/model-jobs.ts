@@ -42,8 +42,18 @@ export async function assistantRequest(user: User, prompt: string) {
     return {
       mode: "out-of-scope",
       answer:
-        "Akun montir dapat memeriksa stok, lokasi, pekerjaan, dan ongkos milik sendiri. Ringkasan keuangan bengkel dikelola oleh pemilik dan kasir.",
+        "Akun montir dapat memeriksa stok, lokasi, pekerjaan, dan ongkos milik sendiri. Ringkasan keuangan bengkel dikelola oleh pemilik.",
     };
+  if (
+    actor.role === "CASHIER" &&
+    /laba|profit|omzet|margin|gaji montir/i.test(prompt)
+  ) {
+    return {
+      mode: "out-of-scope",
+      answer:
+        "Laporan kinerja dan penggajian tersedia untuk pemilik. Saya dapat membantu Anda memeriksa nota, stok, dan kas pribadi.",
+    };
+  }
   const hasModel = Boolean(
     process.env.MODEL_EXECUTABLE ||
     (process.env.MODEL_SERVICE_URL && supportsStockQuestion(prompt)),
@@ -108,7 +118,10 @@ export async function assistantRequest(user: User, prompt: string) {
     actor.role !== "MECHANIC"
       ? await db.cashEntry.groupBy({
           by: ["kind"],
-          where: { date: localDate() },
+          where: {
+            date: localDate(),
+            ...(actor.role === "CASHIER" && { recordedById: user.id }),
+          },
           _sum: { amount: true },
         })
       : [];
@@ -116,7 +129,10 @@ export async function assistantRequest(user: User, prompt: string) {
     actor.role !== "MECHANIC"
       ? await db.sale.groupBy({
           by: ["status"],
-          where: { createdAt: dayBounds(localDate()) },
+          where: {
+            createdAt: dayBounds(localDate()),
+            ...(actor.role === "CASHIER" && { userId: user.id }),
+          },
           _count: true,
           _sum: { total: true },
         })
@@ -127,7 +143,7 @@ export async function assistantRequest(user: User, prompt: string) {
     const expense = cash.find((c) => c.kind === "EXPENSE");
     return {
       mode: "fallback",
-      answer: `Dari nota yang dibuat hari ini, ${paid?._count ?? 0} sudah lunas senilai ${money(paid?._sum.total ?? 0)}. Kas hari ini mencatat pemasukan ${money(income?._sum.amount ?? 0)} dan pengeluaran ${money(expense?._sum.amount ?? 0)}.`,
+      answer: `Dari nota yang ${actor.role === "CASHIER" ? "Anda buat" : "dibuat"} hari ini, ${paid?._count ?? 0} sudah lunas senilai ${money(paid?._sum.total ?? 0)}. ${actor.role === "CASHIER" ? "Kas Anda" : "Kas bengkel"} hari ini mencatat pemasukan ${money(income?._sum.amount ?? 0)} dan pengeluaran ${money(expense?._sum.amount ?? 0)}.`,
     };
   }
   const job = await withRowActor(user.id, async (tx) => {

@@ -29,7 +29,7 @@ Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-
    server_metadata_url = "https://accounts.google.com/.well-known/openid-configuration"
    ```
 
-   Sesuaikan sertifikat CA dengan penyedia PostgreSQL. Setiap refresh memeriksa alamat Google terverifikasi terhadap akun Pemilik atau Kasir aktif. Cookie Next.js tetap berada pada origin aplikasi bengkel.
+   Sesuaikan sertifikat CA dengan penyedia PostgreSQL. Setiap refresh memeriksa alamat Google terverifikasi terhadap akun Pemilik aktif. Cookie Next.js tetap berada pada origin aplikasi bengkel.
 
 5. Dari root repository, jalankan `python -m pip install -r streamlit/requirements.txt` dan `python -m streamlit run streamlit/app.py`. Untuk Cloud, arahkan entry point ke file itu dan simpan Secrets melalui konsol deployment.
 
@@ -41,6 +41,6 @@ Pilih periode yang mencakup hari ini di kedua dashboard. Lunasi satu nota di dat
 
 Repo sumber tim adalah [Maharani87/dashboard-bengkel](https://github.com/Maharani87/dashboard-bengkel/tree/fe82c9c433c3e5592a75fcafc5a586c3fbc1d548). Ekspor awal tim menggunakan `app.py` dan membaca CSV melalui `pd.read_csv`. Untuk mempertahankan nama berkas pada deployment tersebut, salin `streamlit/app.py` dan `streamlit/requirements.txt` ke akar repositori dasbor tim. Paket serah terima berisi kedua berkas dan panduan ini. Simpan CSV historis pada arsip internal. Publikasikan perubahan melalui akun pengelola aplikasi Streamlit.
 
-Gunakan akun pelaporan PostgreSQL dan konfigurasi OIDC yang dijelaskan di atas. Sesudah masuk sebagai pemilik atau kasir, buka periode hari ini, lunasi satu nota uji pada lingkungan pengujian dan bandingkan jumlah nota serta pendapatan sesudah satu siklus pembaruan (15 detik). Pembatalan draf tidak menambah penjualan. Peramban pengguna hanya mengakses aplikasi melalui HTTPS.
+Gunakan akun pelaporan PostgreSQL dan konfigurasi OIDC yang dijelaskan di atas. Sesudah masuk sebagai pemilik, buka periode hari ini, lunasi satu nota uji pada lingkungan pengujian dan bandingkan jumlah nota serta pendapatan sesudah satu siklus pembaruan (15 detik). Pembatalan draf tidak menambah penjualan. Peramban pengguna hanya mengakses aplikasi melalui HTTPS.
 
 Untuk mengunduh paket dari GitHub, memasang kode pada repositori DS, mengisi Secrets dan membuktikan hasil satu pembayaran, ikuti [panduan pemasangan tim DS](SERAH-TERIMA-STREAMLIT.md).

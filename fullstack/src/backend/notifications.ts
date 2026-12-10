@@ -4,6 +4,7 @@ import { money } from "../lib/format";
 
 type Event = {
   id: string;
+  userId: string;
   action: string;
   entity: string;
   detail: string;
@@ -183,6 +184,7 @@ export async function publishOperationalEvent(
     mechanicId,
     stockProductId,
     href,
+    event.action === "CREATE_CASH" ? event.userId : undefined,
   );
 }
 
@@ -194,12 +196,16 @@ export async function deliver(
   mechanicId?: string,
   stockProductId?: string,
   href?: string,
+  cashierId?: string,
 ) {
   await setSystemActor(tx);
   const users = await tx.user.findMany({
     where: {
       status: "ACTIVE",
       role: { in: roles },
+      ...(cashierId && {
+        AND: [{ OR: [{ role: "OWNER" }, { id: cashierId }] }],
+      }),
       ...(mechanicId
         ? { OR: [{ role: { not: "MECHANIC" } }, { mechanicId }] }
         : {}),

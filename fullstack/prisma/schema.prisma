@@ -331,6 +331,7 @@ model CashEntry {
   purchaseMovement   StockMovement? @relation(fields: [purchaseMovementId], references: [id], onDelete: Restrict)
   createdAt          DateTime       @default(now())
 
+  @@index([recordedById, date])
   @@index([date, kind])
   @@index([method, date])
   @@index([date, createdAt, id])

@@ -112,17 +112,15 @@ export function Settings() {
     <>
       <FormError error={error} />
       {user.role === "OWNER" && <SystemSettings />}
-      <div
-        className={`settings-grid${user.role !== "OWNER" ? " profile-only" : ""}`}
-      >
-        <section className="glass settings-card">
+      <div className="settings-grid">
+        <section className="glass settings-card profile-settings">
           <h2 className="row">
             <UserRound size={19} />
             Profil & keamanan
           </h2>
           <PhotoEditor scope="profile" version={user.photoVersion} />
           <form
-            className="stack"
+            className="profile-fields"
             onSubmit={async (e) => {
               e.preventDefault();
               const form = new FormData(e.currentTarget);
@@ -474,7 +472,7 @@ export function Settings() {
             <div className="divider" />
             <h3 className="mb-3">Tentang aplikasi</h3>
             <p className="small muted leading-7">
-              YONK JAYA v1.0 · Tim AbanXku
+              YONK JAYA · Tim AbanXku
               <br />
               Bengkel Terus Jaya Motor, Bandung
               <br />
@@ -533,6 +531,65 @@ export function Settings() {
   );
 }
 export function Guide() {
+  const { user } = useWorkshop();
+  if (user.role !== "OWNER") {
+    const cards = [
+      [
+        "stock",
+        "Cari sparepart",
+        "Cari nama atau kode barang untuk memeriksa jumlah yang tersedia dan lokasi rak.",
+        "/stok",
+      ],
+      ...(user.role === "MECHANIC"
+        ? [
+            [
+              "work",
+              "Kerjakan tugas servis",
+              "Buka tugas yang ditugaskan kepada Anda. Tandai mulai, tunda, hampir selesai, atau selesai agar kasir mengetahui progresnya.",
+              "/montir#pekerjaan",
+            ],
+            [
+              "pay",
+              "Periksa ongkos saya",
+              "Pilih periode untuk melihat ongkos, penyesuaian minimum, dan pembayaran Anda.",
+              "/montir#ongkos",
+            ],
+          ]
+        : [
+            [
+              "invoice",
+              "Layani pelanggan",
+              "Tambahkan barang atau jasa pada nota. Untuk servis, pilih montir lalu kirim pekerjaan dari draf.",
+              "/kasir?buat=1",
+            ],
+            [
+              "team",
+              "Pantau antrean servis",
+              "Periksa ketersediaan montir dan status pekerjaan sebelum menerima pembayaran pelanggan.",
+              "/montir",
+            ],
+            [
+              "cash",
+              "Catat dan periksa kas",
+              "Lunasi nota setelah servis selesai. Di Kas saya, periksa transaksi yang Anda catat dan tambahkan mutasi manual bila diperlukan.",
+              "/keuangan",
+            ],
+          ]),
+    ];
+    return (
+      <section className="guide-grid role-guide">
+        {cards.map(([id, title, text, href]) => (
+          <article className="glass guide-card" key={id}>
+            <h3>{title}</h3>
+            <p>{text}</p>
+            <Link className="text-link small mt-4" href={href}>
+              Buka modul <ArrowRight size={14} />
+            </Link>
+          </article>
+        ))}
+      </section>
+    );
+  }
   return (
     <>
       <div className="guide-grid">

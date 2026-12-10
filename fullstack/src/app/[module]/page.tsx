@@ -1,4 +1,5 @@
 import { notFound, redirect } from "next/navigation";
+import { canOpenModule } from "@/lib/access";
 import { currentUser } from "@/backend/auth";
 import { snapshot } from "@/backend/services";
 import { Workshop } from "@/frontend/workshop";
@@ -25,11 +26,7 @@ export default async function ModulePage({
     notFound();
   const user = await currentUser();
   if (!user) redirect("/login");
-  if (
-    user.role === "MECHANIC" &&
-    !["dashboard", "stok", "montir", "panduan", "pengaturan"].includes(module)
-  )
-    redirect("/stok");
+  if (!canOpenModule(user.role, module as Module)) redirect("/dashboard");
   const data = JSON.parse(
     JSON.stringify(await snapshot(user.role, user.id)),
   ) as Snapshot;

@@ -767,6 +767,12 @@ export async function closeCash(input: unknown, userId: string) {
 export async function snapshot(role: string, userId?: string) {
   const today = localDate();
   const canReadFinance = role !== "MECHANIC";
+  const owner = role === "OWNER";
+  const cashScope = owner
+    ? {}
+    : role === "CASHIER" && userId
+      ? { recordedById: userId }
+      : { id: "" };
   const account =
     !canReadFinance && userId
       ? await db.user.findUnique({
@@ -826,7 +832,7 @@ export async function snapshot(role: string, userId?: string) {
         },
       }),
       db.cashEntry.findMany({
-        where: canReadFinance ? undefined : { id: "" },
+        where: cashScope,
         take: 200,
         orderBy: [{ date: "desc" }, { createdAt: "desc" }],
       }),
@@ -838,7 +844,7 @@ export async function snapshot(role: string, userId?: string) {
             SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
                    SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
             FROM "Sale"
-            WHERE "status" = 'PAID' AND ${canReadFinance}
+            WHERE "status" = 'PAID' AND ${owner}
               AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
               AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
             GROUP BY 1 ORDER BY 1
@@ -849,7 +855,7 @@ export async function snapshot(role: string, userId?: string) {
       }),
       db.cashEntry.groupBy({
         by: ["kind", "method"],
-        where: canReadFinance ? undefined : { id: "" },
+        where: cashScope,
         _sum: { amount: true },
       }),
       db.saleLine.groupBy({
@@ -890,7 +896,7 @@ export async function snapshot(role: string, userId?: string) {
       photoVersion: 0,
       ...settingsDefaults,
       ...(settings ?? {}),
-      streamlitUrl: canReadFinance
+      streamlitUrl: owner
         ? (settings?.streamlitUrl ?? settingsDefaults.streamlitUrl)
         : "",
     },
@@ -935,8 +941,18 @@ export async function snapshot(role: string, userId?: string) {
               })),
             })),
     cash,
-    closes,
-    dailySales: canReadFinance
+    closes: owner
+      ? closes
+      : closes
+          .filter((c) => c.date === today)
+          .map((c) => ({
+            ...c,
+            expected: 0,
+            counted: 0,
+            difference: 0,
+            notes: "",
+          })),
+    dailySales: owner
       ? days.map(
           (date) =>
             dailyTotals.find((row) => row.date === date) ?? {
