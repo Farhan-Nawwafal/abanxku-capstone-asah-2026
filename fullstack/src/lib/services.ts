@@ -1,0 +1,764 @@
+import { Prisma } from "@/generated/prisma/client";
+import { db } from "./db";
+import { AppError } from "./errors";
+import { dayBounds, localDate } from "./format";
+import { dailyWage, totals } from "./business";
+import {
+  saleSchema,
+  productSchema,
+  movementSchema,
+  cashSchema,
+  mechanicSchema,
+  dateSchema,
+} from "./schemas";
+import { z } from "zod";
+import { payrollPeriod } from "./payroll";
+import { publishOperationalEvent } from "./notifications";
+import { settingsDefaults } from "./settings-contract";
+type Tx = Prisma.TransactionClient;
+
+export async function transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T> {
+  for (let attempt = 0; attempt < 3; attempt++) {
+    try {
+      return await db.$transaction(work, {
+        isolationLevel: "Serializable",
+        timeout: 15000,
+      });
+    } catch (e) {
+      if (
+        e instanceof Prisma.PrismaClientKnownRequestError &&
+        e.code === "P2034" &&
+        attempt < 2
+      )
+        continue;
+      throw e;
+    }
+  }
+  throw new AppError("Data berubah bersamaan. Silakan coba lagi.", 409);
+}
+async function openCashDay(tx: Tx, date: string) {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${"cash:" + date}))`;
+  if (await tx.cashClose.findFirst({ where: { date: { gte: date } } }))
+    throw new AppError(
+      "Periode kas ini sudah ditutup. Pilih tanggal setelah penutupan terakhir.",
+      409,
+    );
+}
+async function audit(
+  tx: Tx,
+  userId: string,
+  action: string,
+  entity: string,
+  detail: string,
+) {
+  const event = await tx.auditLog.create({
+    data: { userId, action, entity, detail },
+  });
+  await publishOperationalEvent(tx, event);
+}
+export async function createProduct(input: unknown, userId: string) {
+  const data = productSchema.parse(input);
+  return transaction(async (tx) => {
+    const product = await tx.product.create({ data });
+    await tx.stockMovement.create({
+      data: {
+        productId: product.id,
+        kind: "INITIAL",
+        quantity: data.stock,
+        stockAfter: data.stock,
+        note: "Stok awal saat barang dibuat",
+      },
+    });
+    await audit(tx, userId, "CREATE_PRODUCT", product.id, data.sku);
+    return product;
+  });
+}
+export async function updateProduct(
+  id: string,
+  input: unknown,
+  userId: string,
+) {
+  const { stock: _stock, ...data } = productSchema.parse(input);
+  void _stock;
+  return transaction(async (tx) => {
+    const old = await tx.product.findUnique({ where: { id } });
+    if (!old || !old.active) throw new AppError("Barang tidak ditemukan.", 404);
+    const product = await tx.product.update({ where: { id }, data });
+    if (old.location !== data.location)
+      await tx.stockMovement.create({
+        data: {
+          productId: id,
+          kind: "MOVE",
+          quantity: 0,
+          stockAfter: old.stock,
+          note: `${old.location} → ${data.location}`,
+        },
+      });
+    await audit(tx, userId, "UPDATE_PRODUCT", id, data.sku);
+    return product;
+  });
+}
+export async function archiveProduct(id: string, userId: string) {
+  return transaction(async (tx) => {
+    const product = await tx.product.findUnique({ where: { id } });
+    if (!product || !product.active)
+      throw new AppError("Barang tidak ditemukan.", 404);
+    if (product.stock !== 0)
+      throw new AppError("Barang dengan stok tersisa tidak dapat diarsipkan.");
+    await tx.product.update({ where: { id }, data: { active: false } });
+    await audit(tx, userId, "ARCHIVE_PRODUCT", id, product.sku);
+  });
+}
+export async function receiveStock(id: string, input: unknown, userId: string) {
+  const data = movementSchema.parse(input);
+  const amount = data.quantity * data.cost;
+  if (amount > 1_000_000_000)
+    throw new AppError("Nilai pembelian terlalu besar.");
+  return transaction(async (tx) => {
+    const date = localDate();
+    await openCashDay(tx, date);
+    const existing = await tx.product.findUnique({ where: { id } });
+    if (!existing?.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (existing.stock + data.quantity > 1_000_000)
+      throw new AppError("Jumlah stok melewati batas.");
+    // Weighted average cost; sale lines retain immutable cost snapshots.
+    const cost = Math.round(
+      (existing.stock * existing.buyPrice + amount) /
+        (existing.stock + data.quantity),
+    );
+    const product = await tx.product.update({
+      where: { id },
+      data: { stock: { increment: data.quantity }, buyPrice: cost },
+    });
+    await tx.stockMovement.create({
+      data: {
+        productId: id,
+        kind: "IN",
+        quantity: data.quantity,
+        stockAfter: product.stock,
+        note: `${data.supplier}. ${data.note}`,
+      },
+    });
+    if (amount > 0)
+      await tx.cashEntry.create({
+        data: {
+          kind: "EXPENSE",
+          category: "Pembelian stok",
+          description: `${data.quantity} ${product.unit} ${product.name} - ${data.supplier}`,
+          amount,
+          date,
+        },
+      });
+    await audit(tx, userId, "RECEIVE_STOCK", id, `${data.quantity} unit`);
+    return product;
+  });
+}
+export async function moveProduct(
+  id: string,
+  location: string,
+  userId: string,
+) {
+  const destination = z.string().trim().min(1).max(60).parse(location);
+  return transaction(async (tx) => {
+    const old = await tx.product.findUnique({ where: { id } });
+    if (!old?.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (old.location === destination)
+      throw new AppError("Pilih lokasi yang berbeda.");
+    const product = await tx.product.update({
+      where: { id },
+      data: { location: destination },
+    });
+    await tx.stockMovement.create({
+      data: {
+        productId: id,
+        kind: "MOVE",
+        quantity: 0,
+        stockAfter: product.stock,
+        note: `${old.location} → ${destination}`,
+      },
+    });
+    await audit(
+      tx,
+      userId,
+      "MOVE_PRODUCT",
+      id,
+      `${old.location} → ${destination}`,
+    );
+    return product;
+  });
+}
+async function deductStock(
+  tx: Tx,
+  lines: Array<{ productId: string | null; quantity: number; name: string }>,
+  reference: string,
+) {
+  const quantities = new Map<string, { quantity: number; name: string }>();
+  for (const line of lines)
+    if (line.productId) {
+      const current = quantities.get(line.productId);
+      quantities.set(line.productId, {
+        name: line.name,
+        quantity: (current?.quantity ?? 0) + line.quantity,
+      });
+    }
+  for (const [id, line] of [...quantities.entries()].sort(([a], [b]) =>
+    a.localeCompare(b),
+  )) {
+    const changed = await tx.product.updateMany({
+      where: { id, active: true, stock: { gte: line.quantity } },
+      data: { stock: { decrement: line.quantity } },
+    });
+    if (changed.count !== 1)
+      throw new AppError(
+        `Stok ${line.name} tidak cukup. Perbarui jumlah barang di nota.`,
+        409,
+      );
+    const product = await tx.product.findUniqueOrThrow({ where: { id } });
+    await tx.stockMovement.create({
+      data: {
+        productId: id,
+        kind: "OUT",
+        quantity: -line.quantity,
+        stockAfter: product.stock,
+        note: `Penjualan ${reference}`,
+        reference,
+      },
+    });
+  }
+}
+export async function createSale(input: unknown, userId: string) {
+  const data = saleSchema.parse(input);
+  return transaction(async (tx) => {
+    const duplicate = await tx.sale.findUnique({
+      where: { requestKey: data.requestKey },
+      include: { lines: true },
+    });
+    if (duplicate) {
+      if (duplicate.userId !== userId)
+        throw new AppError("Kunci transaksi sudah digunakan.", 409);
+      return duplicate;
+    }
+    const date = localDate();
+    if (data.status === "PAID") await openCashDay(tx, date);
+    const lines = [];
+    for (const line of data.lines) {
+      if (line.kind === "product") {
+        if (!line.productId) throw new AppError("Pilih barang dari katalog.");
+        const product = await tx.product.findUnique({
+          where: { id: line.productId },
+        });
+        if (!product?.active) throw new AppError("Barang tidak tersedia.");
+        lines.push({
+          productId: product.id,
+          name: product.name,
+          category: product.category,
+          kind: "product" as const,
+          quantity: line.quantity,
+          price: product.sellPrice,
+          cost: product.buyPrice,
+          subtotal: product.sellPrice * line.quantity,
+          wage: 0,
+        });
+      } else {
+        if (
+          !line.mechanicId ||
+          !(await tx.mechanic.findFirst({
+            where: { id: line.mechanicId, active: true },
+          }))
+        )
+          throw new AppError("Pilih montir aktif untuk jasa servis.");
+        if (line.wage > line.price * line.quantity)
+          throw new AppError(
+            "Ongkos montir tidak boleh melebihi subtotal jasa.",
+          );
+        lines.push({
+          productId: null,
+          name: line.name,
+          category: "Jasa Servis",
+          kind: "service" as const,
+          quantity: line.quantity,
+          price: line.price,
+          cost: 0,
+          subtotal: line.price * line.quantity,
+          mechanicId: line.mechanicId,
+          difficulty: line.difficulty ?? "Ringan",
+          wage: line.wage,
+        });
+      }
+    }
+    let summary;
+    try {
+      summary = totals(lines, data.discount);
+    } catch (e) {
+      throw new AppError((e as Error).message);
+    }
+    if (
+      data.status === "PAID" &&
+      data.method === "CASH" &&
+      data.tendered < summary.total
+    )
+      throw new AppError("Uang diterima kurang dari total pembayaran.");
+    const number = `YJ-${date.replaceAll("-", "")}-${data.requestKey.slice(0, 8).toUpperCase()}`;
+    const sale = await tx.sale.create({
+      data: {
+        number,
+        requestKey: data.requestKey,
+        customer: data.customer,
+        plate: data.plate,
+        notes: data.notes,
+        status: data.status,
+        ...summary,
+        method: data.method,
+        tendered: data.method === "CASH" ? data.tendered : summary.total,
+        userId,
+        paidAt: data.status === "PAID" ? new Date() : null,
+        lines: { create: lines },
+      },
+      include: { lines: true },
+    });
+    if (data.status === "PAID") {
+      for (const line of sale.lines)
+        if (
+          line.mechanicId &&
+          (await tx.wageDay.findUnique({
+            where: { mechanicId_date: { mechanicId: line.mechanicId, date } },
+          }))
+        )
+          throw new AppError(
+            "Ongkos montir ini sudah diselesaikan hari ini. Hubungi pemilik sebelum menambah pekerjaan.",
+            409,
+          );
+      await deductStock(tx, sale.lines, number);
+      await tx.cashEntry.create({
+        data: {
+          kind: "INCOME",
+          category: "Penjualan",
+          description: `Nota ${number}`,
+          amount: sale.total,
+          date,
+          method: sale.method,
+          saleId: sale.id,
+        },
+      });
+    }
+    await audit(tx, userId, "CREATE_SALE", sale.id, `${number} ${data.status}`);
+    return sale;
+  });
+}
+export async function paySale(id: string, input: unknown, userId: string) {
+  const data = z
+    .object({
+      method: z.enum(["CASH", "TRANSFER", "QRIS"]),
+      tendered: z.coerce.number().int().min(0).max(1_000_000_000),
+    })
+    .parse(input);
+  return transaction(async (tx) => {
+    const date = localDate();
+    const sale = await tx.sale.findUnique({
+      where: { id },
+      include: { lines: true },
+    });
+    if (!sale) throw new AppError("Nota tidak ditemukan.", 404);
+    if (sale.status === "PAID") return sale;
+    if (sale.status !== "DRAFT" && sale.status !== "COMPLETED")
+      throw new AppError("Nota ini tidak dapat dibayar.", 409);
+    await openCashDay(tx, date);
+    for (const line of sale.lines)
+      if (
+        line.mechanicId &&
+        (await tx.wageDay.findUnique({
+          where: { mechanicId_date: { mechanicId: line.mechanicId, date } },
+        }))
+      )
+        throw new AppError(
+          "Ongkos montir ini sudah diselesaikan hari ini. Hubungi pemilik sebelum menambah pekerjaan.",
+          409,
+        );
+    if (data.method === "CASH" && data.tendered < sale.total)
+      throw new AppError("Uang diterima kurang dari total pembayaran.");
+    await deductStock(tx, sale.lines, sale.number);
+    const updated = await tx.sale.update({
+      where: { id },
+      data: {
+        status: "PAID",
+        paidAt: new Date(),
+        method: data.method,
+        tendered: data.method === "CASH" ? data.tendered : sale.total,
+      },
+      include: { lines: true },
+    });
+    await tx.cashEntry.create({
+      data: {
+        kind: "INCOME",
+        category: "Penjualan",
+        description: `Nota ${sale.number}`,
+        amount: sale.total,
+        date,
+        method: data.method,
+        saleId: id,
+      },
+    });
+    await audit(tx, userId, "PAY_SALE", id, sale.number);
+    return updated;
+  });
+}
+export async function discardSale(id: string, userId: string) {
+  return transaction(async (tx) => {
+    const changed = await tx.sale.updateMany({
+      where: { id, status: "DRAFT" },
+      data: { status: "VOID" },
+    });
+    if (!changed.count)
+      throw new AppError("Hanya draf yang dapat dibatalkan.", 409);
+    await audit(
+      tx,
+      userId,
+      "VOID_DRAFT",
+      id,
+      "Draf dibatalkan; stok tidak berubah",
+    );
+  });
+}
+export async function completeSale(id: string, userId: string) {
+  return transaction(async (tx) => {
+    const sale = await tx.sale.findUnique({
+      where: { id },
+      include: { lines: true },
+    });
+    if (!sale) throw new AppError("Nota tidak ditemukan.", 404);
+    if (sale.status === "COMPLETED" || sale.status === "PAID") return sale;
+    if (sale.status !== "DRAFT")
+      throw new AppError("Nota dibatalkan tidak dapat diselesaikan.", 409);
+    const updated = await tx.sale.update({
+      where: { id },
+      data: { status: "COMPLETED" },
+      include: { lines: true },
+    });
+    await audit(
+      tx,
+      userId,
+      "COMPLETE_SERVICE",
+      id,
+      "Pekerjaan selesai; menunggu pembayaran",
+    );
+    return updated;
+  });
+}
+export async function createMechanic(input: unknown, userId: string) {
+  const data = mechanicSchema.parse(input);
+  return transaction(async (tx) => {
+    const mechanic = await tx.mechanic.create({ data });
+    await audit(tx, userId, "CREATE_MECHANIC", mechanic.id, mechanic.name);
+    return mechanic;
+  });
+}
+export async function payWage(id: string, input: unknown, userId: string) {
+  const { date, bonus, cycle } = z
+    .object({
+      date: dateSchema,
+      cycle: z.enum(["DAILY", "WEEKLY", "MONTHLY"]).default("DAILY"),
+      bonus: z.coerce.number().int().min(0).max(10000000),
+    })
+    .parse(input);
+  const period = payrollPeriod(date, cycle);
+  if (period.to > localDate())
+    throw new AppError("Ongkos tidak dapat dibayar untuk tanggal mendatang.");
+  return transaction(async (tx) => {
+    await openCashDay(tx, localDate());
+    const mechanic = await tx.mechanic.findFirst({
+      where: { id, active: true },
+    });
+    if (!mechanic) throw new AppError("Montir tidak ditemukan.", 404);
+    if (mechanic.payCycle !== cycle)
+      throw new AppError(
+        "Pilih siklus pembayaran sesuai pengaturan montir.",
+        409,
+      );
+    if (
+      await tx.wageDay.findFirst({
+        where: { mechanicId: id, date: { gte: period.from, lte: period.to } },
+      })
+    )
+      throw new AppError("Ongkos tanggal ini sudah dibayar.", 409);
+    const earned = await tx.saleLine.aggregate({
+      _sum: { wage: true },
+      where: {
+        mechanicId: id,
+        sale: {
+          status: "PAID",
+          paidAt: {
+            gte: dayBounds(period.from).gte,
+            lt: dayBounds(period.to).lt,
+          },
+        },
+      },
+    });
+    const payment = await tx.wagePayment.create({
+      data: {
+        mechanicId: id,
+        date: period.to,
+        periodStart: period.from,
+        cycle,
+        ...dailyWage(
+          earned._sum.wage ?? 0,
+          cycle === "DAILY"
+            ? mechanic.dailyMinimum
+            : cycle === "WEEKLY"
+              ? mechanic.weeklyMinimum
+              : mechanic.monthlyMinimum,
+          bonus,
+        ),
+        days: { create: period.days.map((date) => ({ mechanicId: id, date })) },
+      },
+    });
+    await tx.cashEntry.create({
+      data: {
+        kind: "EXPENSE",
+        category: "Ongkos montir",
+        description: `Ongkos ${mechanic.name} (${period.from} - ${period.to})`,
+        amount: payment.total,
+        date: localDate(),
+        wageId: payment.id,
+      },
+    });
+    await audit(tx, userId, "PAY_WAGE", payment.id, mechanic.name);
+    return payment;
+  });
+}
+
+export async function updateMechanic(
+  id: string,
+  input: unknown,
+  userId: string,
+) {
+  const data = mechanicSchema
+    .extend({ active: z.boolean().default(true) })
+    .strict()
+    .parse(input);
+  return transaction(async (tx) => {
+    const mechanic = await tx.mechanic.findUnique({ where: { id } });
+    if (!mechanic) throw new AppError("Montir tidak ditemukan.", 404);
+    if (
+      !data.active &&
+      (await tx.saleLine.count({
+        where: {
+          mechanicId: id,
+          sale: { status: { in: ["DRAFT", "COMPLETED"] } },
+        },
+      }))
+    )
+      throw new AppError(
+        "Selesaikan atau batalkan nota aktif montir sebelum menonaktifkan profil.",
+        409,
+      );
+    const result = await tx.mechanic.update({ where: { id }, data });
+    if (!data.active) {
+      const account = await tx.user.findUnique({ where: { mechanicId: id } });
+      if (account) {
+        await tx.user.update({
+          where: { id: account.id },
+          data: { status: "DISABLED" },
+        });
+        await tx.session.deleteMany({ where: { userId: account.id } });
+      }
+    }
+    await audit(tx, userId, "UPDATE_MECHANIC", id, data.name);
+    return result;
+  });
+}
+export async function createCash(input: unknown, userId: string) {
+  const data = cashSchema.parse(input);
+  if (data.date > localDate())
+    throw new AppError("Gunakan tanggal hari ini atau sebelumnya.");
+  if (["Penjualan", "Ongkos montir", "Pembelian stok"].includes(data.category))
+    throw new AppError("Kategori ini dicatat otomatis melalui modul terkait.");
+  return transaction(async (tx) => {
+    await openCashDay(tx, data.date);
+    const entry = await tx.cashEntry.create({ data });
+    await audit(tx, userId, "CREATE_CASH", entry.id, data.description);
+    return entry;
+  });
+}
+export async function closeCash(input: unknown, userId: string) {
+  const data = z
+    .object({
+      date: dateSchema,
+      counted: z.coerce.number().int().min(0).max(1_000_000_000),
+      notes: z.string().trim().max(500),
+    })
+    .parse(input);
+  if (data.date > localDate())
+    throw new AppError("Kas tanggal mendatang tidak dapat ditutup.");
+  return transaction(async (tx) => {
+    await openCashDay(tx, data.date);
+    // Closing is a cumulative cash balance; transfers/QRIS never enter physical cash.
+    const ledger = await tx.cashEntry.findMany({
+      where: { date: { lte: data.date }, method: "CASH" },
+      select: { kind: true, amount: true },
+    });
+    const expected = ledger.reduce(
+      (n, row) => n + (row.kind === "INCOME" ? row.amount : -row.amount),
+      0,
+    );
+    const close = await tx.cashClose.create({
+      data: { ...data, expected, difference: data.counted - expected },
+    });
+    await audit(tx, userId, "CLOSE_CASH", close.id, data.date);
+    return close;
+  });
+}
+export async function snapshot(role: string, userId?: string) {
+  const today = localDate();
+  const canReadFinance = role !== "MECHANIC";
+  const account =
+    !canReadFinance && userId
+      ? await db.user.findUnique({
+          where: { id: userId },
+          select: { mechanicId: true },
+        })
+      : null;
+  const days = Array.from({ length: 7 }, (_, index) => {
+    const d = new Date(today + "T12:00:00+07:00");
+    d.setUTCDate(d.getUTCDate() - 6 + index);
+    return localDate(d);
+  });
+  // A batch shares one MVCC snapshot without an interactive transaction timer.
+  // Aggregate all sales in one indexed query; the 500-row list is only for display.
+  const [
+    products,
+    sales,
+    mechanics,
+    cash,
+    closes,
+    dailyTotals,
+    settings,
+    cashTotals,
+  ] = await db.$transaction(
+    [
+      db.product.findMany({
+        where: { active: true },
+        orderBy: { sku: "asc" },
+        include: {
+          movements: { take: 20, orderBy: { createdAt: "desc" } },
+        },
+      }),
+      db.sale.findMany({
+        take: canReadFinance ? 20 : 0,
+        orderBy: { createdAt: "desc" },
+        include: { lines: true },
+      }),
+      db.mechanic.findMany({
+        where: {
+          ...(role === "OWNER" ? {} : { active: true }),
+          ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
+        },
+        orderBy: { name: "asc" },
+        include: {
+          wages: { take: 60, orderBy: { date: "desc" } },
+          lines: {
+            where: {
+              sale: { status: "PAID", paidAt: dayBounds(today) },
+            },
+            include: {
+              sale: {
+                select: { number: true, customer: true, paidAt: true },
+              },
+            },
+          },
+        },
+      }),
+      db.cashEntry.findMany({
+        where: canReadFinance ? undefined : { id: "" },
+        take: 200,
+        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+      }),
+      db.cashClose.findMany({
+        orderBy: { date: "desc" },
+        take: canReadFinance ? 30 : 0,
+      }),
+      db.$queryRaw<Array<{ date: string; revenue: number; count: number }>>`
+            SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
+                   SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
+            FROM "Sale"
+            WHERE "status" = 'PAID' AND ${canReadFinance}
+              AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+              AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+            GROUP BY 1 ORDER BY 1
+          `,
+      db.workshopSettings.findUnique({
+        where: { id: "workshop" },
+        omit: { photoData: true },
+      }),
+      db.cashEntry.groupBy({
+        by: ["kind", "method"],
+        where: canReadFinance ? undefined : { id: "" },
+        _sum: { amount: true },
+      }),
+    ],
+    { isolationLevel: "RepeatableRead" },
+  );
+  return {
+    settings: {
+      photoVersion: 0,
+      ...settingsDefaults,
+      ...(settings ?? {}),
+      streamlitUrl: canReadFinance
+        ? (settings?.streamlitUrl ?? settingsDefaults.streamlitUrl)
+        : "",
+    },
+    cashSummary: {
+      balance: cashTotals.reduce(
+        (n, row) =>
+          n + (row.kind === "INCOME" ? 1 : -1) * (row._sum.amount ?? 0),
+        0,
+      ),
+      cashBalance: cashTotals
+        .filter((row) => row.method === "CASH")
+        .reduce(
+          (n, row) =>
+            n + (row.kind === "INCOME" ? 1 : -1) * (row._sum.amount ?? 0),
+          0,
+        ),
+    },
+    products: products.map((p) =>
+      role === "MECHANIC" ? { ...p, buyPrice: 0, movements: [] } : p,
+    ),
+    sales,
+    mechanics:
+      role === "CASHIER"
+        ? mechanics.map((m) => ({
+            ...m,
+            wages: [],
+            dailyMinimum: 0,
+            weeklyMinimum: 0,
+            monthlyMinimum: 0,
+            lines: m.lines.map((line) => ({ ...line, wage: 0 })),
+          }))
+        : canReadFinance
+          ? mechanics
+          : mechanics.map((m) => ({
+              ...m,
+              lines: m.lines.map((line) => ({
+                ...line,
+                price: 0,
+                cost: 0,
+                subtotal: 0,
+                sale: { ...line.sale, customer: "Pelanggan bengkel" },
+              })),
+            })),
+    cash,
+    closes,
+    dailySales: canReadFinance
+      ? days.map(
+          (date) =>
+            dailyTotals.find((row) => row.date === date) ?? {
+              date,
+              revenue: 0,
+              count: 0,
+            },
+        )
+      : [],
+    today,
+    demo: process.env.DEMO_DATA === "true",
+  };
+}

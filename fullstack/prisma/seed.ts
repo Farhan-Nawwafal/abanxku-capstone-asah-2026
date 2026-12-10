@@ -1,0 +1,147 @@
+import "dotenv/config";
+import { randomUUID } from "node:crypto";
+import products from "../data/demo-products.json";
+import { db } from "../src/lib/db";
+import { hashPassword } from "../src/lib/password";
+import { createSale } from "../src/lib/services";
+import { localDate } from "../src/lib/format";
+
+async function main() {
+  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
+  const password = process.env.SEED_ADMIN_PASSWORD;
+  if (!email || !password || password.length < 12)
+    throw new Error(
+      "Isi SEED_ADMIN_EMAIL dan SEED_ADMIN_PASSWORD (minimal 12 karakter) di .env.",
+    );
+  const admin = await db.user.upsert({
+    where: { email },
+    update: {},
+    create: {
+      name: process.env.SEED_ADMIN_NAME || "Pemilik Bengkel",
+      email,
+      passwordHash: await hashPassword(password),
+      role: "OWNER",
+      status: "ACTIVE",
+    },
+  });
+  if (process.env.DEMO_DATA !== "true") {
+    console.log("Akun pemilik disiapkan. Data demo tidak dimuat.");
+    return;
+  }
+  if (await db.product.count()) {
+    console.log(
+      "Data sudah tersedia. Seed tidak menimpa data atau kata sandi.",
+    );
+    return;
+  }
+  await db.$transaction(async (tx) => {
+    await tx.product.createMany({
+      data: products.map((p) => ({
+        id: p.id,
+        sku: p.kode_barang,
+        name: p.nama,
+        category: p.kategori,
+        location: p.lokasi,
+        buyPrice: Number(p.harga_beli),
+        sellPrice: Number(p.harga_jual),
+        stock: Number(p.stok_awal),
+        minStock: Number(p.stok_minimum),
+        unit: p.kategori === "Oli" ? "botol" : "pcs",
+      })),
+    });
+    await tx.stockMovement.createMany({
+      data: products.map((p) => ({
+        productId: p.id,
+        kind: "INITIAL",
+        quantity: Number(p.stok_awal),
+        stockAfter: Number(p.stok_awal),
+        note: "Saldo awal demo dari stok_awal dataset sintetis; bukan rekonstruksi saldo historis",
+      })),
+    });
+    await tx.mechanic.createMany({
+      data: [
+        {
+          id: "demo-asep",
+          name: "Asep Saepudin",
+          specialty: "Servis umum & mesin",
+        },
+        {
+          id: "demo-ujang",
+          name: "Ujang Hermawan",
+          specialty: "CVT & transmisi",
+        },
+        { id: "demo-rian", name: "Rian Permana", specialty: "Kelistrikan" },
+        { id: "demo-yoga", name: "Yoga Pratama", specialty: "Ban & kaki-kaki" },
+        { id: "demo-deni", name: "Deni Ramdhani", specialty: "Servis umum" },
+        { id: "demo-iwan", name: "Iwan Gunawan", specialty: "Mesin & bubut" },
+      ],
+    });
+    await tx.cashEntry.create({
+      data: {
+        kind: "INCOME",
+        category: "Modal masuk",
+        description: "Saldo kas awal simulasi demo",
+        amount: 1000000,
+        date: localDate(),
+      },
+    });
+  });
+  const available = await db.product.findMany({
+    where: { stock: { gte: 8 } },
+    take: 12,
+    orderBy: { sku: "asc" },
+  });
+  const customers = [
+    "Budi Santoso",
+    "Rina Marlina",
+    "Agus Setiawan",
+    "Siti Nurhaliza",
+    "Dedi Kurniawan",
+    "Rizky Pratama",
+  ];
+  for (let i = 0; i < customers.length; i++) {
+    const p = available[i];
+    const sale = await createSale(
+      {
+        requestKey: randomUUID(),
+        customer: customers[i],
+        plate: `D ${1200 + i * 123} YJ`,
+        notes: "Transaksi simulasi untuk demonstrasi capstone",
+        discount: 0,
+        status: i < 4 ? "PAID" : "DRAFT",
+        method: "CASH",
+        tendered: 1000000,
+        lines: [
+          {
+            productId: p.id,
+            name: p.name,
+            kind: "product",
+            quantity: 1,
+            price: p.sellPrice,
+            wage: 0,
+          },
+          {
+            name: "Servis ringan",
+            kind: "service",
+            quantity: 1,
+            price: 50000,
+            wage: 25000,
+            mechanicId: i % 2 === 0 ? "demo-asep" : "demo-ujang",
+            difficulty: "Ringan",
+          },
+        ],
+      },
+      admin.id,
+    );
+    console.log(`Nota demo ${i + 1}: ${sale.status}`);
+  }
+  console.log(
+    `Seed selesai: ${products.length} produk sintetis, 6 montir, 6 nota simulasi. Kredensial tidak dicetak.`,
+  );
+}
+main()
+  .catch((e) => {
+    console.error(e instanceof Error ? e.message : "Seed gagal");
+    process.exitCode = 1;
+  })
+  .finally(() => db.$disconnect());

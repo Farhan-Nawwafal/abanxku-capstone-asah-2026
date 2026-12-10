@@ -1,0 +1,282 @@
+import assert from "node:assert/strict";
+import { writeFile } from "node:fs/promises";
+import { chromium, expect } from "@playwright/test";
+import sharp from "sharp";
+
+const base = process.env.APP_URL;
+if (
+  base !== "http://localhost:3100" ||
+  !new URL(process.env.DATABASE_URL).pathname.endsWith("_ui_test") ||
+  process.env.SEED_ADMIN_EMAIL !== "admin@example.test"
+)
+  throw new Error("Run through the isolated UI fixture.");
+
+const browser = await chromium.launch({
+  channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+});
+const captures = [];
+try {
+  for (const width of [1440, 390]) {
+    const context = await browser.newContext({
+      viewport: { width, height: width === 1440 ? 1000 : 844 },
+      reducedMotion: "reduce",
+      serviceWorkers: "block",
+    });
+    const page = await context.newPage();
+    const capture = async (name, options = {}) => {
+      const file = `${name}-${width}.png`;
+      await page.evaluate(() => document.fonts.ready);
+      await page.screenshot({ path: "docs/previews/" + file, ...options });
+      captures.push(file);
+    };
+    // Keep the first server-rendered frame visible while its illustration loads.
+    const chunks = "**/_next/static/**/*.js*";
+    await page.route(chunks, (route) => route.abort());
+    await page.goto(base + "/login");
+    await expect(page.locator(".startup-splash")).toBeVisible();
+    await page
+      .locator(".startup-splash img")
+      .evaluate((image) => image.decode());
+    for (const [w, h] of [
+      [width, width === 1440 ? 1000 : 844],
+      [320, 568],
+      [568, 320],
+    ]) {
+      await page.setViewportSize({ width: w, height: h });
+      const art = await page.locator(".startup-splash img").boundingBox();
+      const title = await page
+        .locator(".startup-splash .splash-title")
+        .boundingBox();
+      assert.ok(
+        art &&
+          title &&
+          (art.y + art.height <= title.y + 1 ||
+            art.x + art.width <= title.x + 1),
+      );
+    }
+    await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
+    await capture("splash");
+    await page.reload();
+    await expect(page.locator(".startup-splash")).toBeHidden();
+    await page.unroute(chunks);
+
+    const login = await context.request.post(base + "/api/auth/login", {
+      data: {
+        email: process.env.SEED_ADMIN_EMAIL,
+        password: process.env.SEED_ADMIN_PASSWORD,
+      },
+      headers: { Origin: base },
+    });
+    assert.equal(login.status(), 200);
+    await page.goto(base + "/keuangan");
+    await page.locator('.kpi-grid[aria-busy="false"]').waitFor();
+    for (const screen of [320, 390, 834, 1440]) {
+      await page.setViewportSize({ width: screen, height: 900 });
+      if (width === 1440) {
+        await page.setViewportSize({
+          width: screen,
+          height: screen === 1440 ? 1000 : 844,
+        });
+        await page.screenshot({
+          path: `docs/previews/keuangan-${screen}.png`,
+          fullPage: true,
+        });
+        await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+        await page.screenshot({
+          path: `docs/previews/keuangan-tinted-${screen}.png`,
+          fullPage: true,
+        });
+        await page.getByRole("button", { name: "Gunakan tema terang" }).click();
+      }
+      const boxes = await page
+        .locator(".finance-method-actions > *")
+        .evaluateAll((controls) =>
+          controls.map((control) => {
+            const box = control.getBoundingClientRect();
+            return {
+              center: box.y + box.height / 2,
+              left: box.left,
+              right: box.right,
+            };
+          }),
+        );
+      assert.equal(boxes.length, 3);
+      for (let i = 1; i < boxes.length; i++) {
+        assert.ok(Math.abs(boxes[0].center - boxes[i].center) < 2);
+        assert.ok(
+          boxes[i - 1].right <= boxes[i].left && boxes[i].right <= screen,
+        );
+      }
+    }
+    await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
+    await page
+      .locator(".filter-bar")
+      .getByRole("button", { name: "Unduh laporan" })
+      .click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByLabel("Format file")).toHaveValue("pdf");
+    await expect(
+      dialog.getByLabel("Format file").locator("option"),
+    ).toHaveCount(3);
+    await capture("ekspor-laporan");
+
+    await page.goto(base + "/montir");
+    await page.locator(".master-row").first().click();
+    await page.getByRole("button", { name: "Ubah profil" }).click();
+    await dialog.getByLabel("Siklus pembayaran").selectOption("MONTHLY");
+    await expect(dialog.getByLabel("Minimum bulanan (Rp)")).toBeVisible();
+    await capture("pengaturan-ongkos-bulanan");
+
+    await page.goto(base + "/dashboard");
+    const bell = page.getByRole("button", { name: /^Notifikasi:/ });
+    await bell.click();
+    await expect(dialog.getByLabel("Filter pemberitahuan")).toBeVisible();
+    await expect(
+      dialog.getByText("Operasional", { exact: true }).first(),
+    ).toBeVisible();
+    await capture("kotak-pemberitahuan");
+    const attention = dialog.getByRole("region", {
+      name: "Stok perlu perhatian",
+    });
+    await expect(attention).toBeVisible();
+    await page.keyboard.press("Escape");
+    const messages = page.getByRole("button", {
+      name: "Buka pesan bengkel",
+    });
+    await messages.click();
+    await expect(attention).toBeInViewport();
+    await capture("stok-perlu-perhatian-pesan");
+    await page.keyboard.press("Escape");
+    await bell.click();
+    if (width === 390) {
+      const create = await context.request.post(base + "/api/products", {
+        headers: { Origin: base },
+        data: {
+          sku: "000-CEK-STOK",
+          name: "Barang uji pemulihan stok",
+          category: "Uji",
+          location: "Rak uji",
+          stock: 0,
+          minStock: 1,
+          buyPrice: 1000,
+          sellPrice: 2000,
+          unit: "pcs",
+        },
+      });
+      assert.ok(create.ok());
+      const { id } = await create.json();
+      const row = attention
+        .getByRole("listitem")
+        .filter({ hasText: "Barang uji pemulihan stok" });
+      await attention.getByRole("combobox").selectOption("Habis");
+      await expect(row).toContainText("Sisa 0", { timeout: 20000 });
+      await page.keyboard.press("Escape");
+      await page.getByRole("button", { name: "Buka pesan bengkel" }).click();
+      await expect(row).toContainText("Habis");
+      const receive = () =>
+        context.request.post(base + "/api/products/" + id + "/receive", {
+          headers: { Origin: base },
+          data: { quantity: 1, cost: 1000, supplier: "Pemasok uji" },
+        });
+      assert.ok((await receive()).ok());
+      await attention.getByRole("combobox").selectOption("Menipis");
+      await expect(row).toContainText("Sisa 1", { timeout: 20000 });
+      assert.ok((await receive()).ok());
+      await expect(row).toHaveCount(0, { timeout: 20000 });
+      await page.keyboard.press("Escape");
+      await bell.click();
+      await attention.getByRole("combobox").selectOption("Menipis");
+      await expect(row).toHaveCount(0);
+    }
+
+    // Validate the real local dialog and destination without loading remote business data.
+    await page.route(
+      "https://dashboard-bengkel-terus-jaya.streamlit.app/**",
+      (route) => route.abort(),
+    );
+    await page.goto(base + "/analisis");
+    await page
+      .getByRole("button", { name: "Dashboard Streamlit", exact: true })
+      .click();
+    const link = dialog.getByRole("link", { name: "Buka di tab baru" });
+    await expect(link).toHaveAttribute(
+      "href",
+      /^https:\/\/dashboard-bengkel-terus-jaya\.streamlit\.app\//,
+    );
+    const frame = dialog.locator("iframe");
+    await expect(frame).toHaveAttribute("src", /embed=true/);
+    // Publish only the local header, navigation and surrounding page.
+    const bounds = await frame.boundingBox();
+    assert.ok(bounds && bounds.y > 0);
+    await capture("navigasi-streamlit", {
+      clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
+    });
+    if (width === 390) {
+      await page.goto(base + "/pengaturan");
+      const personal = page.getByRole("group", {
+        name: "Foto profil saya",
+        exact: true,
+      });
+      for (const [extension, format] of [
+        ["jpg", "jpeg"],
+        ["jpeg", "jpeg"],
+        ["png", "png"],
+        ["webp", "webp"],
+      ]) {
+        const buffer = await sharp({
+          create: { width: 24, height: 32, channels: 3, background: "#334663" },
+        })
+          .toFormat(format)
+          .toBuffer();
+        await personal
+          .getByLabel("Foto profil saya", { exact: true })
+          .setInputFiles({
+            name: "foto." + extension,
+            mimeType: "image/" + format,
+            buffer,
+          });
+        await expect(personal.locator("img")).toHaveAttribute(
+          "src",
+          /^data:image\/webp;base64,/,
+        );
+        await personal.getByRole("button", { name: "Batalkan" }).click();
+      }
+      const svg = Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><circle cx="32" cy="32" r="28" fill="navy"/></svg>',
+      );
+      for (const [name, scope] of [
+        ["Foto profil saya", "profile"],
+        ["Foto profil bengkel", "workshop"],
+      ]) {
+        const group = page.getByRole("group", { name, exact: true });
+        await group.getByLabel(name, { exact: true }).setInputFiles({
+          name: "foto.svg",
+          mimeType: "image/svg+xml",
+          buffer: svg,
+        });
+        await group.getByRole("button", { name: "Simpan foto" }).click();
+        await expect(
+          group.getByRole("button", { name: "Hapus foto" }),
+        ).toBeVisible();
+        const image = await context.request.get(base + "/api/photos/" + scope);
+        assert.equal(image.status(), 200);
+        assert.equal(image.headers()["content-type"], "image/webp");
+        assert.equal((await image.body()).subarray(8, 12).toString(), "WEBP");
+        await group.getByRole("button", { name: "Hapus foto" }).click();
+        await expect(
+          group.getByRole("button", { name: "Hapus foto" }),
+        ).toHaveCount(0);
+      }
+    }
+    await context.close();
+  }
+  await writeFile(
+    ".work/qa/operation-previews.json",
+    JSON.stringify({ captures }, null, 2),
+  );
+  console.log(
+    `PASS ${captures.length} operational previews using synthetic fixtures`,
+  );
+} finally {
+  await browser.close();
+}

@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="id">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; object-src 'none'" />
+    <title>Hubungkan YONK JAYA</title>
+    <link rel="stylesheet" href="setup.css" />
+    <script src="setup.js" defer></script>
+  </head>
+  <body>
+    <main>
+      <section class="glass" aria-labelledby="title">
+        <div class="brand"><span class="brand-icon" aria-hidden="true">YJ</span><span>YONK JAYA<small>RUANG KERJA BENGKEL</small></span></div>
+        <img src="hero-dashboard.png" alt="" class="hero" width="240" height="160" />
+        <p class="eyebrow">SELAMAT DATANG</p>
+        <h1 id="title">Bengkel dalam kendali.</h1>
+        <p class="intro">Hubungkan aplikasi ke alamat bengkel Anda. Data stok, nota, dan keuangan tetap tersimpan bersama di server.</p>
+        <form id="setup-form" novalidate>
+          <label for="origin">Alamat server bengkel</label>
+          <input id="origin" type="url" inputmode="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://bengkel.example.com" maxlength="2048" required aria-describedby="hint error" />
+          <p id="hint" class="hint">Gunakan alamat resmi yang diberikan admin bengkel.</p>
+          <p id="error" class="error" role="alert"></p>
+          <button id="submit" type="submit">Hubungkan bengkel <span aria-hidden="true">→</span></button>
+          <p id="status" class="hint" role="status" aria-live="polite"></p>
+        </form>
+        <div class="footer"><span class="dot" aria-hidden="true"></span> Satu server, data yang sama di setiap perangkat.</div>
+      </section>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,36 @@
+node_modules/
+src/generated/
+.next/
+out/
+.env*
+!.env.example
+.work/
+Dokumen Capstone/
+artifacts/
+playwright-report/
+test-results/
+*.tsbuildinfo
+*.log
+data/private/
+backups/
+/*.zip
+next-env.d.ts
+**/__pycache__/
+
+# Local reference material and generated working reports.
+/.vscode/
+/PERINTAH PERBAIKAN.txt
+/.agents/
+/AGENTS.md
+/docs/audit/
+/docs/SOURCE-STATES.md
+/docs/UI-REVISION.md
+/docs/CAPSTONE-CHECKLIST.md
+/docs/AI-AND-TIMELINE.md
+/scripts/audit_sources.py
+/scripts/document-audit.py
+
+/desktop/dist/
+/desktop/build/
+**/.streamlit/secrets.toml
+**/.venv/

@@ -1,0 +1,337 @@
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum Role {
+  OWNER
+  CASHIER
+  MECHANIC
+}
+
+enum UserStatus {
+  PENDING
+  ACTIVE
+  DISABLED
+}
+
+enum SaleStatus {
+  DRAFT
+  COMPLETED
+  PAID
+  VOID
+}
+
+enum PaymentMethod {
+  CASH
+  TRANSFER
+  QRIS
+}
+
+enum CashKind {
+  INCOME
+  EXPENSE
+}
+
+enum StockMovementKind {
+  INITIAL
+  IN
+  OUT
+  MOVE
+}
+
+enum SaleLineKind {
+  product
+  service
+}
+
+enum PayCycle {
+  DAILY
+  WEEKLY
+  MONTHLY
+}
+
+enum NotificationSource {
+  SYSTEM
+  MODEL
+}
+
+enum JobStatus {
+  PENDING
+  RUNNING
+  SUCCEEDED
+  FAILED
+}
+
+model User {
+  id            String          @id @default(cuid())
+  name          String
+  email         String          @unique
+  passwordHash  String
+  photoData     Bytes?
+  photoVersion  Int             @default(0)
+  role          Role            @default(CASHIER)
+  status        UserStatus      @default(PENDING)
+  mechanicId    String?         @unique
+  mechanic      Mechanic?       @relation(fields: [mechanicId], references: [id], onDelete: SetNull)
+  createdAt     DateTime        @default(now())
+  sessions      Session[]
+  resets        PasswordReset[]
+  sales         Sale[]
+  audit         AuditLog[]
+  notifications Notification[]
+  modelJobs     ModelJob[]
+}
+
+model Session {
+  id        String   @id
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model PasswordReset {
+  id        String    @id
+  userId    String
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  usedAt    DateTime?
+}
+
+model LoginAttempt {
+  key       String   @id
+  count     Int      @default(0)
+  expiresAt DateTime
+
+  @@index([expiresAt])
+}
+
+model Product {
+  id        String          @id @default(cuid())
+  sku       String          @unique
+  name      String
+  category  String
+  location  String
+  buyPrice  Int
+  sellPrice Int
+  stock     Int             @default(0)
+  minStock  Int             @default(5)
+  unit      String          @default("pcs")
+  active    Boolean         @default(true)
+  createdAt DateTime        @default(now())
+  updatedAt DateTime        @updatedAt
+  movements StockMovement[]
+  lines     SaleLine[]
+
+  @@index([category, active])
+}
+
+model StockMovement {
+  id         String            @id @default(cuid())
+  productId  String
+  product    Product           @relation(fields: [productId], references: [id])
+  kind       StockMovementKind
+  quantity   Int
+  stockAfter Int
+  note       String
+  reference  String?
+  createdAt  DateTime          @default(now())
+
+  @@index([productId, createdAt])
+}
+
+model Sale {
+  id         String        @id @default(cuid())
+  number     String        @unique
+  requestKey String        @unique
+  customer   String
+  plate      String        @default("")
+  notes      String        @default("")
+  status     SaleStatus    @default(DRAFT)
+  subtotal   Int
+  discount   Int           @default(0)
+  total      Int
+  tendered   Int           @default(0)
+  method     PaymentMethod @default(CASH)
+  userId     String
+  user       User          @relation(fields: [userId], references: [id])
+  createdAt  DateTime      @default(now())
+  paidAt     DateTime?
+  lines      SaleLine[]
+  cash       CashEntry?
+
+  @@index([createdAt, status])
+  @@index([paidAt, status])
+  @@index([status, createdAt, id])
+}
+
+model SaleLine {
+  id         String       @id @default(cuid())
+  saleId     String
+  sale       Sale         @relation(fields: [saleId], references: [id], onDelete: Cascade)
+  productId  String?
+  product    Product?     @relation(fields: [productId], references: [id])
+  name       String
+  category   String
+  kind       SaleLineKind
+  quantity   Int
+  price      Int
+  cost       Int
+  subtotal   Int
+  difficulty String?
+  mechanicId String?
+  mechanic   Mechanic?    @relation(fields: [mechanicId], references: [id])
+  wage       Int          @default(0)
+
+  @@index([mechanicId])
+  @@index([saleId])
+}
+
+model Mechanic {
+  id             String        @id @default(cuid())
+  name           String
+  specialty      String
+  phone          String        @default("")
+  active         Boolean       @default(true)
+  avatar         Int           @default(1)
+  dailyMinimum   Int           @default(35000)
+  payCycle       PayCycle      @default(DAILY)
+  weeklyMinimum  Int           @default(0)
+  monthlyMinimum Int           @default(0)
+  createdAt      DateTime      @default(now())
+  lines          SaleLine[]
+  wages          WagePayment[]
+  account        User?
+  paidDays       WageDay[]
+}
+
+model WagePayment {
+  id          String     @id @default(cuid())
+  mechanicId  String
+  mechanic    Mechanic   @relation(fields: [mechanicId], references: [id])
+  date        String
+  periodStart String
+  cycle       PayCycle   @default(DAILY)
+  earned      Int
+  minimum     Int
+  bonus       Int        @default(0)
+  total       Int
+  createdAt   DateTime   @default(now())
+  cash        CashEntry?
+  days        WageDay[]
+
+  @@unique([mechanicId, date])
+}
+
+model WageDay {
+  id         String      @id @default(cuid())
+  mechanicId String
+  mechanic   Mechanic    @relation(fields: [mechanicId], references: [id])
+  date       String
+  paymentId  String
+  payment    WagePayment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+
+  @@unique([mechanicId, date])
+  @@index([paymentId])
+}
+
+model WorkshopSettings {
+  id            String   @id @default("workshop")
+  photoData     Bytes?
+  photoVersion  Int      @default(0)
+  name          String   @default("Terus Jaya Motor")
+  address       String   @default("")
+  phone         String   @default("")
+  heroTitle     String   @default("Bengkel dalam kendali.")
+  heroSubtitle  String   @default("Pantau aktivitas, stok, dan transaksi bengkel Anda hari ini.")
+  announcement  String   @default("")
+  invoiceFooter String   @default("Terima kasih telah mempercayakan kendaraan Anda kepada kami.")
+  closingTime   String   @default("17:00")
+  streamlitUrl  String   @default("https://dashboard-bengkel-terus-jaya.streamlit.app/")
+  updatedAt     DateTime @updatedAt
+}
+
+model Notification {
+  id           String             @id @default(cuid())
+  userId       String
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventKey     String
+  source       NotificationSource @default(SYSTEM)
+  category     String
+  severity     String             @default("info")
+  title        String
+  body         String
+  href         String
+  modelVersion String?
+  createdAt    DateTime           @default(now())
+  readAt       DateTime?
+
+  @@unique([userId, eventKey])
+  @@index([userId, createdAt, id])
+  @@index([userId, readAt])
+}
+
+model ModelJob {
+  id         String    @id @default(cuid())
+  userId     String
+  user       User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  eventKey   String
+  status     JobStatus @default(PENDING)
+  input      Json
+  output     Json?
+  attempts   Int       @default(0)
+  claimedAt  DateTime?
+  finishedAt DateTime?
+  error      String?
+  createdAt  DateTime  @default(now())
+
+  @@unique([userId, eventKey])
+  @@index([status, createdAt])
+}
+
+model CashEntry {
+  id          String        @id @default(cuid())
+  kind        CashKind
+  category    String
+  description String
+  amount      Int
+  method      PaymentMethod @default(CASH)
+  date        String
+  saleId      String?       @unique
+  sale        Sale?         @relation(fields: [saleId], references: [id])
+  wageId      String?       @unique
+  wage        WagePayment?  @relation(fields: [wageId], references: [id])
+  createdAt   DateTime      @default(now())
+
+  @@index([date, kind])
+  @@index([method, date])
+  @@index([date, createdAt, id])
+}
+
+model CashClose {
+  id         String   @id @default(cuid())
+  date       String   @unique
+  expected   Int
+  counted    Int
+  difference Int
+  notes      String
+  createdAt  DateTime @default(now())
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id])
+  action    String
+  entity    String
+  detail    String
+  createdAt DateTime @default(now())
+
+  @@index([createdAt])
+}

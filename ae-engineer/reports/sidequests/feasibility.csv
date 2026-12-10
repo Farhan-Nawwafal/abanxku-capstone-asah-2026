@@ -1,0 +1,6 @@
+Kandidat,Tabel,Jenis,n,Model terbaik,Skor model,Baseline terbaik,Skor baseline,Metrik,Data mendukung?,Alasan
+Prediksi ongkos montir per pekerjaan,pekerjaan_servis,regresi,2657,Ridge,77842.95718115615,konstanta,76767.17142257994,RMSE,TIDAK,RMSE -1.4% vs baseline terbaik (syarat >= 5%)
+Klasifikasi status pekerjaan servis (selesai/belum),pekerjaan_servis,klasifikasi,2657,Logistic Regression,0.514206428882617,tebakan acak,0.5,ROC-AUC,TIDAK,ROC-AUC 0.514 (syarat >= 0.60)
+Prediksi jumlah pekerjaan servis mingguan,pekerjaan_servis,regresi deret waktu mingguan,99,Ridge (lag 1-4),5.876482280467143,konstanta,5.369294077333527,RMSE (backtest),TIDAK,RMSE -9.4% vs baseline terbaik (syarat >= 5%); menang 0/5 fold
+Prediksi jumlah transaksi mingguan,transaksi,regresi deret waktu mingguan,99,Ridge (lag 1-4),10.962767250888614,konstanta,10.471773644674817,RMSE (backtest),TIDAK,RMSE -4.7% vs baseline terbaik (syarat >= 5%); menang 1/5 fold
+Prediksi pendapatan mingguan,transaksi,regresi deret waktu mingguan,99,Ridge (lag 1-4),8639516.635242485,konstanta,8295370.557226527,RMSE (backtest),TIDAK,RMSE -4.1% vs baseline terbaik (syarat >= 5%); menang 0/5 fold

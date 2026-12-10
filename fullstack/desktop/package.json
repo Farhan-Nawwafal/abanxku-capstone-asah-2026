@@ -1,0 +1,88 @@
+{
+  "name": "yonk-jaya-desktop",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Aplikasi desktop YONK JAYA untuk manajemen bengkel",
+  "author": "Tim AbanXku",
+  "license": "UNLICENSED",
+  "main": "src/main.cjs",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test tests/*.test.cjs",
+    "check": "node --check src/main.cjs && node --check src/preload.cjs && node --check src/policy.cjs && node --check ui/setup.js && npm test",
+    "prepare:assets": "node scripts/prepare-assets.cjs",
+    "pack": "npm run prepare:assets && electron-builder --dir --publish never",
+    "dist": "npm run prepare:assets && electron-builder --publish never",
+    "checksums": "node scripts/checksums.cjs",
+    "install:runtime": "node node_modules/electron/install.js"
+  },
+  "devDependencies": {
+    "electron": "45.6.1",
+    "electron-builder": "26.18.0",
+    "sharp": "0.35.6"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "build": {
+    "appId": "id.yonkjaya.workshop",
+    "productName": "YONK JAYA",
+    "asar": true,
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**",
+      "ui/**",
+      "package.json"
+    ],
+    "artifactName": "YONK-JAYA-${version}-${os}-${arch}.${ext}",
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.ico",
+      "signExecutable": false
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.business",
+      "icon": "build/icon.png"
+    },
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Office",
+      "icon": "build/icon.png"
+    },
+    "electronFuses": {
+      "runAsNode": false,
+      "enableNodeOptionsEnvironmentVariable": false,
+      "enableNodeCliInspectArguments": false,
+      "onlyLoadAppFromAsar": true,
+      "enableCookieEncryption": true,
+      "enableEmbeddedAsarIntegrityValidation": true
+    }
+  },
+  "overrides": {
+    "tar": "8.1.2",
+    "minimatch@>=7": "11.0.10"
+  }
+}

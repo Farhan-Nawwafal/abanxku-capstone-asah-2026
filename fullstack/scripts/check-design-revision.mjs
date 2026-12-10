@@ -1,0 +1,228 @@
+import "dotenv/config";
+import { chromium, expect } from "@playwright/test";
+import AxeBuilder from "@axe-core/playwright";
+import assert from "node:assert/strict";
+import fs from "node:fs/promises";
+
+// Read-only checks; the only server write is creating the authenticated session.
+const base = process.env.APP_URL || "http://localhost:3000";
+const browser = await chromium.launch({
+  channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
+  headless: true,
+});
+const context = await browser.newContext({
+  viewport: { width: 1440, height: 1000 },
+  reducedMotion: "reduce",
+});
+const page = await context.newPage();
+page.setDefaultTimeout(30000);
+const results = [],
+  errors = [];
+page.on("pageerror", (e) => errors.push(e.message));
+const pass = (name) => {
+  results.push(name);
+  console.log("PASS " + name);
+};
+await fs.mkdir(".work/qa", { recursive: true });
+try {
+  const login = await context.request.post(base + "/api/auth/login", {
+    data: {
+      email: process.env.SEED_ADMIN_EMAIL,
+      password: process.env.SEED_ADMIN_PASSWORD,
+    },
+    headers: { Origin: base },
+  });
+  assert.equal(login.status(), 200);
+  for (const route of [
+    "dashboard",
+    "stok",
+    "kasir",
+    "montir",
+    "keuangan",
+    "analisis",
+  ]) {
+    await page.goto(base + "/" + route);
+    await expect(page.locator("h1")).toBeVisible();
+    assert.equal(
+      await page.locator(".page-heading .lucide-arrow-left").count(),
+      0,
+    );
+  }
+  pass("Enam judul utama tanpa panah kembali");
+  await page.goto(base + "/dashboard");
+  const hero = page.locator('.kpi-art[src="/hero-dashboard.png"]');
+  await expect(hero).toBeVisible();
+  await expect.poll(() => hero.evaluate((el) => el.naturalWidth)).toBe(500);
+  assert.match(
+    await page
+      .locator(".kpi.glass")
+      .first()
+      .evaluate((el) => getComputedStyle(el).backdropFilter),
+    /blur\(64px\)/,
+    "Production CSS must retain the standard backdrop-filter declaration",
+  );
+  const radii = await page
+    .locator(
+      ".desktop-nav, .nav-link, .page-heading .button, .topbar .icon-button",
+    )
+    .evaluateAll((nodes) =>
+      nodes.map((n) => ({
+        height: n.getBoundingClientRect().height,
+        radius: parseFloat(getComputedStyle(n).borderTopLeftRadius),
+      })),
+    );
+  assert.ok(radii.length > 6 && radii.every((r) => r.radius >= r.height / 2));
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const el = document.querySelector(".workspace-panel .detail-panel");
+        const parent = el?.closest(".workspace-panel");
+        if (!parent) return false;
+        const style = getComputedStyle(parent);
+        const outer = parseFloat(style.borderBottomRightRadius);
+        const inset =
+          parseFloat(style.paddingRight) + parseFloat(style.borderRightWidth);
+        return (
+          parseFloat(getComputedStyle(el).borderBottomRightRadius) ===
+          Math.max(outer / 2, outer - inset)
+        );
+      }),
+    )
+    .toBe(true);
+  pass(
+    "Hero asli termuat; navbar/tombol kapsul dan radius panel mengikuti inset border",
+  );
+  for (const width of [1440, 834, 390, 320]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const route of ["dashboard", "stok"]) {
+      await page.goto(base + "/" + route);
+      const tabs = page.locator(".notched-panel .tabs");
+      await expect(tabs).toBeVisible();
+      const box = await tabs.boundingBox();
+      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      assert.ok(
+        await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+        `Clipped status controls at ${width}`,
+      );
+      assert.notEqual(
+        await page
+          .locator(".notched-panel")
+          .evaluate((el) => getComputedStyle(el, "::before").maskImage),
+        "none",
+      );
+      await tabs.getByRole("button").last().click();
+      await expect(tabs.getByRole("button").last()).toHaveAttribute(
+        "aria-pressed",
+        "true",
+      );
+      await tabs.getByRole("button").first().click();
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        0,
+      );
+    }
+  }
+  pass("Navigasi cekung dan filter berfungsi tanpa terpotong pada empat lebar");
+  await page.goto(base + "/stok");
+  await page
+    .getByRole("button", { name: "Tambah barang", exact: true })
+    .click();
+  const dialog = page.getByRole("dialog"),
+    body = dialog.locator(".modal-body");
+  await expect(dialog).toBeVisible();
+  assert.match(
+    await page
+      .locator(".modal-overlay")
+      .evaluate((el) => getComputedStyle(el).backdropFilter),
+    /blur\(22px\)/,
+  );
+  assert.equal(
+    await body.evaluate((el) => getComputedStyle(el).scrollbarWidth),
+    "none",
+  );
+  assert.ok(await body.evaluate((el) => el.scrollHeight > el.clientHeight));
+  await body.hover();
+  await page.mouse.wheel(0, 450);
+  await expect
+    .poll(() => body.evaluate((el) => el.scrollTop))
+    .toBeGreaterThan(0);
+  await expect(
+    dialog.getByRole("button", { name: "Tutup dialog" }),
+  ).toBeInViewport();
+  await dialog.getByLabel("Kode barang").focus();
+  await page.keyboard.press("End");
+  await page.keyboard.press("Tab");
+  assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)));
+  await page.screenshot({
+    path: "docs/previews/modal-barang-320.png",
+    fullPage: true,
+    caret: "initial",
+  });
+  await page.keyboard.press("Escape");
+  await expect(dialog).toHaveCount(0);
+  pass(
+    "Modal 320px: scrollbar tersembunyi, gulir/fokus/tutup/Escape tetap berfungsi",
+  );
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(base + "/analisis");
+  await page.getByLabel("Sumber data").selectOption("historical");
+  await expect(page.locator(".analytics-kpi strong").first()).toContainText(
+    "4.637.507.712",
+    { timeout: 30000 },
+  );
+  assert.equal(await page.locator(".analytics-kpi").count(), 6);
+  assert.equal(await page.locator(".chart-grid > *").count(), 8);
+  const charts = page.locator(".chart-grid > *");
+  assert.equal(await charts.nth(3).locator(".recharts-line").count(), 2);
+  assert.equal(await charts.nth(5).locator(".recharts-line").count(), 1);
+  assert.equal(await charts.nth(2).locator(".recharts-pie").count(), 1);
+  const diagonals = await page
+    .locator(".heatmap tbody tr")
+    .evaluateAll((rows) =>
+      rows.map((row, i) => row.querySelectorAll("td")[i].textContent),
+    );
+  assert.ok(diagonals.length > 1 && diagonals.every((v) => v === "–"));
+  for (const theme of ["clear", "tinted"]) {
+    if (theme === "tinted")
+      await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+    for (const width of [1440, 390]) {
+      await page.setViewportSize({
+        width,
+        height: width === 1440 ? 1000 : 844,
+      });
+      const axe = await new AxeBuilder({ page })
+        .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
+        .analyze();
+      assert.deepEqual(
+        axe.violations.map((v) => ({
+          id: v.id,
+          nodes: v.nodes.map((n) => n.target),
+        })),
+        [],
+      );
+      assert.equal(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - innerWidth,
+        ),
+        0,
+      );
+      await page.screenshot({
+        path: `docs/previews/analisis-historis-${theme}-${width}.png`,
+        fullPage: true,
+        caret: "initial",
+      });
+    }
+  }
+  pass(
+    "6 KPI / 8 visual: arsip, dua seri bulanan, donut, jam, diagonal bundling dan Axe kedua tema",
+  );
+  assert.equal(errors.length, 0);
+} finally {
+  await fs.writeFile(
+    ".work/qa/design-revision-report.json",
+    JSON.stringify({ results, errors }, null, 2),
+  );
+  await browser.close();
+}
