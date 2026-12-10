@@ -2,16 +2,17 @@ import { before, after, test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
 import { Client } from "pg";
-import { db } from "../src/lib/db";
-import * as service from "../src/lib/services";
-import { analytics } from "../src/lib/analytics";
-import { saleHistory, financeHistory } from "../src/lib/history";
-import { inbox, markNotificationsRead } from "../src/lib/notifications";
-import { processModelJob } from "../src/lib/model-worker";
-import { assistantRequest, assistantResult } from "../src/lib/model-jobs";
+import { db } from "../src/backend/db";
+import * as service from "../src/backend/services";
+import { analytics } from "../src/backend/analytics";
+import { saleHistory, financeHistory } from "../src/backend/history";
+import { inbox, markNotificationsRead } from "../src/backend/notifications";
+import { processModelJob } from "../src/backend/model-worker";
+import { assistantRequest, assistantResult } from "../src/backend/model-jobs";
 import { modelOutputSchema } from "../src/lib/model-contract";
-import { withRowActor } from "../src/lib/row-access";
+import { withRowActor } from "../src/backend/row-access";
 import { resolve } from "node:path";
 import { localDate } from "../src/lib/format";
 
@@ -160,6 +161,19 @@ test("penerimaan stok menghitung biaya rata-rata dan mencatat pengeluaran", asyn
   );
   assert.equal(result.stock, 4);
   assert.equal(result.buyPrice, 30000);
+  const receipt = await db.stockMovement.findFirstOrThrow({
+    where: { productId: product, kind: "IN" },
+    include: { purchaseExpense: true },
+  });
+  assert.equal(receipt.recordedById, owner);
+  assert.equal(receipt.supplier, "Supplier uji");
+  assert.equal(receipt.purchaseDate, today);
+  assert.equal(receipt.unitCost, 40000);
+  assert.equal(receipt.purchaseExpense?.recordedById, owner);
+  assert.equal(
+    receipt.purchaseExpense?.amount,
+    receipt.quantity * receipt.unitCost,
+  );
   assert.equal(
     (
       await db.cashEntry.findFirstOrThrow({
@@ -510,6 +524,9 @@ test("pertanyaan manual membatasi antrean bersamaan dan mengembalikan hasil sesu
     );
     assert.equal(restock.mode, "queued");
     assert.equal(restock.showStock, true);
+    for (let i = 0; i < ids.length; i++)
+      assert.equal(await processModelJob(), true);
+    assert.equal(await processModelJob(), false);
   } finally {
     if (previous.executable === undefined) delete process.env.MODEL_EXECUTABLE;
     else process.env.MODEL_EXECUTABLE = previous.executable;
@@ -544,9 +561,13 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
               ($2, 'Akun nonaktif', 'disabled-report@example.test', 'unusable', 'CASHIER', 'DISABLED')`,
       [randomUUID(), randomUUID()],
     );
-    await client.query(readFileSync(resolve("scripts/database-reporting-role.sql"), "utf8"));
+    await client.query(
+      readFileSync(resolve("scripts/database-reporting-role.sql"), "utf8"),
+    );
     await client.query("SET LOCAL ROLE yonk_reporting");
-    const { rows: [access] } = await client.query(`
+    const {
+      rows: [access],
+    } = await client.query(`
       SELECT workshop_reporting.can_view('OWNER@example.test') AS owner,
              workshop_reporting.can_view('cashier-report@example.test') AS cashier,
              workshop_reporting.can_view('privacy@example.test') AS mechanic,
@@ -555,8 +576,16 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
              has_table_privilege('public."Sale"', 'SELECT') AS raw_sales,
              has_table_privilege('public."User"', 'SELECT') AS raw_accounts,
              has_table_privilege('workshop_reporting.sales_hourly', 'UPDATE') AS can_edit`);
-    assert.deepEqual(access, { owner: true, cashier: true, mechanic: false, disabled: false,
-      unknown: false, raw_sales: false, raw_accounts: false, can_edit: false });
+    assert.deepEqual(access, {
+      owner: true,
+      cashier: true,
+      mechanic: false,
+      disabled: false,
+      unknown: false,
+      raw_sales: false,
+      raw_accounts: false,
+      can_edit: false,
+    });
     const restrictedTotals = await client.query(
       "SELECT sum(receipts)::int AS receipts FROM workshop_reporting.sales_hourly WHERE day = $1",
       [today],
@@ -567,6 +596,204 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
     await client.end();
   }
 });
+test("kemajuan servis hanya dapat diubah oleh montir yang ditugaskan atau pengelola", async () => {
+  const assigned = await db.user.findFirstOrThrow({
+    where: { mechanicId: mechanic },
+  });
+  const other = await db.user.create({
+    data: {
+      name: "Montir kedua",
+      email: "other-work@example.test",
+      passwordHash: "fixture",
+      role: "MECHANIC",
+      status: "ACTIVE",
+    },
+  });
+  const receipt = await service.createSale(
+    {
+      ...sale(1, "DRAFT"),
+      lines: [
+        {
+          kind: "service",
+          name: "Servis uji",
+          mechanicId: mechanic,
+          quantity: 1,
+          price: 5000,
+          wage: 1000,
+        },
+      ],
+    },
+    owner,
+  );
+  const line = receipt.lines[0];
+  assert.equal(line.progress, "PENDING");
+  await assert.rejects(
+    service.advanceWork(line.id, { progress: "IN_PROGRESS" }, other),
+    /tidak tersedia/,
+  );
+  await assert.rejects(
+    service.advanceWork(line.id, { progress: "DONE" }, assigned),
+    /tidak tersedia/,
+  );
+  await service.advanceWork(line.id, { progress: "IN_PROGRESS" }, assigned);
+  await service.advanceWork(line.id, { progress: "DONE" }, assigned);
+  const related = await db.notification.findMany({
+    where: { title: "Pekerjaan servis selesai" },
+  });
+  assert.ok(related.some((n) => n.userId === assigned.id));
+  assert.ok(related.every((n) => n.userId !== other.id));
+});
+test("worker FastAPI mengubah rekomendasi SKU menjadi notifikasi tanpa mengirim data pribadi", async () => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const seen: Array<Record<string, unknown>> = [];
+  const server = createServer(async (req, res) => {
+    let data = "";
+    for await (const chunk of req) data += chunk;
+    const fields = JSON.parse(data);
+    seen.push(fields);
+    res.writeHead(req.url === "/recommend/restock" ? 200 : 404, {
+      "Content-Type": "application/json",
+    });
+    res.end(
+      JSON.stringify({
+        kode_barang: fields.kode_barang,
+        minggu_target: fields.tanggal_target,
+        jumlah_rekomendasi_beli: 2,
+        prediksi_permintaan_mingguan: 3,
+        model: "uji-kontrak",
+      }),
+    );
+  });
+  const prev = process.env.MODEL_SERVICE_URL;
+  server.listen(0, "127.0.0.1");
+  try {
+    await once(server, "listening");
+    const addr = server.address();
+    assert.ok(addr && typeof addr !== "string");
+    process.env.MODEL_SERVICE_URL = "http://127.0.0.1:" + addr.port;
+    const job = await withRowActor(owner, (tx) =>
+      tx.modelJob.create({
+        data: {
+          userId: owner,
+          eventKey: "ae-fixture",
+          input: {
+            version: "1",
+            actor: { role: "OWNER", mechanicId: null },
+            event: { category: "stok" },
+            productId: product,
+          },
+        },
+      }),
+    );
+    for (let i = 0; i < 12; i++) {
+      if (
+        (await db.modelJob.findUniqueOrThrow({ where: { id: job.id } }))
+          .status === "SUCCEEDED"
+      )
+        break;
+      await processModelJob();
+    }
+    assert.equal(
+      (await db.modelJob.findUniqueOrThrow({ where: { id: job.id } })).status,
+      "SUCCEEDED",
+    );
+    assert.equal(seen.length, 1);
+    assert.equal(seen[0].kode_barang, "TEST-001");
+    assert.deepEqual(
+      Object.keys(seen[0]).sort(),
+      [
+        "kode_barang",
+        "nama_barang",
+        "kategori",
+        "harga_beli",
+        "harga_jual",
+        "stok_minimum",
+        "tanggal_target",
+        "penjualan_8_minggu_terakhir",
+        "rata_rata_mingguan_historis",
+        "stok_saat_ini",
+        "lead_time_minggu",
+        "cakupan_minggu",
+      ].sort(),
+    );
+    assert.ok(
+      await db.notification.findFirst({
+        where: { userId: owner, modelVersion: "uji-kontrak", category: "stok" },
+      }),
+    );
+  } finally {
+    if (prev === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = prev;
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
+test(
+  "Streamlit menampilkan pelunasan baru dari PostgreSQL",
+  { skip: !process.env.STREAMLIT_PYTHON },
+  async () => {
+    const client = new Client({ connectionString: process.env.DATABASE_URL });
+    await client.connect();
+    try {
+      await client.query(
+        readFileSync(resolve("scripts/database-reporting-role.sql"), "utf8"),
+      );
+    } finally {
+      await client.end();
+    }
+    const metrics = () =>
+      JSON.parse(
+        execFileSync(
+          process.env.STREAMLIT_PYTHON!,
+          ["tests/streamlit_live.py"],
+          { encoding: "utf8", timeout: 120000 },
+        ),
+      );
+    const item = await service.createProduct(
+      {
+        sku: "DS-LIVE-01",
+        name: "Barang demonstrasi DS",
+        category: "Uji",
+        location: "Rak C",
+        stock: 5,
+        minStock: 1,
+        buyPrice: 1000,
+        sellPrice: 3000,
+        unit: "buah",
+      },
+      owner,
+    );
+    const draft = await service.createSale(
+      {
+        ...sale(1, "DRAFT"),
+        lines: [
+          {
+            kind: "product",
+            productId: item.id,
+            name: item.name,
+            price: item.sellPrice,
+            quantity: 2,
+          },
+        ],
+      },
+      owner,
+    );
+    const before = metrics();
+    await service.paySale(draft.id, { method: "QRIS", tendered: 6000 }, owner);
+    const after = metrics();
+    const value = (display: string) => Number(display.replace(/[^0-9]/g, ""));
+    assert.equal(value(after.Pendapatan) - value(before.Pendapatan), 6000);
+    assert.equal(
+      Number(after["Transaksi lunas"]) - Number(before["Transaksi lunas"]),
+      1,
+    );
+    assert.equal(
+      Number(after["Unit terjual"]) - Number(before["Unit terjual"]),
+      2,
+    );
+  },
+);
 test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async () => {
   const close = await service.closeCash(
     { date: today, counted: 120000, notes: "Uji penutupan" },

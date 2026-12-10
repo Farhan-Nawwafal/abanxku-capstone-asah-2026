@@ -1,4 +1,4 @@
-import type { snapshot } from "./services";
+import type { snapshot } from "../backend/services";
 export type Serialized<T> = T extends Date
   ? string
   : T extends readonly unknown[]

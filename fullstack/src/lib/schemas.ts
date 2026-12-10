@@ -47,6 +47,7 @@ export const productSchema = z.object({
   unit: text(16).default("pcs"),
 });
 export const movementSchema = z.object({
+  date: dateSchema.optional(),
   quantity: z.coerce.number().int().min(1).max(100000),
   cost: amount,
   supplier: text(),

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { totals, dailyWage, stockState, csvCell } from "../src/lib/business";
 import { dateSchema, registerSchema } from "../src/lib/schemas";
-import { hashPassword, verifyPassword } from "../src/lib/password";
+import { hashPassword, verifyPassword } from "../src/backend/password";
 test("nota menghitung banyak barang, jasa, dan diskon", () => {
   assert.deepEqual(
     totals(

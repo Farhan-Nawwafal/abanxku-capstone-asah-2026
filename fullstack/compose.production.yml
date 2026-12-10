@@ -2,7 +2,14 @@ services:
   redis:
     image: redis:7-alpine
     profiles: [redis]
-    command: ["redis-server", "--appendonly", "yes", "--maxmemory-policy", "noeviction"]
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--maxmemory-policy",
+        "noeviction",
+      ]
     restart: unless-stopped
     networks: [backend]
     volumes: [redisdata:/data]
@@ -53,6 +60,7 @@ services:
       SMTP_FROM: ${SMTP_FROM:-}
       SSE_DATABASE_URL: ${SSE_DATABASE_URL:-}
       RATE_LIMIT_REDIS_URL: ${RATE_LIMIT_REDIS_URL:-}
+      MODEL_SERVICE_URL: ${MODEL_SERVICE_URL:-}
       MODEL_EXECUTABLE: ${MODEL_EXECUTABLE:-}
     networks:
       backend: {}
@@ -76,12 +84,14 @@ services:
   model-worker:
     profiles: [model]
     image: ${MODEL_WORKER_IMAGE:-${MIGRATION_IMAGE}}
-    command: ["node", "node_modules/tsx/dist/cli.mjs", "scripts/model-worker.ts"]
+    command:
+      ["node", "node_modules/tsx/dist/cli.mjs", "scripts/model-worker.ts"]
     user: node
     restart: unless-stopped
     environment:
       NODE_ENV: production
       DATABASE_URL: ${DATABASE_URL:?Required restricted runtime connection}
+      MODEL_SERVICE_URL: ${MODEL_SERVICE_URL:-}
       MODEL_EXECUTABLE: ${MODEL_EXECUTABLE:-}
       MODEL_ARGS: ${MODEL_ARGS:-[]}
       MODEL_QUEUE_REDIS_URL: ${MODEL_QUEUE_REDIS_URL:-}

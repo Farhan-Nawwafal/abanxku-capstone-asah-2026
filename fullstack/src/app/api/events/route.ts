@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
-import { currentUser, SESSION_COOKIE } from "@/lib/auth";
-import { hashToken } from "@/lib/password";
-import { realtime } from "@/lib/realtime";
+import { currentUser, SESSION_COOKIE } from "@/backend/auth";
+import { hashToken } from "@/backend/password";
+import { realtime } from "@/backend/realtime";
 import { AppError } from "@/lib/errors";
 
 export const runtime = "nodejs";

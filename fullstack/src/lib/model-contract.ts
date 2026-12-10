@@ -35,12 +35,12 @@ export function modelCategories(role: string) {
 }
 export const assistantPrompts = {
   OWNER: [
-    "Barang apa yang perlu direstok?",
+    "Barang apa yang perlu dipesan kembali?",
     "Ringkas kondisi bengkel",
     "Bagaimana perkembangan penjualan?",
   ],
   CASHIER: [
-    "Barang apa yang perlu direstok?",
+    "Barang apa yang perlu dipesan kembali?",
     "Bantu cek lokasi sparepart",
     "Ringkas nota dan kas hari ini",
   ],

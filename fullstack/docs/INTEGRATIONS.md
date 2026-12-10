@@ -1,6 +1,23 @@
 # Integrasi bengkel
 
-## Model lokal
+## Model stok tim AI Engineer
+
+Jalankan implementasi FastAPI tim AE pada loopback atau jaringan privat Compose dengan nama layanan `ae-model`. Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:worker`. Endpoint yang diperlukan sesuai kontrak tim adalah sebagai berikut.
+
+| Operasi                      | Kegunaan                                                                                                                            |
+| ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| GET /health                  | Memeriksa `status`, `model_loaded` dan `genai_configured`.                                                                          |
+| GET /model/info              | Melihat informasi versi dari layanan.                                                                                               |
+| POST /predict/demand         | Menghasilkan prediksi permintaan untuk pekan target.                                                                                |
+| POST /predict/laris          | Menghitung probabilitas laris untuk barang.                                                                                         |
+| POST /recommend/restock      | Menghasilkan rekomendasi pengadaan per barang.                                                                                      |
+| POST /generate/stock-summary | Kontrak opsional untuk ringkasan beberapa barang. Penggunaan penyedia generatif eksternal memerlukan keputusan tersendiri dari tim. |
+
+Worker memproses perubahan stok untuk SKU yang berubah. Pertanyaan tentang stok menggunakan maksimal lima barang aktif dengan stok paling sedikit. Fitur dihitung dari unit pada nota lunas, dengan pekan Senin sampai Minggu dalam WIB. Delapan pekan lengkap disusun dari yang terlama. Pekan lengkap tanpa penjualan bernilai nol. Rata-rata historis dihitung sejak pekan penjualan pertama hingga pekan lengkap terakhir. Contoh kontrak dipakai sebagai asumsi pengadaan awal, dengan waktu tunggu satu pekan dan cakupan empat pekan.
+
+Hasil menyertakan identitas model dari layanan. SKU dan pekan respons diverifikasi sebelum penyimpanan. Temuan stok dikirim ke penerima melalui antrean dan lonceng. Pertanyaan mengenai gaji atau kas memakai data operasional sesuai peran. Bobot model, evaluasi eksperimen, dan layanan inferensi disediakan tim AI Engineer.
+
+## Adapter lokal tambahan
 
 AI Engineer menyediakan artefak, versi, runtime dan hasil evaluasi model. Adapter menerima satu objek JSON UTF-8 melalui stdin dan menulis satu objek JSON ke stdout. Kontrak versi 1 mendukung pertanyaan interaktif dan kejadian operasional. Model dapat dikembangkan dalam bahasa apa pun yang mendukung aliran tersebut.
 

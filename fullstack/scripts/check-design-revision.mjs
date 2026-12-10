@@ -98,8 +98,15 @@ try {
       await page.goto(base + "/" + route);
       const tabs = page.locator(".notched-panel .tabs");
       await expect(tabs).toBeVisible();
-      const box = await tabs.boundingBox();
-      assert.ok(box.x >= 0 && box.x + box.width <= width);
+      await expect
+        .poll(
+          async () => {
+            const box = await tabs.boundingBox();
+            return box !== null && box.x >= 0 && box.x + box.width <= width;
+          },
+          { message: `Posisi tab ${route} pada lebar ${width} px` },
+        )
+        .toBe(true);
       assert.ok(
         await tabs.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
         `Clipped status controls at ${width}`,
@@ -178,6 +185,27 @@ try {
   assert.equal(await charts.nth(3).locator(".recharts-line").count(), 2);
   assert.equal(await charts.nth(5).locator(".recharts-line").count(), 1);
   assert.equal(await charts.nth(2).locator(".recharts-pie").count(), 1);
+  const barOpacity = await charts
+    .first()
+    .locator(".recharts-bar-rectangle path")
+    .evaluateAll((paths) =>
+      paths
+        .map((path) => ({
+          width: path.getBBox().width,
+          opacity: Number(getComputedStyle(path).fillOpacity),
+        }))
+        .sort((a, b) => a.width - b.width),
+    );
+  assert.ok(
+    barOpacity.length > 1 && barOpacity.at(-1).opacity > barOpacity[0].opacity,
+    "Kepadatan warna harus berbeda untuk nilai yang berbeda",
+  );
+  assert.ok(
+    barOpacity.every(
+      (bar, i) => !i || bar.opacity >= barOpacity[i - 1].opacity,
+    ),
+    "Urutan intensitas mengikuti nilai",
+  );
   const diagonals = await page
     .locator(".heatmap tbody tr")
     .evaluateAll((rows) =>

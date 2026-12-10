@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { modelOutputSchema, modelCategories } from "../src/lib/model-contract";
-import { runModel } from "../src/lib/model-runner";
+import { runModel } from "../src/backend/model-runner";
 import { resolve } from "node:path";
 test("model output cannot set audience, arbitrary links, or financial mutations", () => {
   const base = {

@@ -55,6 +55,13 @@ try {
         assert.equal(await page.locator(".analytics-kpi").count(), 6);
         assert.equal(await page.locator(".chart-grid > *").count(), 8);
       }
+      if (route === "dashboard" || route === "kasir") {
+        const bars = await page.locator(".mini-bar").evaluateAll(nodes =>
+          nodes.map(node => ({value: Number(node.title.replace(/[^0-9]/g, "")), opacity: Number(getComputedStyle(node).opacity)})));
+        assert.equal(bars.length, 7);
+        const max = Math.max(1, ...bars.map(b => b.value));
+        for (const bar of bars) assert.ok(Math.abs(bar.opacity - (0.32 + 0.68 * bar.value / max)) < 0.001);
+      }
       await page.evaluate(() => document.fonts.ready);
       const overflow = await page.evaluate(() => ({
         viewport: innerWidth,

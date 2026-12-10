@@ -1,8 +1,8 @@
 import type { Metadata, Viewport } from "next";
 import "@fontsource-variable/plus-jakarta-sans";
 import "./globals.css";
-import { AppWorker } from "@/components/app-worker";
-import { StartupSplash } from "@/components/splash-screen";
+import { AppWorker } from "@/frontend/app-worker";
+import { StartupSplash } from "@/frontend/splash-screen";
 export const metadata: Metadata = {
   title: {
     default: "YONK JAYA - Stok Rapi, Bengkel Lancar",

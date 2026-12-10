@@ -1,6 +1,6 @@
 import "dotenv/config";
-import { cleanupExpiredRecords } from "../src/lib/maintenance";
-import { db } from "../src/lib/db";
+import { cleanupExpiredRecords } from "../src/backend/maintenance";
+import { db } from "../src/backend/db";
 
 try {
   console.log(await cleanupExpiredRecords());

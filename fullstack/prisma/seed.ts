@@ -1,9 +1,9 @@
 import "dotenv/config";
 import { randomUUID } from "node:crypto";
 import products from "../data/demo-products.json";
-import { db } from "../src/lib/db";
-import { hashPassword } from "../src/lib/password";
-import { createSale } from "../src/lib/services";
+import { db } from "../src/backend/db";
+import { hashPassword } from "../src/backend/password";
+import { createSale } from "../src/backend/services";
 import { localDate } from "../src/lib/format";
 
 async function main() {

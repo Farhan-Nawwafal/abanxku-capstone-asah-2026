@@ -1,4 +1,4 @@
-import { AuthScreen } from "@/components/auth-screen";
+import { AuthScreen } from "@/frontend/auth-screen";
 export default async function ResetPage({
   searchParams,
 }: {

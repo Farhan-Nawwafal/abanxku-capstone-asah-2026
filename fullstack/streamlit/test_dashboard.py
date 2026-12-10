@@ -21,33 +21,49 @@ class DashboardTests(unittest.TestCase):
         ]
         for guest, message in guests:
             with self.subTest(message=message), patch.object(st, "user", guest), patch.object(st, "connection") as connect:
-                app = AppTest.from_file(str(Path(__file__).with_name("dashboard.py"))).run(timeout=120)
+                app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
                 self.assertFalse(list(app.exception))
                 self.assertTrue(app.error[0].value.startswith(message))
                 connect.assert_not_called()
 
-    def render(self, allowed, populated=False):
+    def render(self, allowed, populated=False, multiple=False):
         connection = MagicMock()
         db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
         db.scalar.return_value = allowed
         tables = {
             "sales_hourly": (["day", "hour", "revenue", "receipts", "units", "cogs"], ["2026-12-01", 10, 25000, 1, 2, 5000]),
-            "item_daily": (["name", "category", "units", "revenue"], ["Oli", "Pelumas", 2, 25000]),
-            "basket_pairs": (["first_item", "second_item", "receipts"], ["Oli", "Busi", 1]),
+            "item_daily": (["item_id", "name", "category", "units", "revenue", "last_day"],
+                           ["oli", "Oli", "Pelumas", 2, 25000, "2026-12-01"]),
+            "basket_pair_ids": (["first_id", "second_id", "receipts"], None),
             "stock_status": (["status", "products"], ["Aman", 1]),
             "expense_daily": (["day", "expense"], ["2026-12-01", 10000]),
         }
 
         def query(sql, *args, **kwargs):
-            columns, row = next(value for key, value in tables.items() if key in str(sql))
-            return pd.DataFrame([row] if populated else [], columns=columns)
+            key = next(key for key in tables if key in str(sql))
+            columns, row = tables[key]
+            rows = [row] if populated and row is not None else []
+            if multiple and key == "item_daily":
+                rows += [
+                    ["b", "Filter", "Mesin", 3, 3000, "2026-12-01"],
+                    ["b", "Filter lama", "Mesin", 2, 1000, "2026-11-30"],
+                    ["c", "Filter", "Mesin", 4, 4000, "2026-12-01"],
+                    ["d", "Ring", "Mesin", 1, 1000, "2026-12-01"],
+                ]
+            if multiple and key == "basket_pair_ids":
+                rows = [["b", "c", 2]]
+                if "ANY" in str(sql):
+                    self.assertEqual(["b", "c", "oli", "d"], kwargs["params"]["ids"])
+                    rows += [["b", "oli", 1]]
+            return pd.DataFrame(rows, columns=columns)
 
         with patch.object(st, "user", Viewer(email=Viewer.email, email_verified=True)), \
              patch.object(st, "connection", return_value=connection), \
              patch.object(pd, "read_sql_query", side_effect=query) as reads:
-            app = AppTest.from_file(str(Path(__file__).with_name("dashboard.py"))).run(timeout=120)
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
             self.assertEqual([], list(app.exception))
-            self.assertEqual(5 if allowed else 0, reads.call_count, [msg.value for msg in (*app.error, *app.info, *app.warning)])
+            self.assertEqual((6 if multiple else 5) if allowed else 0, reads.call_count,
+                             [msg.value for msg in (*app.error, *app.info, *app.warning)])
             return app
 
     def test_inactive_or_unauthorized_viewer(self):
@@ -60,3 +76,15 @@ class DashboardTests(unittest.TestCase):
                 self.assertEqual(6, len(app.metric))
                 self.assertEqual(8, len(app.subheader))
                 self.assertEqual("Rp25.000" if populated else "Rp0", app.metric[0].value)
+                self.assertEqual("80,00%" if populated else "0,00%", app.metric[4].value)
+                if populated:
+                    self.assertEqual("", app.table[0].value.at["Oli", "Oli"])
+
+    def test_symmetric_matrix_uses_stable_ids_and_keeps_sparse_pairs(self):
+        matrix = self.render(True, populated=True, multiple=True).table[0].value
+        self.assertEqual(["Filter (b)", "Filter (c)", "Oli", "Ring"], list(matrix.columns))
+        pd.testing.assert_frame_equal(matrix, matrix.T)
+        self.assertEqual("2", matrix.at["Filter (b)", "Filter (c)"])
+        self.assertEqual("1", matrix.at["Oli", "Filter (b)"])
+        self.assertEqual("0", matrix.at["Ring", "Oli"])
+        self.assertTrue(all(matrix.at[label, label] == "" for label in matrix.index))

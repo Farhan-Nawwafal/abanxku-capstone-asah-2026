@@ -176,7 +176,7 @@ try {
       const receive = () =>
         context.request.post(base + "/api/products/" + id + "/receive", {
           headers: { Origin: base },
-          data: { quantity: 1, cost: 1000, supplier: "Pemasok uji" },
+          data: { quantity: 1, cost: 1000, supplier: "Supplier uji" },
         });
       assert.ok((await receive()).ok());
       await attention.getByRole("combobox").selectOption("Menipis");
@@ -196,7 +196,7 @@ try {
     );
     await page.goto(base + "/analisis");
     await page
-      .getByRole("button", { name: "Dashboard Streamlit", exact: true })
+      .getByRole("button", { name: "Dasbor Streamlit", exact: true })
       .click();
     const link = dialog.getByRole("link", { name: "Buka di tab baru" });
     await expect(link).toHaveAttribute(

@@ -1,39 +1,39 @@
-import { exportCash } from "@/lib/reports";
-import { readPhoto, savePhoto } from "@/lib/photos";
-import { payrollQuote, payrollHistory } from "@/lib/payroll-query";
-import { assistantRequest, assistantResult } from "@/lib/model-jobs";
-import { setSystemActor } from "@/lib/row-access";
+import { exportCash } from "@/backend/reports";
+import { readPhoto, savePhoto } from "@/backend/photos";
+import { payrollQuote, payrollHistory } from "@/backend/payroll-query";
+import { assistantRequest, assistantResult } from "@/backend/model-jobs";
+import { setSystemActor } from "@/backend/row-access";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z, ZodError } from "zod";
-import { db } from "@/lib/db";
+import { db } from "@/backend/db";
 import {
   requireUser,
   createSession,
   destroySession,
   rateLimit,
-} from "@/lib/auth";
+} from "@/backend/auth";
 import {
   hashPassword,
   hashToken,
   randomToken,
   verifyPassword,
-} from "@/lib/password";
+} from "@/backend/password";
 import {
   loginSchema,
   registerSchema,
   dateSchema,
   newPasswordSchema,
 } from "@/lib/schemas";
-import { acquireRequest } from "@/lib/capacity";
+import { acquireRequest } from "@/backend/capacity";
 import { AppError } from "@/lib/errors";
-import { sendReset } from "@/lib/mail";
-import * as service from "@/lib/services";
-import { analytics } from "@/lib/analytics";
+import { sendReset } from "@/backend/mail";
+import * as service from "@/backend/services";
+import { analytics } from "@/backend/analytics";
 import { localDate } from "@/lib/format";
-import { getSettings, saveSettings } from "@/lib/settings";
-import { inbox, markNotificationsRead } from "@/lib/notifications";
-import { financeHistory, saleHistory, stockHistory } from "@/lib/history";
+import { getSettings, saveSettings } from "@/backend/settings";
+import { inbox, markNotificationsRead } from "@/backend/notifications";
+import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
@@ -198,6 +198,21 @@ async function handle(req: NextRequest, context: Context) {
       method === "GET" ? 900 : 180,
     );
     if (method === "GET" && route === "session") return json(user);
+    if (
+      path.length === 3 &&
+      path[0] === "mechanics" &&
+      path[2] === "work" &&
+      method === "GET"
+    )
+      return json(
+        await service.openServiceWork(
+          path[1],
+          req.nextUrl.searchParams.get("page"),
+          user,
+        ),
+      );
+    if (path.length === 2 && path[0] === "work" && method === "PATCH")
+      return json(await service.advanceWork(path[1], body, user));
     if (route === "photos/profile" || route === "photos/workshop") {
       const scope = route === "photos/profile" ? "profile" : "workshop";
       if (method === "GET") return await readPhoto(scope, user.id);

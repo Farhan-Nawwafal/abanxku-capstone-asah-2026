@@ -20,7 +20,7 @@ Proyek capstone **Asah 2026**, tim **AbanXku**, ID **A26-CS049**.
 | Montir        | Pembagian pekerjaan, ongkos harian, mingguan dan bulanan, bonus, pembayaran, dan riwayat            |
 | Keuangan      | Buku kas, pemasukan dan pengeluaran, rekap periode, ekspor PDF, XLSX dan CSV, serta tutup kas       |
 | Analisis      | Enam KPI, delapan visualisasi, filter periode/kategori, rekomendasi stok, dan keterkaitan pembelian |
-| Akun          | Login, persetujuan pendaftar, pemulihan kata sandi, unggah foto profil, dan pembatasan akses   |
+| Akun          | Login, persetujuan pendaftar, pemulihan kata sandi, unggah foto profil, dan pembatasan akses        |
 
 Antarmuka mendukung desktop, tablet, dan ponsel, dengan tema **Clear** dan **Tinted**. Peran Pemilik, Kasir, dan Montir mempunyai hak akses berbeda; akun montir hanya dapat melihat pekerjaan dan ongkos profil yang dihubungkan kepadanya.
 
@@ -66,6 +66,10 @@ npm run dev
 
 Aplikasi tersedia di **http://localhost:3000**. Panduan konfigurasi Windows/Linux, Docker, SMTP, dan pemecahan masalah tersedia di [SETUP.md](docs/SETUP.md).
 
+## Integrasi analisis dan model stok
+
+Dasbor operasional Streamlit membaca ringkasan PostgreSQL melalui akun pelaporan khusus. Panduan pemasangan tersedia pada [integrasi Streamlit](docs/STREAMLIT.md). Worker stok dapat menggunakan layanan FastAPI internal dari tim AI Engineer. Konfigurasi, data mingguan dan operasi yang didukung tercantum dalam [kontrak integrasi](docs/INTEGRATIONS.md). Artefak model terlatih dan hasil evaluasinya masih menunggu rilis tim AI Engineer.
+
 ## Pengembangan
 
 ```bash
@@ -83,8 +87,9 @@ Kontribusi dilakukan melalui feature branch dan Pull Request. Lihat [alur kontri
 
 ```text
 src/app/           Halaman, layout, dan endpoint API
-src/components/    Modul antarmuka, formulir, dan dialog
-src/lib/           Autentikasi, validasi, transaksi, dan analisis
+src/frontend/      Komponen, formulir, interaksi dan navigasi
+src/backend/       Autentikasi, transaksi, kueri dan pelaporan
+src/lib/           Tipe, validasi dan format bersama
 prisma/            Schema, migrasi, dan seed
 data/              Dataset sintetis untuk demo dan analisis
 public/            Logo, ilustrasi, dan aset publik
@@ -99,6 +104,10 @@ docs/              Dokumentasi teknis dan galeri antarmuka
 - [Instalasi dan konfigurasi](docs/SETUP.md)
 - [Alur kontribusi dan Pull Request](docs/GITHUB.md)
 - [Data dan definisi metrik](docs/DATA.md)
+- [Kamus data dan sumber isian](docs/KAMUS-DATA.md)
+- [Pemasangan paket dan Secrets untuk tim Data Science](docs/SERAH-TERIMA-STREAMLIT.md)
+- [Panduan penggunaan bengkel (PDF)](docs/Panduan-Penggunaan.pdf)
+- [Tutorial operasional bengkel (video MP4)](docs/tutorial-bengkel.mp4)
 - [Sistem desain dan aksesibilitas](docs/UI-UX.md)
 - [Arsitektur dan kontrol akses](docs/SECURITY.md)
 - [Pengujian](docs/QA.md)

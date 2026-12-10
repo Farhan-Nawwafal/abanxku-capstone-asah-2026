@@ -42,3 +42,8 @@ export const initials = (name: string) =>
     .map((w) => w[0])
     .join("")
     .toUpperCase();
+
+// Keep the hue for its series and scale opacity within the visible chart.
+export function chartOpacity(value: number, max: number) {
+  return 0.32 + 0.68 * (max > 0 ? Math.min(1, Math.max(0, value / max)) : 0);
+}

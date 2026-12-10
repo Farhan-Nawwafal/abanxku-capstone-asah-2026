@@ -5,9 +5,9 @@ Gunakan database demo. Beri tahu peserta bahwa nama pelanggan, montir dan transa
 ## Alur utama 12–15 menit
 
 1. **Masuk (1 menit).** Login menggunakan akun admin. Jelaskan navigasi enam modul dan ringkasan dashboard. Ganti tema Clear/Tinted lalu kembali ke tema pilihan.
-2. **Cari lokasi (1 menit).** Buka Stok & Lokasi, cari oli/sparepart, filter rak/kategori. Pilih barang, tunjukkan stok, batas minimum, harga dan lokasinya. Buka peta rak, pilih rak dan lihat barang di dalamnya.
-3. **Penerimaan barang (1 menit).** Pilih Barang masuk, isi jumlah 5, harga beli per unit, supplier dan catatan. Simpan. Stok bertambah dan pengeluaran pembelian muncul di buku kas. Riwayat barang mencatat pergerakannya.
-4. **Buat nota (2 menit).** Klik Buat nota baru, pilih barang, atur jumlah. Tambah jasa: nama servis, Ringan/Sedang/Berat, montir, biaya jasa dan ongkos. Isi pelanggan, plat motor dan catatan. Harga barang berasal dari server, ongkos tidak boleh melebihi subtotal jasa.
+2. **Cari lokasi (1 menit).** Buka Stok & Lokasi, cari oli atau sparepart, filter rak/kategori. Pilih barang, tunjukkan stok, batas minimum, harga dan lokasinya. Buka peta rak, pilih rak dan lihat barang di dalamnya.
+3. **Penerimaan barang (1 menit).** Pilih Barang masuk, isi jumlah 5, harga beli per unit, supplier, tanggal pembelian dan catatan. Simpan. Stok bertambah dan pengeluaran pembelian muncul di buku kas. Riwayat barang mencatat pergerakannya.
+4. **Buat nota (2 menit).** Klik Buat nota baru, pilih barang, atur jumlah. Tambah jasa: nama servis, Ringan/Sedang/Berat, montir, biaya jasa dan ongkos. Isi pelanggan, nomor kendaraan dan catatan. Harga barang berasal dari server, ongkos tidak boleh melebihi subtotal jasa.
 5. **Simpan draf (1 menit).** Simpan tanpa pembayaran. Detail nota terlihat, kas dan stok belum berubah. Tandai pekerjaan selesai. Status selesai tetap belum dianggap lunas.
 6. **Pembayaran (1 menit).** Bayar nota, pilih tunai, masukkan uang diterima; tampilkan kembalian. Simpan. Buka nota dan Cetak/simpan PDF. Tautan nota memerlukan login, bukan tautan publik tanpa kontrol akses.
 7. **Verifikasi lintas modul (2 menit).** Stok berkurang sesuai jumlah, kas masuk bertambah, pekerjaan/ongkos montir muncul, grafik dan 6 KPI analisis live diperbarui otomatis. Tunjukkan tab analisis tanpa menekan refresh. Filter periode/kategori untuk memeriksa populasi.
@@ -46,6 +46,18 @@ Sediakan tabel: tanggal/peserta, tugas, waktu penyelesaian, berhasil/tidak, kesa
 
 Buka **Pesan bengkel** dari ikon pesan di navbar. Pilih **Habis** atau **Menipis** untuk memeriksa sisa stok, batas minimum dan rak barang. Lonceng menampilkan daftar stok yang sama beserta pemberitahuan sesuai peran.
 
-Pilih **Tanya asisten**. Coba “Barang apa yang perlu direstok?” untuk melihat daftar stok di dalam jawaban. Montir dapat menanyakan pekerjaan dan ongkosnya sendiri. Label pada jawaban menunjukkan sumbernya. Escape menutup panel dan mengembalikan fokus ke ikon pesan.
+Pilih **Tanya asisten**. Coba “Barang apa yang perlu dipesan kembali?” untuk melihat daftar stok di dalam jawaban. Montir dapat menanyakan pekerjaan dan ongkosnya sendiri. Label pada jawaban menunjukkan sumbernya. Escape menutup panel dan mengembalikan fokus ke ikon pesan.
 
 Di Pengaturan pemilik, pilih profil montir pada akun staf lalu setujui/simpan hubungan. Masuk dengan akun montir tersebut: hanya pekerjaan dan ongkos profilnya yang tampil; akun yang belum dihubungkan mendapatkan daftar kosong. Kasir tetap mengelola nota bengkel bersama sesuai hak tugasnya.
+
+
+## Presentasi capstone selama sepuluh menit
+
+| Waktu | Bagian | Bukti yang ditampilkan |
+| --- | --- | --- |
+| 0:00-1:00 | Masalah bengkel dan pembagian peran | Pencarian rak, pencatatan nota dan rekap ongkos. |
+| 1:00-3:30 | Alur kasir | Temukan barang, tambahkan jasa, simpan draf, lalu lunasi nota. |
+| 3:30-5:00 | Alur operasional | Cocokkan stok, progres servis milik montir dan pemasukan di buku kas. |
+| 5:00-7:00 | Data Science | Bandingkan KPI sebelum dan sesudah pembayaran di aplikasi dan di Streamlit yang memakai basis data uji. |
+| 7:00-8:30 | AI Engineer | Tunjukkan versi model, hasil evaluasi dan contoh prediksi aktual setelah artefak tersedia. |
+| 8:30-10:00 | Validasi dan hasil tim | Tunjukkan umpan balik UMKM yang sudah diperoleh dan langkah tindak lanjut. |

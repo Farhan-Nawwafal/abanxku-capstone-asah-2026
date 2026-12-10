@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
-import { closeRedisLimiter, redisRateCount } from "../src/lib/redis-limit";
-import { startModelQueue } from "../src/lib/model-queue";
+import { closeRedisLimiter, redisRateCount } from "../src/backend/redis-limit";
+import { startModelQueue } from "../src/backend/model-queue";
 
 const redisUrl = process.env.TEST_REDIS_URL;
 if (

@@ -83,7 +83,7 @@ try {
         });
       await dialog
         .getByRole("button", {
-          name: "Barang apa yang perlu direstok?",
+          name: "Barang apa yang perlu dipesan kembali?",
           exact: true,
         })
         .click();

@@ -69,6 +69,24 @@ for name, selected in products:
               'sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
     manifest.append(result)
     print(f"Created {name}: {result['files']} files, {result['bytes']:,} bytes")
+# Drop-in files for the separate Streamlit deployment. Its owner keeps Cloud secrets.
+handoff = {
+    'app.py': root / 'streamlit/app.py',
+    'requirements.txt': root / 'streamlit/requirements.txt',
+    'PANDUAN.md': root / 'docs/STREAMLIT.md',
+    'SERAH-TERIMA-STREAMLIT.md': root / 'docs/SERAH-TERIMA-STREAMLIT.md',
+    '.streamlit/secrets.example.toml': root / 'streamlit/.streamlit/secrets.example.toml',
+    'database-reporting-role.sql': root / 'scripts/database-reporting-role.sql',
+}
+target = output / 'dashboard-bengkel-integrasi.zip'
+with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
+    for name, path in handoff.items():
+        archive.write(path, name)
+with zipfile.ZipFile(target) as archive:
+    assert archive.testzip() is None
+    assert all(archive.read(name) == path.read_bytes() for name, path in handoff.items())
+manifest.append({'file': target.name, 'files': len(handoff), 'bytes': target.stat().st_size,
+                 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})
 (output/'SHA256SUMS.txt').write_text('\n'.join(f"{p['sha256']}  {p['file']}" for p in manifest)+'\n','utf8')
 (output/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n','utf8')
 print('ZIP integrity and source credential checks passed.')

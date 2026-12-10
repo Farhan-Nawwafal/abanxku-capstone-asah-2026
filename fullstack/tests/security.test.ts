@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { hashPassword, verifyPassword } from "../src/lib/password";
+import { hashPassword, verifyPassword } from "../src/backend/password";
 import { newPasswordSchema } from "../src/lib/schemas";
-import { validateRuntimeEnvironment } from "../src/lib/environment";
-import { acquireRequest } from "../src/lib/capacity";
+import { validateRuntimeEnvironment } from "../src/backend/environment";
+import { acquireRequest } from "../src/backend/capacity";
 
 test("password comparison rejects single characters, prefixes and modified credentials", async () => {
   const password = "A long private passphrase";

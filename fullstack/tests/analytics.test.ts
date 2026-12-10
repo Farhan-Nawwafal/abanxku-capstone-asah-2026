@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { analytics } from "../src/lib/analytics";
+import { analytics } from "../src/backend/analytics";
 test("enam KPI historis cocok dengan PDF dan PNG DS", async () => {
   const r = await analytics({
     source: "historical",

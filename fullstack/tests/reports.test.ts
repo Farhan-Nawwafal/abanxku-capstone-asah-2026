@@ -7,7 +7,7 @@ import {
   cashPdf,
   reportTotals,
   type CashReport,
-} from "../src/lib/reports";
+} from "../src/backend/reports";
 
 const report: CashReport = {
   name: "Bengkel Uji",

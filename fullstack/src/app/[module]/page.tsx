@@ -1,7 +1,7 @@
 import { notFound, redirect } from "next/navigation";
-import { currentUser } from "@/lib/auth";
-import { snapshot } from "@/lib/services";
-import { Workshop } from "@/components/workshop";
+import { currentUser } from "@/backend/auth";
+import { snapshot } from "@/backend/services";
+import { Workshop } from "@/frontend/workshop";
 import type { Module, Snapshot } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export default async function ModulePage({

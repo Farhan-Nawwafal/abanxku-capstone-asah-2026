@@ -1,6 +1,6 @@
 # Dashboard operasional Streamlit
 
-Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-terus-jaya.streamlit.app/). Halaman Analisis membuka alamat tersebut dengan `embed=true`. Kode dashboard yang membaca transaksi PostgreSQL ada di `streamlit/dashboard.py`. Pengelola aplikasi Cloud memilih repository, branch dan file tersebut pada pengaturan deployment. Pembaruan repository web saja tidak mengubah deployment Streamlit yang dikelola secara terpisah.
+Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-terus-jaya.streamlit.app/). Halaman Analisis membuka alamat tersebut dengan `embed=true`. Kode dashboard yang membaca transaksi PostgreSQL ada di `streamlit/app.py`. Pengelola aplikasi Cloud memilih repository, branch dan file tersebut pada pengaturan deployment. Pembaruan repository web saja tidak mengubah deployment Streamlit yang dikelola secara terpisah.
 
 ## Koneksi dan akses
 
@@ -31,8 +31,16 @@ Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-
 
    Sesuaikan sertifikat CA dengan penyedia PostgreSQL. Setiap refresh memeriksa alamat Google terverifikasi terhadap akun Pemilik atau Kasir aktif. Cookie Next.js tetap berada pada origin aplikasi bengkel.
 
-5. Dari root repository, jalankan `python -m pip install -r streamlit/requirements.txt` dan `python -m streamlit run streamlit/dashboard.py`. Untuk Cloud, arahkan entry point ke file itu dan simpan Secrets melalui konsol deployment.
+5. Dari root repository, jalankan `python -m pip install -r streamlit/requirements.txt` dan `python -m streamlit run streamlit/app.py`. Untuk Cloud, arahkan entry point ke file itu dan simpan Secrets melalui konsol deployment.
 
 ## Verifikasi bersama tim DS
 
 Pilih periode yang mencakup hari ini di kedua dashboard. Lunasi satu nota di database demonstrasi. Halaman Next.js mengambil ulang enam KPI setelah menerima perubahan. Streamlit membaca snapshot PostgreSQL baru setiap 15 detik selama dashboard aktif. Cocokkan jumlah nota, unit, pendapatan, laba kotor, margin, dan rata-rata per nota. Rentang tanggal dan sumber data harus sama. Pengujian dengan akun montir dan akun yang dinonaktifkan harus berhenti pada pemberitahuan akses.
+
+## Aplikasi yang dikelola tim Data Science
+
+Repo sumber tim adalah [Maharani87/dashboard-bengkel](https://github.com/Maharani87/dashboard-bengkel/tree/fe82c9c433c3e5592a75fcafc5a586c3fbc1d548). Ekspor awal tim menggunakan `app.py` dan membaca CSV melalui `pd.read_csv`. Untuk mempertahankan nama berkas pada deployment tersebut, salin `streamlit/app.py` dan `streamlit/requirements.txt` ke akar repositori dasbor tim. Paket serah terima berisi kedua berkas dan panduan ini. Simpan CSV historis pada arsip internal. Publikasikan perubahan melalui akun pengelola aplikasi Streamlit.
+
+Gunakan akun pelaporan PostgreSQL dan konfigurasi OIDC yang dijelaskan di atas. Sesudah masuk sebagai pemilik atau kasir, buka periode hari ini, lunasi satu nota uji pada lingkungan pengujian dan bandingkan jumlah nota serta pendapatan sesudah satu siklus pembaruan (15 detik). Pembatalan draf tidak menambah penjualan. Peramban pengguna hanya mengakses aplikasi melalui HTTPS.
+
+Untuk mengunduh paket dari GitHub, memasang kode pada repositori DS, mengisi Secrets dan membuktikan hasil satu pembayaran, ikuti [panduan pemasangan tim DS](SERAH-TERIMA-STREAMLIT.md).
