@@ -1,0 +1,179 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+jobs:
+  quality:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: yonk_jaya
+          POSTGRES_PASSWORD: ci-only-database-password
+          POSTGRES_DB: yonk_jaya
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U yonk_jaya -d yonk_jaya"
+          --health-interval 5s --health-timeout 3s --health-retries 15
+    env:
+      DATABASE_URL: postgresql://yonk_jaya:ci-only-database-password@127.0.0.1:5432/yonk_jaya
+      APP_URL: http://localhost:3000
+      SEED_ADMIN_EMAIL: admin@example.test
+      SEED_ADMIN_PASSWORD: ci-only-application-passphrase
+      SEED_ADMIN_NAME: Admin CI
+      DEMO_DATA: "true"
+      PLAYWRIGHT_CHANNEL: chromium
+      NEXT_TELEMETRY_DISABLED: "1"
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+          cache: npm
+      - run: npm ci
+      - name: Verify Streamlit views and charts
+        run: |
+          python3 -m venv "$RUNNER_TEMP/streamlit"
+          "$RUNNER_TEMP/streamlit/bin/pip" install -r streamlit/requirements.txt
+          "$RUNNER_TEMP/streamlit/bin/python" -m unittest discover -s streamlit -p 'test_*.py'
+      - run: npm run check:prisma
+      - name: Verify optional Redis limit and BullMQ worker
+        run: npx tsx scripts/check-redis.ts
+        env:
+          TEST_REDIS_URL: redis://127.0.0.1:6379/14
+      - run: npm run check:secrets
+      - run: npm run typecheck
+      - run: npm run lint
+      - run: npm test
+      - run: npm run test:integration
+        env:
+          STREAMLIT_PYTHON: ${{ runner.temp }}/streamlit/bin/python
+      - run: npm audit --audit-level=high
+      - run: npm run build
+      - run: npx playwright install --with-deps chromium
+      - name: Capture operational screens with a fresh fixture
+        run: npm run test:e2e -- --operation-previews
+      - run: npm run test:e2e -- --full-ui
+      - name: Verify development hydration on login and finance
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm run db:migrate
+          npm run db:seed
+          node node_modules/next/dist/bin/next dev --hostname 127.0.0.1 > "$RUNNER_TEMP/hydration-server.log" 2>&1 &
+          dev_pid=$!
+          trap 'kill "$dev_pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 20 --retry-delay 1 --retry-connrefused http://localhost:3000/login -o /dev/null
+          npm run test:hydration
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: qa-results
+          path: .work/qa/
+          retention-days: 3
+      - name: Build UI preview gallery
+        run: python3 scripts/gallery.py
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        continue-on-error: true
+        with:
+          name: ui-previews
+          path: docs/previews/
+          retention-days: 3
+  container:
+    needs: quality
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/login-action@c94ce9fb468520275223c153574b00df6fe4bcc9 # v3
+        if: github.event_name == 'push'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: image
+        shell: bash
+        run: |
+          if [[ "$GITHUB_EVENT_NAME" == push ]]; then
+            echo "name=ghcr.io/${GITHUB_REPOSITORY,,}" >> "$GITHUB_OUTPUT"
+          else
+            echo "name=yonk-ci" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: runner
+          push: ${{ github.event_name == 'push' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          target: migrate
+          push: ${{ github.event_name == 'push' }}
+          load: ${{ github.event_name == 'pull_request' }}
+          tags: ${{ steps.image.outputs.name }}:${{ github.sha }}-migrate
+          cache-from: type=gha
+      - name: Verify containers with isolated PostgreSQL and restricted runtime role
+        env:
+          APP_IMAGE: ${{ steps.image.outputs.name }}:${{ github.sha }}
+        run: bash scripts/check-container.sh "$APP_IMAGE"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        continue-on-error: true
+        with:
+          name: container-qa
+          path: .work/qa/container-smoke.json
+          retention-days: 3
+  deploy:
+    needs: container
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main' && vars.DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    environment: production
+    concurrency:
+      group: production-deploy
+      cancel-in-progress: false
+    steps:
+      - name: Deploy verified commit and check readiness
+        shell: bash
+        env:
+          DEPLOY_HOST: ${{ secrets.DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.DEPLOY_USER }}
+          DEPLOY_KEY: ${{ secrets.DEPLOY_SSH_KEY }}
+          DEPLOY_KNOWN_HOSTS: ${{ secrets.DEPLOY_KNOWN_HOSTS }}
+          RELEASE_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9.-]+$ ]]
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]]
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          image="ghcr.io/${REPOSITORY,,}:$RELEASE_SHA"
+          [[ "$image" =~ ^ghcr.io/[a-z0-9._/-]+:[a-f0-9]{40}$ ]]
+          key="$RUNNER_TEMP/deploy-key"
+          hosts="$RUNNER_TEMP/deploy-known-hosts"
+          trap 'rm -f -- "$key" "$hosts"' EXIT
+          umask 077
+          printf '%s\n' "$DEPLOY_KEY" > "$key"
+          printf '%s\n' "$DEPLOY_KNOWN_HOSTS" > "$hosts"
+          ssh -o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$hosts" -i "$key" "$DEPLOY_USER@$DEPLOY_HOST" "cd /opt/yonk-jaya && bash scripts/deploy.sh '$image'"

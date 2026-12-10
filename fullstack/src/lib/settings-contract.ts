@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { streamlitOrigin } from "./streamlit";
 export const settingsDefaults = {
   name: "Terus Jaya Motor",
   address: "",
@@ -8,7 +9,7 @@ export const settingsDefaults = {
   announcement: "",
   invoiceFooter: "Terima kasih telah mempercayakan kendaraan Anda kepada kami.",
   closingTime: "17:00",
-  streamlitUrl: "https://dashboard-bengkel-terus-jaya.streamlit.app/",
+  streamlitUrl: `${streamlitOrigin}/`,
 };
 export const settingsSchema = z
   .object({

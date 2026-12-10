@@ -284,6 +284,48 @@ test("snapshot menghitung seluruh nota di luar batas daftar dan menyaring akses 
     await db.sale.deleteMany({ where: { requestKey: { startsWith: key } } });
   }
 });
+test("buku kas pribadi menyaring baris, saldo, dan total dengan identitas kasir", async () => {
+  const cashier = await db.user.create({
+    data: {
+      email: randomUUID() + "@example.test",
+      name: "Kasir pribadi",
+      role: "CASHIER",
+      status: "ACTIVE",
+      passwordHash: "unusable",
+    },
+  });
+  try {
+    const entry = await service.createCash(
+      {
+        kind: "INCOME",
+        category: "Lainnya",
+        description: "Uji buku pribadi",
+        amount: 17000,
+        method: "CASH",
+        date: today,
+      },
+      cashier.id,
+    );
+    const ledger = await financeHistory({ from: today, to: today }, cashier.id);
+    const view = await service.snapshot("CASHIER", cashier.id);
+    assert.deepEqual(
+      ledger.items.map((i) => i.id),
+      [entry.id],
+    );
+    assert.equal(ledger.income, 17000);
+    assert.equal(ledger.expense, 0);
+    assert.deepEqual(
+      view.cash.map((i) => i.id),
+      [entry.id],
+    );
+    assert.equal(view.cashSummary.cashBalance, 17000);
+    assert.equal(view.settings.streamlitUrl, "");
+  } finally {
+    await db.cashEntry.deleteMany({ where: { recordedById: cashier.id } });
+    await db.auditLog.deleteMany({ where: { userId: cashier.id } });
+    await db.user.delete({ where: { id: cashier.id } });
+  }
+});
 test("histori berhalaman tidak mengubah total dan filter berlaku di server", async () => {
   const q = await saleHistory({ page: "1", status: "PAID" });
   assert.ok(q.items.every((row) => row.status === "PAID"));
@@ -578,7 +620,7 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
              has_table_privilege('workshop_reporting.sales_hourly', 'UPDATE') AS can_edit`);
     assert.deepEqual(access, {
       owner: true,
-      cashier: true,
+      cashier: false,
       mechanic: false,
       disabled: false,
       unknown: false,

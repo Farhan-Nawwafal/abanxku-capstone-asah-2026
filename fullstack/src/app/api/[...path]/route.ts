@@ -3,6 +3,11 @@ import { readPhoto, savePhoto } from "@/backend/photos";
 import { payrollQuote, payrollHistory } from "@/backend/payroll-query";
 import { assistantRequest, assistantResult } from "@/backend/model-jobs";
 import { setSystemActor } from "@/backend/row-access";
+import {
+  createTeamAccount,
+  deleteTeamAccount,
+  deleteMechanicProfile,
+} from "@/backend/team";
 import { NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z, ZodError } from "zod";
@@ -25,6 +30,7 @@ import {
   dateSchema,
   newPasswordSchema,
 } from "@/lib/schemas";
+import { keyInsight } from "@/backend/key-insights";
 import { acquireRequest } from "@/backend/capacity";
 import { AppError } from "@/lib/errors";
 import { sendReset } from "@/backend/mail";
@@ -37,6 +43,25 @@ import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
+
+function analyticsFilters(q: URLSearchParams) {
+  const source = q.get("source") === "live" ? "live" : "historical";
+  const from = dateSchema.parse(
+    q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
+  );
+  const to = dateSchema.parse(
+    q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
+  );
+  if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
+    throw new AppError("Pilih rentang tanggal yang valid, maksimal 10 tahun.");
+  return {
+    source,
+    from,
+    to,
+    category: q.get("category") ?? "",
+    status: q.get("status") ?? "all",
+  };
+}
 
 async function handle(req: NextRequest, context: Context) {
   const release = acquireRequest();
@@ -233,7 +258,10 @@ async function handle(req: NextRequest, context: Context) {
       return json(await markNotificationsRead(user.id, id));
     }
     if (route === "settings") {
-      if (method === "GET") return json(await getSettings());
+      if (method === "GET") {
+        await requireUser(["OWNER"]);
+        return json(await getSettings());
+      }
       if (method === "PATCH") {
         await requireUser(["OWNER"]);
         return json(await saveSettings(body, user.id));
@@ -245,7 +273,10 @@ async function handle(req: NextRequest, context: Context) {
       return json(
         route === "sales"
           ? await saleHistory(query)
-          : await financeHistory(query),
+          : await financeHistory(
+              query,
+              user.role === "CASHIER" ? user.id : undefined,
+            ),
       );
     }
     if (
@@ -266,28 +297,13 @@ async function handle(req: NextRequest, context: Context) {
     if (method === "GET" && route === "snapshot")
       return json(await service.snapshot(user.role, user.id));
     if (method === "GET" && route === "analytics") {
-      await requireUser(["OWNER", "CASHIER"]);
-      const q = req.nextUrl.searchParams;
-      const source = q.get("source") === "live" ? "live" : "historical";
-      const from = dateSchema.parse(
-        q.get("from") ?? (source === "historical" ? "2024-01-01" : localDate()),
-      );
-      const to = dateSchema.parse(
-        q.get("to") ?? (source === "historical" ? "2025-12-31" : localDate()),
-      );
-      if (from > to || +new Date(to) - +new Date(from) > 3660 * 86400000)
-        throw new AppError(
-          "Pilih rentang tanggal yang valid, maksimal 10 tahun.",
-        );
-      return json(
-        await analytics({
-          source,
-          from,
-          to,
-          category: q.get("category") ?? "",
-          status: q.get("status") ?? "all",
-        }),
-      );
+      await requireUser(["OWNER"]);
+      return json(await analytics(analyticsFilters(req.nextUrl.searchParams)));
+    }
+    if (method === "POST" && route === "analytics/insight") {
+      await requireUser(["OWNER"]);
+      await rateLimit("insight", user.id, 10);
+      return json(await keyInsight(analyticsFilters(req.nextUrl.searchParams)));
     }
     if (path[0] === "users") {
       await requireUser(["OWNER"]);
@@ -306,10 +322,16 @@ async function handle(req: NextRequest, context: Context) {
             orderBy: { createdAt: "desc" },
           }),
         );
+      if (method === "POST" && path.length === 1)
+        return json(await createTeamAccount(body, user.id), 201);
+      if (method === "DELETE" && path.length === 2)
+        return json(await deleteTeamAccount(path[1], user.id));
       if (method === "PATCH" && path.length === 2) {
         const data = z
           .object({
-            status: z.enum(["ACTIVE", "DISABLED"]),
+            status: z.enum(["ACTIVE", "DISABLED", "PENDING"]),
+            name: registerSchema.shape.name.optional(),
+            email: registerSchema.shape.email.optional(),
             role: z.enum(["CASHIER", "MECHANIC"]),
             mechanicId: z.string().min(1).max(100).nullable().optional(),
           })
@@ -329,6 +351,7 @@ async function handle(req: NextRequest, context: Context) {
               : null;
           if (
             mechanicId &&
+            data.status === "ACTIVE" &&
             !(await tx.mechanic.findFirst({
               where: { id: mechanicId, active: true },
             }))
@@ -347,6 +370,8 @@ async function handle(req: NextRequest, context: Context) {
             await tx.notification.deleteMany({ where: { userId: target.id } });
             await tx.modelJob.deleteMany({ where: { userId: target.id } });
           }
+          if (data.email && data.email !== target.email)
+            await tx.passwordReset.deleteMany({ where: { userId: target.id } });
           await tx.user.update({
             where: { id: target.id },
             data: { ...data, mechanicId },
@@ -429,6 +454,7 @@ async function handle(req: NextRequest, context: Context) {
       return json(await assistantResult(user.id, path[1]));
     await requireUser(["OWNER", "CASHIER"]);
     if (method === "GET" && route === "export") {
+      await requireUser(["OWNER"]);
       await rateLimit("export", user.id, 6);
       const report = await exportCash(
         Object.fromEntries(req.nextUrl.searchParams),
@@ -467,7 +493,7 @@ async function handle(req: NextRequest, context: Context) {
       if (method === "POST" && path[2] === "complete")
         return json(await service.completeSale(path[1], user.id));
       if (method === "POST" && path.length === 1)
-        return json(await service.createSale(body, user.id), 201);
+        return json(await service.createSale(body, user.id, true), 201);
       if (method === "POST" && path[2] === "pay")
         return json(await service.paySale(path[1], body, user.id));
       if (method === "DELETE" && path.length === 2) {
@@ -477,6 +503,8 @@ async function handle(req: NextRequest, context: Context) {
     }
     if (path[0] === "mechanics") {
       await requireUser(["OWNER"]);
+      if (method === "DELETE" && path.length === 2)
+        return json(await deleteMechanicProfile(path[1], user.id));
       if (method === "PATCH" && path.length === 2)
         return json(await service.updateMechanic(path[1], body, user.id));
       if (method === "POST" && path.length === 1)

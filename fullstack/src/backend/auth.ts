@@ -44,7 +44,7 @@ export async function requireUser(
 }
 export async function createSession(userId: string, remember: boolean) {
   const token = randomToken();
-  const duration = remember ? 604800 : 28800;
+  const duration = remember ? 30 * 86400 : 8 * 3600;
   await db.session.create({
     data: {
       id: hashToken(token),
@@ -57,7 +57,7 @@ export async function createSession(userId: string, remember: boolean) {
     secure: process.env.APP_URL?.startsWith("https://"),
     sameSite: "lax",
     path: "/",
-    maxAge: duration,
+    ...(remember ? { maxAge: duration } : {}),
   });
 }
 export async function destroySession() {

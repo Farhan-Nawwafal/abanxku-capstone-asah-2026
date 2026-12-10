@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import {
   ResponsiveContainer,
   BarChart,
@@ -29,11 +30,12 @@ import {
   Wallet,
   Boxes,
 } from "lucide-react";
+import type { KeyInsight } from "@/backend/key-insights";
 import type { Analytics } from "@/backend/analytics";
 import { api } from "@/lib/client";
 import { money, compact, number, dateLabel, chartOpacity } from "@/lib/format";
 import { useWorkshop } from "./workshop";
-import { Kpi, Badge, Button, Field, FormError, Empty } from "./ui";
+import { DateInput, Kpi, Badge, Button, Field, FormError, Empty } from "./ui";
 function magnitudeCells<T extends { name: string }>(
   rows: T[],
   measure: (row: T) => number,
@@ -95,6 +97,102 @@ const lineDomain = ([minimum, maximum]: readonly [number, number]): [
     Math.ceil(maximum + padding),
   ];
 };
+function SalesInsight({ data }: { data: Analytics }) {
+  const period =
+    data.from === data.to
+      ? `pada ${dateLabel(data.from)}`
+      : `selama periode ${dateLabel(data.from)} hingga ${dateLabel(data.to)}`;
+  const live = data.source === "live";
+  if (!data.transactions)
+    return (
+      <>
+        <strong>Belum ada transaksi</strong> yang sesuai dengan filter {period}.
+        Pilih rentang tanggal atau kategori lain untuk melihat pendapatan, laba
+        kotor, dan pola pembelian.
+      </>
+    );
+
+  const category = data.categoryRevenue[0];
+  const item = data.topItems[0];
+  const pair = data.topPairs[0];
+  const peak = data.hours.reduce(
+    (best, hour) => (hour.value > best.value ? hour : best),
+    { name: "", value: 0 },
+  );
+  const low = data.stock.find((group) => group.name === "Kritis")?.value ?? 0;
+  return (
+    <>
+      {live ? "Penjualan bengkel" : "Arsip penjualan"} {period} mencatat{" "}
+      {number(data.transactions)} nota{live ? " lunas" : ""} dengan total{" "}
+      {number(data.units)} unit barang dan jasa.{" "}
+      <strong>Pendapatan mencapai {money(data.revenue)}</strong> dengan
+      rata-rata {money(data.aov)} per nota. Setelah dikurangi harga pokok
+      sebesar {money(data.cogs)},{" "}
+      <strong>
+        {data.grossProfit < 0 ? "rugi" : "laba"} kotor mencapai{" "}
+        {money(Math.abs(data.grossProfit))}
+      </strong>
+      {data.revenue > 0 &&
+        ` (margin ${number(Number(data.margin.toFixed(2)))}%)`}
+      . Perhitungan ini belum mencakup ongkos montir dan biaya operasional.
+      {category && (
+        <>
+          {" "}
+          <strong>
+            Kategori {category.name} menyumbang pendapatan terbesar
+          </strong>
+          , yaitu {money(category.value)}.
+        </>
+      )}
+      {item && (
+        <>
+          {" "}
+          {item.name} mencatat penjualan terbanyak dengan {number(item.units)}{" "}
+          unit.
+        </>
+      )}
+      {peak.value > 0 && (
+        <>
+          {" "}
+          Waktu tersibuk tercatat pada pukul {peak.name} hingga{" "}
+          {peak.name.slice(0, 2)}.59 WIB dengan {number(peak.value)} nota.
+        </>
+      )}
+      {pair && (
+        <>
+          {" "}
+          {pair.a.name} dan {pair.b.name} dibeli bersama pada{" "}
+          {number(pair.count)} nota.
+          {pair.count > 1 &&
+            " Keduanya dapat dipertimbangkan untuk penawaran paket."}
+        </>
+      )}
+      {data.negativeStock > 0 ? (
+        <>
+          {" "}
+          Dalam rekonstruksi stok per {dateLabel(data.stockAsOf)},{" "}
+          <strong>
+            saldo {number(data.negativeStock)} jenis barang bernilai negatif
+          </strong>
+          . Periksa riwayat pergerakan stok sebelum merencanakan pembelian.
+        </>
+      ) : (
+        low > 0 && (
+          <>
+            {" "}
+            Pada {dateLabel(data.stockAsOf)},{" "}
+            <strong>
+              stok {number(low)} jenis barang mencapai atau berada di bawah
+              batas minimum
+            </strong>
+            . Periksa jumlah fisiknya sebelum memesan kembali.
+          </>
+        )
+      )}
+    </>
+  );
+}
+
 function subscribeMotion(callback: () => void) {
   const query = window.matchMedia("(prefers-reduced-motion: reduce)");
   query.addEventListener("change", callback);
@@ -107,7 +205,12 @@ export function Analysis() {
     () => true,
   );
   const { data, open, revision, syncStatus } = useWorkshop();
-  const [tab, setTab] = useState("performance");
+  const startTab = useSearchParams().get("tab");
+  const [tab, setTab] = useState(
+    startTab === "restock" || startTab === "bundling"
+      ? startTab
+      : "performance",
+  );
   const [source, setSource] = useState("live");
   const [from, setFrom] = useState(data.today.slice(0, 7) + "-01");
   const [to, setTo] = useState(data.today);
@@ -115,7 +218,7 @@ export function Analysis() {
   const [status, setStatus] = useState("all");
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [error, setError] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState(true);
   const [version, setVersion] = useState(0);
   const liveRevision = source === "live" ? revision : 0;
   const [updatedAt, setUpdatedAt] = useState("");
@@ -207,16 +310,14 @@ export function Analysis() {
               </select>
             </Field>
             <Field label="Dari tanggal">
-              <input
-                type="date"
+              <DateInput
                 value={from}
                 max={to}
                 onChange={(e) => setFrom(e.target.value)}
               />
             </Field>
             <Field label="Sampai tanggal">
-              <input
-                type="date"
+              <DateInput
                 value={to}
                 min={from}
                 onChange={(e) => setTo(e.target.value)}
@@ -251,13 +352,14 @@ export function Analysis() {
             <button
               className="icon-button"
               aria-label="Muat ulang analisis"
+              disabled={Boolean(filterError)}
               onClick={() => setVersion((v) => v + 1)}
             >
               <RefreshCw size={16} className={busy ? "spin" : ""} />
             </button>
           </div>
           <FormError error={error || filterError} />
-          {busy && (
+          {busy && !filterError && (
             <p role="status" className="small muted mb-4">
               Menghitung analisis sesuai filter…
             </p>
@@ -735,40 +837,29 @@ export function Analysis() {
                         <Sparkles size={17} className="text-accent" />
                         Key Insight
                       </h3>
-                      <div className="insight-list">
-                        <p>
-                          <strong>
-                            {analytics.categoryRevenue[0]?.name ??
-                              "Belum ada kategori"}
-                          </strong>{" "}
-                          {analytics.categoryRevenue.length
-                            ? `menyumbang pendapatan tertinggi, ${money(analytics.categoryRevenue[0].value)}.`
-                            : "akan ditampilkan setelah ada transaksi."}
-                        </p>
-                        <p>
-                          <strong>
-                            {analytics.topItems[0]?.name ?? "Belum ada item"}
-                          </strong>{" "}
-                          {analytics.topItems.length
-                            ? `berada di urutan pertama dengan ${number(analytics.topItems[0].units)} unit.`
-                            : ""}
-                        </p>
-                        <p>
-                          Margin kotor pada periode ini{" "}
-                          <strong>
-                            {analytics.margin.toFixed(2).replace(".", ",")}%
-                          </strong>
-                          . Biaya operasional dan ongkos montir belum dikurangi
-                          dari profit kotor.
-                        </p>
-                        <p>
-                          Hubungan pembelian digunakan sebagai petunjuk
-                          penawaran. Hubungan tersebut tidak membuktikan
-                          peningkatan penjualan.
-                        </p>
-                      </div>
+                      <InsightSummary
+                        key={JSON.stringify([
+                          source,
+                          from,
+                          to,
+                          category,
+                          status,
+                          version,
+                          liveRevision,
+                        ])}
+                        analytics={analytics}
+                        query={
+                          new URLSearchParams({
+                            source,
+                            from,
+                            to,
+                            category,
+                            status,
+                          })
+                        }
+                      />
                       <Button
-                        className="mt-6 full"
+                        className="mt-3 full"
                         onClick={() => open({ kind: "assistant" })}
                       >
                         <Sparkles size={15} />
@@ -880,9 +971,8 @@ export function Analysis() {
                     pada grafik yang sama. Angka tepat tersedia di tabel data.
                   </li>
                   <li>
-                    Stok menunjukkan posisi terkini. Filter kategori
-                    berlaku pada stok, sedangkan filter tanggal
-                    berlaku pada transaksi.
+                    Stok menunjukkan posisi terkini. Filter kategori berlaku
+                    pada stok, sedangkan filter tanggal berlaku pada transaksi.
                   </li>
                   <li>
                     Bundling memakai kemunculan bersama per nota. Satu item
@@ -893,6 +983,7 @@ export function Analysis() {
             </div>
           ) : (
             !busy &&
+            !filterError &&
             !error && (
               <Empty
                 title="Analisis belum tersedia"
@@ -905,6 +996,63 @@ export function Analysis() {
     </>
   );
 }
+function InsightSummary({
+  analytics,
+  query,
+}: {
+  analytics: Analytics;
+  query: URLSearchParams;
+}) {
+  const [result, setResult] = useState<KeyInsight | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function generate() {
+    setBusy(true);
+    setError("");
+    try {
+      setResult(await api<KeyInsight>(`analytics/insight?${query}`, "POST"));
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <>
+      <p className="insight-summary" aria-live="polite">
+        {result ? (
+          result.paragraf
+            .replace(/Rp\s+(?=\d)/g, "Rp")
+            .split(/\*\*(.+?)\*\*/g)
+            .map((part, index) =>
+              index % 2 ? <strong key={index}>{part}</strong> : part,
+            )
+        ) : (
+          <SalesInsight data={analytics} />
+        )}
+      </p>
+      {result && (
+        <small className="muted">
+          {result.sumber_teks === "gemini"
+            ? "Ringkasan AI"
+            : "Ringkasan otomatis"}
+          {result.peringatan ? " · " + result.peringatan : ""}
+        </small>
+      )}
+      <FormError error={error} />
+      <Button
+        className="mt-6 full"
+        disabled={!analytics.transactions}
+        busy={busy}
+        onClick={generate}
+      >
+        <Sparkles size={15} />
+        {busy ? "Menyusun ringkasan…" : "Buat ringkasan dengan AI"}
+      </Button>
+    </>
+  );
+}
+
 function ChartCard({
   title,
   subtitle,

@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import ExcelJS from "exceljs";
+import { money } from "../src/lib/format";
 import { PDFDocument } from "pdf-lib";
 import {
   cashSpreadsheet,
@@ -39,6 +40,13 @@ const report: CashReport = {
   ],
 };
 
+test("rupiah writes the symbol next to whole amounts, including refunds", () => {
+  assert.equal(money(0), "Rp0");
+  assert.equal(money(6000), "Rp6.000");
+  assert.equal(money(-1250000), "-Rp1.250.000");
+  assert.equal(money(1249.8), "Rp1.250");
+});
+
 test("spreadsheet keeps rupiah numeric and user content as text, not formulas", async () => {
   const file = await cashSpreadsheet(report);
   const book = new ExcelJS.Workbook();
@@ -51,6 +59,7 @@ test("spreadsheet keeps rupiah numeric and user content as text, not formulas", 
   assert.equal(sheet.getCell("E4").value, 125000);
   assert.equal(sheet.getCell("E5").value, 35000);
   assert.equal(sheet.getCell("E6").value, 90000);
+  assert.equal(sheet.getCell("E6").numFmt, '"Rp"#,##0;[Red]("Rp"#,##0)');
   assert.equal(sheet.pageSetup.printTitlesRow, "8:8");
 });
 

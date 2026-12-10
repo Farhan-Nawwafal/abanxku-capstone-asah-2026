@@ -9,6 +9,39 @@ import type { Serialized } from "@/lib/types";
 import type { inbox } from "@/backend/notifications";
 export type InboxData = Serialized<Awaited<ReturnType<typeof inbox>>>;
 
+let audio: AudioContext | undefined;
+async function prepareSound() {
+  try {
+    audio ??= new AudioContext();
+    if (audio.state !== "running") await audio.resume();
+    return audio;
+  } catch {
+    /* A visual notification is always available. */
+  }
+}
+function playChime(context: AudioContext, assignment: boolean) {
+  if (context.state !== "running") return;
+  const notes = assignment ? [440, 554.37, 659.25] : [523.25, 659.25];
+  const t = context.currentTime;
+  for (const [index, frequency] of notes.entries()) {
+    const start = t + 0.16 * index;
+    const tone = context.createOscillator(),
+      volume = context.createGain();
+    tone.type = "sine";
+    tone.frequency.value = frequency;
+    volume.gain.setValueAtTime(0.001, start);
+    volume.gain.exponentialRampToValueAtTime(0.055, start + 0.035);
+    volume.gain.exponentialRampToValueAtTime(0.001, start + 0.3);
+    tone.connect(volume).connect(context.destination);
+    tone.onended = () => {
+      tone.disconnect();
+      volume.disconnect();
+    };
+    tone.start(start);
+    tone.stop(start + 0.31);
+  }
+}
+
 export function useInbox(
   userId: string,
   revision: number,
@@ -16,6 +49,35 @@ export function useInbox(
 ) {
   const [data, setData] = useState<InboxData>({ items: [], unread: 0 });
   const [error, setError] = useState("");
+  const preferenceKey = "yonk-assignment-sound-" + userId;
+  const soundEnabled = useRef(true);
+  const lastChime = useRef(-Infinity);
+  const [sound, setSound] = useState(true);
+  useEffect(() => {
+    const arm = () => {
+      if (soundEnabled.current && audio?.state !== "running")
+        void prepareSound();
+    };
+    try {
+      soundEnabled.current = localStorage.getItem(preferenceKey) !== "off";
+    } catch {}
+    const frame = requestAnimationFrame(() => setSound(soundEnabled.current));
+    window.addEventListener("pointerdown", arm);
+    window.addEventListener("keydown", arm);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener("pointerdown", arm);
+      window.removeEventListener("keydown", arm);
+    };
+  }, [preferenceKey]);
+  function changeSound(value: boolean) {
+    soundEnabled.current = value;
+    setSound(value);
+    try {
+      localStorage.setItem(preferenceKey, value ? "on" : "off");
+    } catch {}
+    if (value) void prepareSound();
+  }
   const seen = useRef(new Set<string>());
   const initialized = useRef(false);
   useEffect(() => {
@@ -28,6 +90,18 @@ export function useInbox(
         );
         seen.current = new Set(result.items.map((n) => n.id));
         if (initialized.current && fresh.length) {
+          // Multiple events from one payment may arrive together.
+          if (
+            soundEnabled.current &&
+            audio?.state === "running" &&
+            performance.now() - lastChime.current > 1500
+          ) {
+            lastChime.current = performance.now();
+            playChime(
+              audio,
+              fresh.some((n) => n.eventKey.includes(":assignment:")),
+            );
+          }
           const latest = fresh[0];
           notify(
             fresh.length > 1
@@ -48,17 +122,21 @@ export function useInbox(
       active = false;
     };
   }, [userId, revision, notify]);
-  return { data, error, setData };
+  return { data, error, setData, sound, changeSound };
 }
 
 export function NotificationInbox({
   data,
   error,
   onRead,
+  sound,
+  onSound,
   onClose,
 }: {
   data: InboxData;
   error: string;
+  sound: boolean;
+  onSound: (value: boolean) => void;
   onRead: (id?: string) => Promise<void>;
   onClose: () => void;
 }) {
@@ -83,6 +161,29 @@ export function NotificationInbox({
   }
   return (
     <div className="stack">
+      <div className="button-row inbox-sound">
+        <label className="row">
+          <input
+            type="checkbox"
+            checked={sound}
+            onChange={(e) => onSound(e.target.checked)}
+          />{" "}
+          Bunyi pemberitahuan
+        </label>
+        <Button
+          type="button"
+          onClick={async () => {
+            const context = await prepareSound();
+            if (context) playChime(context, false);
+            else
+              setFailure(
+                "Suara belum dapat diputar. Periksa izin audio dan volume perangkat.",
+              );
+          }}
+        >
+          Coba nada
+        </Button>
+      </div>
       <StockAttention />
       <div className="button-row">
         <select

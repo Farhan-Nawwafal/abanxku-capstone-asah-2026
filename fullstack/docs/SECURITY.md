@@ -17,22 +17,22 @@ flowchart LR
 
 ## Kontrol yang diterapkan
 
-| Area        | Implementasi                                                                                                                     |
-| ----------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| Password    | scrypt, salt acak per akun, perbandingan timing-safe; minimal 15 karakter untuk akun baru/reset                                  |
-| Sesi        | Token acak 32 byte, hash SHA-256 dalam database, expiry 8 jam / 7 hari; cookie HttpOnly, SameSite=Lax, Secure bila APP_URL HTTPS |
-| Pendaftaran | CASHIER/MECHANIC saja, PENDING, persetujuan OWNER; backend menolak pemilihan OWNER                                               |
-| Pemulihan   | Token sekali pakai 30 menit, respons generik, revoke seluruh sesi setelah reset                                                  |
-| Rate limit  | Counter atomik PostgreSQL untuk login, daftar, reset, profil, asisten dan semua API terautentikasi                               |
-| CSRF        | Origin harus cocok APP_URL untuk mutasi, Content-Type JSON, cookie same-site; tidak membuka CORS publik                          |
-| Validasi    | ID/role/status/tanggal/nominal/jumlah tervalidasi; maksimum nota Rp1 miliar; ukuran payload dibatasi                             |
-| Integritas  | Serializable dengan retry konflik, update stok bersyarat, idempotency key, unique pembayaran dan ledger, SQL CHECK constraint    |
-| Riwayat     | Soft archive barang, pembatalan hanya draf, snapshot baris nota dan audit aksi bisnis                                            |
-| Tutup kas   | Advisory lock + pengecekan periode tertutup dalam transaksi server, termasuk penolakan backdating                                |
-| Ekspor      | CSV quoting dan pencegahan formula injection                                                                                     |
-| Browser     | CSP, frame denial, nosniff, referrer/permissions policy, font/gambar lokal, React escaping                                       |
-| Offline     | Service worker hanya menyimpan halaman pemberitahuan publik; halaman akun/nota/API tidak dicache                                 |
-| Rahasia     | .env dan dokumen asli diabaikan Git/ZIP proyek; tidak dicetak dalam log                                                          |
+| Area        | Implementasi                                                                                                                                                                                 |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Password    | scrypt, salt acak per akun, perbandingan timing-safe; minimal 15 karakter untuk akun baru/reset                                                                                              |
+| Sesi        | Token acak 32 byte, hash SHA-256 dalam database, sesi peramban maksimal 8 jam atau 30 hari jika pengguna memilih perangkat pribadi; cookie HttpOnly, SameSite=Lax, Secure bila APP_URL HTTPS |
+| Pendaftaran | CASHIER/MECHANIC saja, PENDING, persetujuan OWNER; backend menolak pemilihan OWNER                                                                                                           |
+| Pemulihan   | Token sekali pakai 30 menit, respons generik, revoke seluruh sesi setelah reset                                                                                                              |
+| Rate limit  | Counter atomik PostgreSQL untuk login, daftar, reset, profil, asisten dan semua API terautentikasi                                                                                           |
+| CSRF        | Origin harus cocok APP_URL untuk mutasi, Content-Type JSON, cookie same-site; tidak membuka CORS publik                                                                                      |
+| Validasi    | ID/role/status/tanggal/nominal/jumlah tervalidasi; maksimum nota Rp1 miliar; ukuran payload dibatasi                                                                                         |
+| Integritas  | Serializable dengan retry konflik, update stok bersyarat, idempotency key, unique pembayaran dan ledger, SQL CHECK constraint                                                                |
+| Riwayat     | Soft archive barang, pembatalan hanya draf, snapshot baris nota dan audit aksi bisnis                                                                                                        |
+| Tutup kas   | Advisory lock + pengecekan periode tertutup dalam transaksi server, termasuk penolakan backdating                                                                                            |
+| Ekspor      | CSV quoting dan pencegahan formula injection                                                                                                                                                 |
+| Browser     | CSP, frame denial, nosniff, referrer/permissions policy, font/gambar lokal, React escaping                                                                                                   |
+| Offline     | Service worker hanya menyimpan halaman pemberitahuan publik; halaman akun/nota/API tidak dicache                                                                                             |
+| Rahasia     | .env dan dokumen asli diabaikan Git/ZIP proyek; tidak dicetak dalam log                                                                                                                      |
 
 ## Hak akses
 
@@ -41,8 +41,10 @@ flowchart LR
 | Stok/lokasi baca                     | Ya                 | Ya    | Ya (harga modal disembunyikan)  |
 | Barang, penerimaan, nota, kas        | Ya                 | Ya    | Tidak                           |
 | Arsip barang                         | Ya, stok harus nol | Tidak | Tidak                           |
-| Analisis/asisten                     | Ya                 | Ya    | Tidak                           |
-| Baca pekerjaan/ongkos                | Ya                 | Ya    | Profil sendiri yang dihubungkan |
+| Analisis usaha, ekspor dan Streamlit | Ya | Tidak | Tidak |
+| Asisten sesuai peran | Ya | Ya | Ya |
+| Buku kas | Semua pencatatan | Pencatatan akun sendiri | Tidak |
+| Antrean servis dan ongkos | Semua | Antrean servis | Pekerjaan dan ongkos sendiri |
 | Tambah montir/bayar ongkos/tutup kas | Ya                 | Tidak | Tidak                           |
 | Kelola akun/audit                    | Ya                 | Tidak | Tidak                           |
 | Ubah profil sendiri                  | Ya                 | Ya    | Ya (profil akun sendiri)        |
@@ -51,7 +53,7 @@ Montir hanya membaca profil, pekerjaan dan ongkos miliknya melalui relasi unik U
 
 ## Batas keamanan yang harus dipahami
 
-Kontrol aplikasi perlu dilengkapi pengujian penetrasi dan konfigurasi infrastruktur sesuai lingkungan deployment. CSP saat ini mengizinkan inline script/style yang dibutuhkan bootstrap Next.js; peningkatan nonce per request dapat dikerjakan sebelum peluncuran publik. Belum ada MFA, antivirus upload (aplikasi tidak menerima unggahan), pemantauan SIEM atau audit eksternal. Endpoint SSE memakai satu koneksi LISTEN per proses Node, maksimal 1.000 stream per proses dan lima tab per akun. Heartbeat memeriksa sesi secara batch setiap 20 detik. Batas ini adalah proteksi, bukan bukti kemampuan 1.000 pengguna.
+Kontrol aplikasi perlu dilengkapi pengujian penetrasi dan konfigurasi infrastruktur sesuai lingkungan deployment. CSP saat ini mengizinkan inline script/style yang dibutuhkan bootstrap Next.js; peningkatan nonce per request dapat dikerjakan sebelum peluncuran publik. Server memvalidasi unggahan foto sebagai WebP, membatasi jumlah piksel, dan menyandikan ulang foto menjadi 192 × 192 piksel. MFA, pemindaian antivirus, pemantauan SIEM, dan audit eksternal belum diterapkan. Endpoint SSE memakai satu koneksi LISTEN per proses Node, maksimal 1.000 stream per proses dan lima tab per akun. Heartbeat memeriksa sesi secara batch setiap 20 detik. Batas ini adalah proteksi, bukan bukti kemampuan 1.000 pengguna.
 
 Aktifkan HTTPS, batasi akses database ke jaringan internal, gunakan user database aplikasi dengan hak minimum, simpan kredensial di secret store/server, rotasi password demo sebelum penggunaan nyata. Backup terenkripsi di lokasi terpisah dan latihan restore diperlukan; file backup juga berisi data pribadi/keuangan.
 

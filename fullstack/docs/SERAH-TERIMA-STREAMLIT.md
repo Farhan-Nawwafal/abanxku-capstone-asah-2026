@@ -6,7 +6,7 @@ Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim
 
 ## 1. Dapatkan paket
 
-1. Masuk ke GitHub menggunakan akun yang memiliki akses ke repositori privat YONK JAYA. Buka rilis **YONK JAYA 1.1.0**, gulir ke **Assets**, lalu klik **dashboard-bengkel-integrasi.zip**. [Halaman rilis GitHub](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/v1.1.0)
+1. Masuk ke GitHub menggunakan akun yang memiliki akses ke repositori YONK JAYA. Pada halaman **Releases**, pilih tag yang sama dengan versi aplikasi dari ketua tim. Buka **Assets**, lalu klik **dashboard-bengkel-integrasi.zip**. Paket ini menggunakan skema pelaporan yang sesuai dengan versi aplikasi tersebut. [Daftar rilis GitHub](https://github.com/alzakki624-afk/yonk-jaya/releases)
 2. Pada komputer pengembang YONK JAYA, salinan paket juga tersedia di `C:\laragon\www\yonk_jaya\artifacts\dashboard-bengkel-integrasi.zip`. Untuk membuat ulang dari kode sumber, jalankan `npm run package` dari akar proyek. Gunakan Python 3 jika diminta oleh skrip pengemasan.
 3. Di Windows, klik kanan ZIP, pilih **Extract All** atau **Ekstrak Semua**, lalu buka folder hasil ekstraksi. File **app.py** harus terlihat. Simpan folder ini terpisah dari repositori DS agar Anda dapat memilih berkas yang akan diterapkan.
 
@@ -39,7 +39,7 @@ Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim
 Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain tersendiri. Setelah Google memverifikasi email, Streamlit memeriksa hak akses bengkel pada PostgreSQL.
 
 1. Buka Google Cloud Console. Pilih proyek milik tim pada pemilih proyek di bagian atas. Buka **Google Auth Platform**. Jika ini pemasangan pertama, gunakan **Get started** untuk mengisi nama aplikasi, email kontak, dan audiens. Untuk aplikasi eksternal yang masih dalam tahap pengujian, masukkan email penguji ke daftar **Test users** pada **Audience**. [Google Auth Platform](https://console.cloud.google.com/auth/overview)
-2. Buka **Clients**, pilih **Create client**, lalu pilih **Web application**. Beri nama yang mudah dikenali, misalnya **Dasbor Bengkel Streamlit**. Pada **Authorized redirect URIs**, pilih **Add URI**, lalu masukkan persis `https://dashboard-bengkel-terus-jaya.streamlit.app/oauth2callback`. Klik **Create**. Untuk klien yang sudah ada, buka klien itu, tambahkan URI dan simpan. [Pengaturan OpenID Connect Google](https://developers.google.com/identity/openid-connect/openid-connect)
+2. Buka **Clients**, pilih **Create client**, lalu pilih **Web application**. Beri nama yang mudah dikenali, misalnya **Dasbor Bengkel Streamlit**. Pada **Authorized redirect URIs**, pilih **Add URI**, lalu masukkan persis `https://dashboard-bengkel-terus-jaya-motor.streamlit.app/oauth2callback`. Klik **Create**. Untuk klien yang sudah ada, buka klien itu, tambahkan URI dan simpan. [Pengaturan OpenID Connect Google](https://developers.google.com/identity/openid-connect/openid-connect)
 3. Pengelola menyimpan **Client ID** dan **Client secret** untuk tahap berikutnya. Buat satu rahasia acak tersendiri untuk cookie sesi dengan perintah berikut di terminal pribadi. Simpan hasilnya di pengelola rahasia tim.
 
    ```bash
@@ -55,7 +55,7 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 
 ## 5. Masukkan Secrets di tempat yang benar
 
-1. Masuk ke ruang kerja Streamlit yang mengelola `dashboard-bengkel-terus-jaya`. Pada baris aplikasi, klik **menu tiga titik** di sebelah namanya, lalu **Settings**. Dari dasbor yang sedang terbuka, jalur lainnya adalah **Manage app** di kanan bawah, **menu tiga titik** pada panel log, lalu **Settings**. [Ruang kerja Streamlit](https://share.streamlit.io/) · [Petunjuk resmi membuka pengaturan](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app/app-settings)
+1. Masuk ke ruang kerja Streamlit yang mengelola `dashboard-bengkel-terus-jaya-motor`. Pada baris aplikasi, klik **menu tiga titik** di sebelah namanya, lalu **Settings**. Dari dasbor yang sedang terbuka, jalur lainnya adalah **Manage app** di kanan bawah, **menu tiga titik** pada panel log, lalu **Settings**. [Ruang kerja Streamlit](https://share.streamlit.io/) · [Petunjuk resmi membuka pengaturan](https://docs.streamlit.io/deploy/streamlit-community-cloud/manage-your-app/app-settings)
 2. Pilih **Secrets**. Buka `.streamlit/secrets.example.toml` dari paket dengan editor teks. Salin isinya ke kolom Secrets. Bila sudah ada pengaturan layanan lain, pertahankan bagian tersebut dan perbarui blok terkait sekali saja.
 3. Ganti nilai contoh sesuai tabel. Pada URL PostgreSQL gunakan `postgresql+psycopg2://`, nama basis data yang sama dengan Next.js, dan `sslmode=verify-full`. Pengelola basis data menyediakan rantai sertifikat tepercaya dan jalur koneksi yang sesuai. Karakter khusus dalam nama pengguna atau kata sandi harus di-encode sebagai komponen URL.
 
@@ -68,11 +68,11 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 | `server_metadata_url` | `https://accounts.google.com/.well-known/openid-configuration` |
 
 4. Klik **Save** atau **Save changes**. Setelah PR disetujui, gabungkan ke cabang yang telah digunakan deployment DS. Untuk deployment baru, pilih repositori **Maharani87/dashboard-bengkel**, cabang **main**, dan **Main file path** `app.py`. **Advanced settings** juga menyediakan kolom Secrets saat membuat deployment. [Pengelolaan Secrets Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
-5. Buka aplikasi dan tunggu instalasi dependensi. Bila perlu, di ruang kerja klik **menu tiga titik** pada aplikasi, pilih **Reboot**, lalu konfirmasi. Dari YONK JAYA, buka **Analisis**, lalu **Dasbor Streamlit**. Gunakan pilihan membuka tab baru jika peramban membatasi login di dalam panel. [Dasbor tim](https://dashboard-bengkel-terus-jaya.streamlit.app/)
+5. Buka aplikasi dan tunggu instalasi dependensi. Bila perlu, di ruang kerja klik **menu tiga titik** pada aplikasi, pilih **Reboot**, lalu konfirmasi. Dari YONK JAYA, buka **Analisis**, lalu **Dasbor Streamlit**. Gunakan pilihan membuka tab baru jika peramban membatasi login di dalam panel. [Dasbor tim](https://dashboard-bengkel-terus-jaya-motor.streamlit.app/)
 
 ## 6. Buktikan satu transaksi sampai ke dasbor
 
-1. Masuk sebagai Pemilik atau Kasir aktif. Buka halaman Analisis YONK JAYA dengan sumber **Operasional**, dan buka Streamlit. Pada keduanya pilih periode yang mencakup hari pembayaran dalam WIB. Catat pendapatan, jumlah nota lunas, dan unit terjual.
+1. Masuk sebagai Pemilik aktif. Buka halaman Analisis YONK JAYA dengan sumber **Operasional**, dan buka Streamlit. Pada keduanya pilih periode yang mencakup hari pembayaran dalam WIB. Catat pendapatan, jumlah nota lunas, dan unit terjual.
 2. Di **lingkungan uji**, buat satu nota berisi dua unit barang seharga Rp3.000 per unit tanpa diskon. Simpan sebagai draf. Ketiga indikator penjualan masih sama.
 3. Lunasi nota sejumlah Rp6.000. Pada aplikasi, tunggu pembaruan langsung. Pada Streamlit, biarkan halaman aktif selama satu siklus pembaruan, sekitar 15 detik.
 4. Cocokkan selisih dengan urutan berikut: **pendapatan +Rp6.000, nota lunas +1, dan unit terjual +2**. Gunakan rentang tenang tanpa penjualan lain untuk pemeriksaan tersebut. Catat waktu uji, lingkungan, dan hasil pengamatan untuk logbook tim. Montir dan akun yang dinonaktifkan tidak mendapat akses laporan.
@@ -84,7 +84,7 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 | Aplikasi masih menampilkan halaman CSV lama | Periksa commit cabang deployment dan letak `app.py` pada repositori DS. Mulai ulang setelah pembaruan selesai. |
 | Tombol masuk Google belum tersedia | Periksa bagian `[auth]` dalam Secrets dan pemasangan dependensi dari `requirements.txt`. |
 | Google menampilkan `redirect_uri_mismatch` | Bandingkan skema, domain, dan akhiran `/oauth2callback` di Secrets dengan URI pada Google Cloud. |
-| Login berhasil, tetapi akses ditolak | Pengelola YONK JAYA memeriksa kecocokan email terverifikasi, status akun, dan peran Pemilik atau Kasir. |
+| Login berhasil, tetapi akses ditolak | Pengelola YONK JAYA memeriksa kecocokan email terverifikasi, status akun, dan peran Pemilik. |
 | Koneksi laporan gagal | Periksa endpoint, TLS, akun pembaca, hasil migrasi, dan izin schema. Baca log melalui **Manage app**. Bagikan pesan galat yang sudah dibersihkan dari kredensial. |
 | Angka tidak bergerak | Periksa basis data tujuan, status lunas, tanggal pembayaran WIB, periode kedua dasbor, dan sesi yang masih aktif. |
 
