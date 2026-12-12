@@ -41,12 +41,12 @@
 * **Bukti:**
   * Bagian **1. Permasalahan & Pertanyaan Bisnis** pada `data-science/README.md`.
   * Dokumen `[Asah 2026] Project Plan - A26-CS049` (Ringkasan Eksekutif & Cakupan Proyek).
-* **Lokasi Folder & File:** `data-science/README.md`, `data-science/notebooks/`
+* **Lokasi Folder & File:** `data-science/README.md`, `data-science/data-wrangling/`
 
 ### MQ-2: Merumuskan Pertanyaan Bisnis
 * **Keterangan:** Dirumuskan **6 pertanyaan bisnis utama (P1–P6)** yang mencakup kontribusi pendapatan dan volume (`P1`), distribusi perputaran stok *fast-moving* vs *slow-moving* (`P2`), waktu puncak kunjungan berdasarkan jam dan hari (`P3`), tren arus kas bulanan (`P4`), pola pembelian gabungan/*bundling* (`P5`), serta risiko stok kritis/*stockout risk* (`P6`).
 * **Bukti:** Daftar 6 pertanyaan bisnis pada bagian **1. Permasalahan & Pertanyaan Bisnis** di `data-science/README.md` dan pemetaan analisis `P1–P6` di folder `notebooks/`.
-* **Lokasi Folder & File:** `data-science/README.md`, `data-science/notebooks/`
+* **Lokasi Folder & File:** `data-science/README.md`, `data-science/data-wrangling/`
 
 ### MQ-3: Seluruh Tahapan Data Wrangling
 * **Keterangan:** Dilakukan pengumpulan, pembersihan, penggabungan, dan ekstraksi fitur pada dataset simulasi periode **2024–2025**:
@@ -57,7 +57,7 @@
   * `data-science/data-wrangling/`
   * `data-science/data-sintetis/`
   * `data-science/data-clean/`
-  * `data-science/notebooks/[Hands-on] Developing Capstone Projects by Maharani n Halena.ipynb`
+  * `data-science/data-wrangling/[Hands-on] Developing Capstone Projects by Maharani n Halena.ipynb`
 
 ### MQ-4: Mengolah dan Menganalisis Data
 * **Keterangan:** Data diolah untuk menjawab seluruh pertanyaan bisnis operasional dan keuangan bengkel:
@@ -68,7 +68,7 @@
   * **Pola Bundling (P5):** Terlihat keterkaitan pembelian servis rutin motor matic dengan *Oli MPX 0.8 + kampas otomatis vario* serta *oli gearbox + slider*.
   * **Risiko Stok Kritis (P6):** Tercatat **205 dari 211 item** (**97,2%**) berada pada status stok kritis hingga minus karena skenario penjualan berjalan tanpa pencatatan *restock* yang memadai.
 * **Bukti:** Bagian **2. Data & Keterbatasan** serta **4. Ringkasan Temuan Utama (Key Insights)** pada `data-science/README.md`, dan tampilan visualisasi pada dashboard Streamlit.
-* **Lokasi Folder & File:** `data-science/notebooks/`, `data-science/streamlit/`, `data-science/modeling-testing/`
+* **Lokasi Folder & File:** `data-science/data-wrangling/`, `data-science/streamlit/`, `data-science/modeling-testing/`
 
 ### MQ-5: Menyajikan Temuan dan Rekomendasi
 * **Keterangan:** Temuan `P1–P6` dirangkum secara sistematis untuk membantu pemilik bengkel mengelola ketersediaan item *fast-moving* dan *bundling*, menyeimbangkan jadwal pengadaan stok agar arus kas bulanan lebih stabil, serta menyesuaikan kesiapan staf/montir pada jam puncak (`12.00`, `15.00`, `18.00 WIB`).
@@ -85,7 +85,7 @@
 ### MQ-7: Memeriksa Ketepatan Data dan Hasil Analisis
 * **Keterangan:** Dilakukan pemeriksaan silang (*cross-check*) antara agregasi perhitungan di *notebook* Python dengan angka kartu KPI serta grafik pada dasbor Streamlit dan halaman analisis web untuk memastikan konsistensi angka sebelum integrasi. Selain itu, keterbatasan data sintetis (saldo stok simulasi tanpa *restock* memadai dan pola permintaan yang relatif seragam antarwaktu) didokumentasikan secara transparan.
 * **Bukti:** Bagian **2. Data & Keterbatasan** dan **3. Data Wrangling & Validasi** pada `data-science/README.md` serta kesesuaian angka pada dashboard Streamlit.
-* **Lokasi Folder & File:** `data-science/README.md`, `data-science/notebooks/`, `data-science/modeling-testing/`
+* **Lokasi Folder & File:** `data-science/README.md`, `data-science/data-wrangling/`, `data-science/modeling-testing/`
 
 ---
 
@@ -124,7 +124,7 @@
 ### SQ-7: Pelabelan, Transformasi, dan Feature Engineering
 * **Keterangan:** Dilakukan transformasi dan rekayasa fitur seperti perhitungan margin laba kotor, rasio perputaran stok, agregasi waktu/jam sibuk, matriks ko-okurensi *bundling*, serta pembentukan panel permintaan mingguan untuk kebutuhan pemodelan.
 * **Bukti:** Bagian **3. Data Wrangling & Validasi** dan **6. Kolaborasi dengan Tim FS & AE** pada `data-science/README.md`.
-* **Lokasi Folder & File:** `data-science/data-wrangling/`, `data-science/notebooks/`, `data-science/modeling-testing/`
+* **Lokasi Folder & File:** `data-science/data-wrangling/`, `data-science/data-wrangling/`, `data-science/modeling-testing/`
 
 ### SQ-8: Data Dictionary
 * **Keterangan:** Struktur tabel, kolom, serta definisi metrik/variabel disusun dan disepakati bersama tim Full-Stack dan AI Engineer sebagai acuan pembacaan data dan dashboard.
@@ -134,17 +134,17 @@
 ### SQ-9: Pembagian Training dan Testing
 * **Keterangan:** Pembagian data berbasis waktu (*time-based split*) diterapkan pada tahap persiapan pemodelan untuk menjaga urutan kronologis data transaksi/permintaan dan mencegah kebocoran data (*data leakage*).
 * **Bukti:** Bagian **6. Kolaborasi dengan Tim FS & AE** pada `data-science/README.md` dan folder `modeling-testing/`.
-* **Lokasi Folder & File:** `data-science/modeling-testing/`, `data-science/notebooks/`
+* **Lokasi Folder & File:** `data-science/modeling-testing/`, `data-science/data-wrangling/`
 
 ### SQ-10: Model Prediksi
 * **Keterangan:** Eksperimen dan pengujian pemodelan (termasuk kebutuhan prediksi permintaan/risiko *restock*) disiapkan pada alur pemodelan dan pengujian berdasarkan dataset bersih yang tersedia.
 * **Bukti:** Folder `modeling-testing/` pada direktori `data-science` dan bagian **6. Kolaborasi dengan Tim FS & AE** pada `data-science/README.md`.
-* **Lokasi Folder & File:** `data-science/modeling-testing/`, `data-science/notebooks/`
+* **Lokasi Folder & File:** `data-science/modeling-testing/`, `data-science/data-wrangling/`
 
 ### SQ-11: Evaluasi Pengaruh Feature Engineering
 * **Keterangan:** Fitur turunan (seperti margin laba, perputaran stok, pola waktu, dan fitur panel/permintaan) dievaluasi perannya dalam memperjelas pola analitik dan kebutuhan model.
 * **Bukti:** Bagian **3. Data Wrangling & Validasi** dan **6. Kolaborasi dengan Tim FS & AE** pada `data-science/README.md`.
-* **Lokasi Folder & File:** `data-science/notebooks/`, `data-science/modeling-testing/`
+* **Lokasi Folder & File:** `data-science/data-wrangling/`, `data-science/modeling-testing/`
 
 ### SQ-12: Pengujian pada Data yang Tidak Digunakan Training
 * **Keterangan:** Pengujian dilakukan pada data/skenario di luar set pelatihan untuk memeriksa konsistensi hasil dan metrik sebelum tahap integrasi lebih lanjut.
@@ -167,7 +167,7 @@
 | `data-science/data-wrangling/` | Tahapan pembersihan, penggabungan, dan transformasi data |
 | `data-science/data-clean/` | Dataset hasil pembersihan dan validasi |
 | `data-science/data/` | Kumpulan dataset bersih (`.csv`) untuk mode lokal/demo (`df_master_bengkel.csv`, `transaksi_clean.csv`, `transaksi_detail_clean.csv`, `barang_clean.csv`, `pergerakan_stok_clean.csv`, `pekerjaan_servis_clean.csv`, `pembelian_stok_clean.csv`, `pengeluaran_clean.csv`, `penggajian_montir_clean.csv`) |
-| `data-science/notebooks/` | Notebook eksplorasi, *data wrangling*, dan analisis pertanyaan bisnis P1–P6 |
+| `data-science/data-wrangling/` | Notebook eksplorasi, *data wrangling*, dan analisis pertanyaan bisnis P1–P6 |
 | `data-science/modeling-testing/` | Eksperimen pemodelan dan pengujian |
 | `data-science/streamlit/` | Aplikasi dasbor interaktif berbasis Streamlit & Plotly |
 ```
