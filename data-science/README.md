@@ -164,10 +164,9 @@
 | :--- | :--- |
 | `data-science/README.md` | Dokumentasi utama modul Data Science, temuan P1–P6, daftar 9 dataset, dan panduan lokal |
 | `data-science/data-sintetis/` | Dataset simulasi/sintetis periode 2024–2025 |
-| `data-science/data-wrangling/` | Tahapan pembersihan, penggabungan, dan transformasi data |
+| `data-science/data-wrangling/` | Tahapan data wrangling, Notebook eksplorasi, penggabungan, dan analisis pertanyaan bisnis P1–P6 |
 | `data-science/data-clean/` | Dataset hasil pembersihan dan validasi |
 | `data-science/data/` | Kumpulan dataset bersih (`.csv`) untuk mode lokal/demo (`df_master_bengkel.csv`, `transaksi_clean.csv`, `transaksi_detail_clean.csv`, `barang_clean.csv`, `pergerakan_stok_clean.csv`, `pekerjaan_servis_clean.csv`, `pembelian_stok_clean.csv`, `pengeluaran_clean.csv`, `penggajian_montir_clean.csv`) |
-| `data-science/data-wrangling/` | Notebook eksplorasi, *data wrangling*, dan analisis pertanyaan bisnis P1–P6 |
 | `data-science/modeling-testing/` | Eksperimen pemodelan dan pengujian |
 | `data-science/streamlit/` | Aplikasi dasbor interaktif berbasis Streamlit & Plotly |
 ```
