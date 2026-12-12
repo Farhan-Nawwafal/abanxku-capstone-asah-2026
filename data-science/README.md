@@ -1,7 +1,7 @@
 ```markdown
 # 📊 Dokumentasi Main Quest & Side Quest — Data Science (Bengkel Terus Jaya Motor)
 
-**Tim:** A26-CS049 · **Jalur:** Data Science (*Sela Nandarayu Maharani*, *Halena Rasendriya Burhani*)  
+**Tim:** A26-CS049 · **Path:** Data Science (*Sela Nandarayu Maharani*, *Halena Rasendriya Burhani*)  
 **UMKM:** Bengkel Terus Jaya Motor · **Proyek:** *YONK JAYA (AbanXku Capstone Asah 2026)*  
 **Dashboard Interaktif:** [Dasbor Kinerja Bengkel Terus Jaya Motor](https://dashboard-bengkel-terus-jaya-motor.streamlit.app/)
 
@@ -9,7 +9,7 @@
 
 ## Ringkasan Alur Kerja & Ilustrasi Arsitektur Data Science
 
-```text
+
 [Pencatatan Manual UMKM]
    ├── Stok & Lokasi Sparepart
    ├── Transaksi Penjualan & Jasa Servis
