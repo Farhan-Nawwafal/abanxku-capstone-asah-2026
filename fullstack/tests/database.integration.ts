@@ -10,6 +10,7 @@ import { analytics } from "../src/backend/analytics";
 import { saleHistory, financeHistory } from "../src/backend/history";
 import { inbox, markNotificationsRead } from "../src/backend/notifications";
 import { processModelJob } from "../src/backend/model-worker";
+import { runStockModel } from "../src/backend/stock-model";
 import { assistantRequest, assistantResult } from "../src/backend/model-jobs";
 import { modelOutputSchema } from "../src/lib/model-contract";
 import { withRowActor } from "../src/backend/row-access";
@@ -776,6 +777,99 @@ test("worker FastAPI mengubah rekomendasi SKU menjadi notifikasi tanpa mengirim 
     server.closeAllConnections();
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
+});
+test("ringkasan stok memeriksa identitas hasil dan memisahkan SKU di luar cakupan AE", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const sku = "TEST-001";
+  const productFixture = {
+    sku: "SKU-UNSUPPORTED",
+    name: "Kategori lokal",
+    category: "Kategori baru",
+    location: "Uji",
+    buyPrice: 0,
+    sellPrice: 0,
+    stock: 0,
+    minStock: 5,
+    unit: "pcs",
+  };
+  await service.createProduct(productFixture, owner);
+  let unsupported = false,
+    wrongIdentity = false;
+  const paths: string[] = [];
+  const server = createServer(async (req, res) => {
+    paths.push(req.url ?? "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    const item = input.items?.[0] ?? input;
+    const expectedToken = "test-service-header";
+    if (req.headers.authorization !== "Bearer " + expectedToken) {
+      res.writeHead(401).end();
+      return;
+    }
+    if (unsupported && (input.items || item.kode_barang !== sku)) {
+      res.writeHead(422).end();
+      return;
+    }
+    const prediction = {
+      kode_barang: wrongIdentity ? "OTHER" : item.kode_barang,
+      minggu_target: item.tanggal_target,
+      jumlah_rekomendasi_beli: 2,
+      prediksi_permintaan_mingguan: 1,
+      model: "ae-uji",
+    };
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify(
+        input.items
+          ? {
+              ringkasan: "Periksa stok oli.",
+              sumber_teks: "fallback",
+              items: [prediction],
+            }
+          : prediction,
+      ),
+    );
+  });
+  const oldUrl = process.env.MODEL_SERVICE_URL,
+    oldToken = process.env.MODEL_SERVICE_TOKEN;
+  t.after(async () => {
+    for (const [key, value] of Object.entries({
+      MODEL_SERVICE_URL: oldUrl,
+      MODEL_SERVICE_TOKEN: oldToken,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== "string");
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1:" + addr.port;
+  process.env.MODEL_SERVICE_TOKEN = "test-service-header";
+  const result = await runStockModel({
+    prompt: "Ringkas stok",
+    productId: product,
+  });
+  assert.deepEqual(paths, ["/generate/stock-summary"]);
+  assert.match(result.answer, /Ringkasan otomatis/);
+  assert.equal(result.findings.length, 1);
+  wrongIdentity = true;
+  await assert.rejects(
+    runStockModel({ prompt: "Ringkas stok", productId: product }),
+    /berbeda/,
+  );
+  wrongIdentity = false;
+  unsupported = true;
+  const mixed = await runStockModel({ prompt: "Ringkas stok" });
+  assert.match(mixed.answer, /luar cakupan model/);
+  assert.match(mixed.answer, /menyarankan pembelian 2 unit/);
+  assert.equal(mixed.modelVersion, "ae-uji");
+  assert.equal(mixed.findings.length, 1);
 });
 test(
   "Streamlit menampilkan barang baru, nilai stok, dan pelunasan dari PostgreSQL",

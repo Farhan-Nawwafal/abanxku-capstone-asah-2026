@@ -1,7 +1,7 @@
 import type { NextConfig } from "next";
 import { streamlitOrigin } from "./src/lib/streamlit";
 const nextConfig: NextConfig = {
-  output: "standalone",
+  output: process.env.VERCEL === "1" ? undefined : "standalone",
   serverExternalPackages: ["exceljs"],
   outputFileTracingIncludes: {
     "/*": [

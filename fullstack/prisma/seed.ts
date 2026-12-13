@@ -5,25 +5,30 @@ import { db } from "../src/backend/db";
 import { hashPassword } from "../src/backend/password";
 import { createSale } from "../src/backend/services";
 import { localDate } from "../src/lib/format";
+import { loginSchema, newPasswordSchema } from "../src/lib/schemas";
 
 async function main() {
-  const email = process.env.SEED_ADMIN_EMAIL?.trim().toLowerCase();
-  const password = process.env.SEED_ADMIN_PASSWORD;
-  if (!email || !password || password.length < 12)
-    throw new Error(
-      "Isi SEED_ADMIN_EMAIL dan SEED_ADMIN_PASSWORD (minimal 12 karakter) di .env.",
-    );
+  const email = loginSchema.shape.email.safeParse(process.env.SEED_ADMIN_EMAIL);
+  const password = newPasswordSchema.safeParse(process.env.SEED_ADMIN_PASSWORD);
+  if (!email.success)
+    throw new Error("Isi SEED_ADMIN_EMAIL dengan alamat email yang valid.");
+  if (!password.success)
+    throw new Error("SEED_ADMIN_PASSWORD: " + password.error.issues[0].message);
   const admin = await db.user.upsert({
-    where: { email },
+    where: { email: email.data },
     update: {},
     create: {
       name: process.env.SEED_ADMIN_NAME || "Pemilik Bengkel",
-      email,
-      passwordHash: await hashPassword(password),
+      email: email.data,
+      passwordHash: await hashPassword(password.data),
       role: "OWNER",
       status: "ACTIVE",
     },
   });
+  if (admin.role !== "OWNER" || admin.status !== "ACTIVE")
+    throw new Error(
+      "Email tersebut sudah terdaftar dan bukan milik akun pemilik aktif. Periksa akun sebelum menyiapkan bengkel.",
+    );
   if (process.env.DEMO_DATA !== "true") {
     console.log("Akun pemilik disiapkan. Data demo tidak dimuat.");
     return;

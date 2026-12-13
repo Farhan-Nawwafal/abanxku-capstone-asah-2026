@@ -19,6 +19,7 @@ next-env.d.ts
 
 # Local reference material and generated working reports.
 /.vscode/
+/.vercel/
 /PERINTAH PERBAIKAN.txt
 /.agents/
 /AGENTS.md

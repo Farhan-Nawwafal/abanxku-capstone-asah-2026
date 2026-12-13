@@ -2,7 +2,7 @@
 
 Saat pengguna menyimpan barang di YONK JAYA, laporan **Persediaan saat ini** di Streamlit membaca jumlah, harga, dan nilai stok dari PostgreSQL pada siklus berikutnya. Laporan ini diperbarui setiap dua detik selama terbuka. Laporan **Kinerja penjualan** membaca ringkasan nota lunas setiap 15 detik. Pilih periode WIB yang sama saat membandingkan penjualan dengan halaman Analisis di Next.js.
 
-Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim DS adalah `Maharani87/dashboard-bengkel`, dengan berkas utama `app.py` di akar repositori. Versi awal dari ZIP tim membaca CSV. Pengelola mengganti pembaca CSV dengan aplikasi di paket integrasi untuk mengaktifkan pembacaan transaksi.
+Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Tim DS dapat mempertahankan grafik CSV historis dan memasang laporan operasional sebagai aplikasi kedua. Berkas utama laporan operasional adalah `streamlit/app.py` di repositori pribadi atau `fullstack/streamlit/app.py` di repositori grup. Langkah di bawah juga berlaku untuk pemasangan paket pada repositori dasbor DS.
 
 ## 1. Dapatkan paket
 
@@ -49,8 +49,8 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 ## 4. Pasang kode di repositori DS
 
 1. Masuk ke repositori DS, buka tab **Code**, klik pemilih cabang **main**, dan buat cabang `integrasi-postgresql` dari `main`. Catat commit awal sebagai acuan pemulihan. [Repositori dasbor tim DS](https://github.com/Maharani87/dashboard-bengkel)
-2. Pada cabang itu, pilih **Add file**, lalu **Upload files**. Dari folder hasil ekstraksi, pilih **app.py** dan **requirements.txt**. Keduanya berada pada tingkat yang sama dengan `app.py` lama. Pilih **Commit changes** dan periksa bahwa hanya kode dan dependensi yang berubah.
-3. Untuk menguji secara lokal, buka terminal di akar salinan cabang DS. Jalankan `python -m venv .venv`. Pada Windows, jalankan `.venv\Scripts\python.exe -m pip install -r requirements.txt`, lalu `.venv\Scripts\python.exe -m streamlit run app.py`. Sebelum mencoba login lokal, buat `.streamlit/secrets.toml` memakai templat, koneksi basis data **uji**, dan URI lokal `http://localhost:8501/oauth2callback` yang juga telah didaftarkan pada klien OAuth pengujian. Tambahkan `.streamlit/secrets.toml` dan `.venv/` ke `.gitignore` lokal repositori DS. Di Cloud, konfigurasi dibaca dari panel Secrets.
+2. Buat direktori `operasional` pada salinan lokal cabang DS, lalu salin **app.py** dan **requirements.txt** dari paket ke dalamnya. Commit kedua berkas tersebut dan kirim cabang ke GitHub. Grafik historis tetap memakai berkas utama yang telah digunakan tim.
+3. Untuk menguji secara lokal, buka terminal di direktori `operasional`. Jalankan `python -m venv .venv`. Pada Windows, jalankan `.venv\Scripts\python.exe -m pip install -r requirements.txt`, lalu `.venv\Scripts\python.exe -m streamlit run app.py`. Sebelum mencoba login lokal, buat `.streamlit/secrets.toml` memakai templat, koneksi basis data **uji**, dan URI lokal `http://localhost:8501/oauth2callback` yang juga telah didaftarkan pada klien OAuth pengujian. Abaikan berkas Secrets dan direktori lingkungan virtual melalui `.gitignore`. Di Cloud, konfigurasi dibaca dari panel Secrets.
 4. Buka **Pull requests**, pilih **New pull request**, lalu pilih **base: main** dan **compare: integrasi-postgresql**. Periksa **Files changed** dan tunggu persetujuan tim. Siapkan Secrets Cloud sebelum menggabungkan agar aplikasi langsung memiliki konfigurasi saat dibangun ulang.
 
 ## 5. Masukkan Secrets di tempat yang benar
@@ -67,7 +67,7 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 | `client_id` dan `client_secret` | Sepasang nilai dari klien aplikasi web Google yang sama. |
 | `server_metadata_url` | `https://accounts.google.com/.well-known/openid-configuration` |
 
-4. Klik **Save** atau **Save changes**. Setelah PR disetujui, gabungkan ke cabang yang telah digunakan deployment DS. Untuk deployment baru, pilih repositori **Maharani87/dashboard-bengkel**, cabang **main**, dan **Main file path** `app.py`. **Advanced settings** juga menyediakan kolom Secrets saat membuat deployment. [Pengelolaan Secrets Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
+4. Klik **Save** atau **Save changes**. Setelah PR disetujui, gabungkan ke cabang deployment DS. Untuk aplikasi operasional baru pada repositori **Maharani87/dashboard-bengkel**, pilih cabang **main** dan **Main file path** `operasional/app.py`. Jika memakai repositori grup, pilih **master** dan `fullstack/streamlit/app.py`. **Advanced settings** juga menyediakan kolom Secrets saat membuat deployment. Daftarkan alamat aplikasi operasional di pengaturan analisis Next.js dan cocokkan alamat callback Google. [Pengelolaan Secrets Streamlit](https://docs.streamlit.io/deploy/streamlit-community-cloud/deploy-your-app/secrets-management)
 5. Buka aplikasi dan tunggu instalasi dependensi. Bila perlu, di ruang kerja klik **menu tiga titik** pada aplikasi, pilih **Reboot**, lalu konfirmasi. Dari YONK JAYA, buka **Analisis**, lalu **Dasbor Streamlit**. Gunakan pilihan membuka tab baru jika peramban membatasi login di dalam panel. [Dasbor tim](https://dashboard-bengkel-terus-jaya-motor.streamlit.app/)
 
 ## 6. Buktikan satu transaksi sampai ke dasbor
@@ -91,4 +91,4 @@ Untuk memeriksa stok terlebih dahulu, buka **Persediaan saat ini** sebagai pemil
 | Koneksi laporan gagal | Periksa endpoint, TLS, akun pembaca, hasil migrasi, dan izin schema. Baca log melalui **Manage app**. Bagikan pesan galat yang sudah dibersihkan dari kredensial. |
 | Angka tidak bergerak | Periksa basis data tujuan, status lunas, tanggal pembayaran WIB, periode kedua dasbor, dan sesi yang masih aktif. |
 
-Untuk membatalkan revisi kode, pengelola membuat revert atas PR integrasi pada repositori DS dan memeriksa dampak kembali ke sumber CSV lama. Pemulihan kode dasbor tidak memerlukan penghapusan transaksi atau pembatalan migrasi PostgreSQL.
+Untuk memulihkan laporan operasional, pengelola mengembalikan revisi aplikasi operasional yang terakhir lulus uji. Ulangi pemeriksaan persediaan dan nota lunas pada basis data yang sama. Dasbor historis tetap dapat diakses melalui alamatnya sendiri.

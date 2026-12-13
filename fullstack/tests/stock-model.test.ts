@@ -1,11 +1,11 @@
 import { strict as assert } from "node:assert";
 import { test } from "node:test";
 import {
-  modelOrigin,
   salesFeatures,
   targetWeek,
   supportsStockQuestion,
 } from "../src/backend/stock-model";
+import { modelOrigin } from "../src/backend/model-service";
 
 test("pekan target memakai Senin dan delapan pekan lengkap dari yang terlama", () => {
   assert.equal(targetWeek("2026-12-06"), "2026-11-30");
@@ -25,9 +25,21 @@ test("pekan target memakai Senin dan delapan pekan lengkap dari yang terlama", (
   assert.equal(result.rata_rata_mingguan_historis, 1);
 });
 
-test("worker stok hanya menerima tujuan internal dan pertanyaan yang relevan", () => {
+test("worker stok menerima jaringan internal atau HTTPS pada host pilihan operator", () => {
   assert.equal(modelOrigin("http://ae-model:8000"), "http://ae-model:8000");
-  assert.throws(() => modelOrigin("https://example.test"));
+  assert.throws(() => modelOrigin("https://example.test", ""));
+  assert.equal(
+    modelOrigin("https://model.example.test/", "model.example.test"),
+    "https://model.example.test",
+  );
+  for (const raw of [
+    "http://model.example.test",
+    "https://other.example.test",
+    "https://model.example.test:8443",
+    "https://model.example.test?next=other",
+    "https://user@model.example.test",
+  ])
+    assert.throws(() => modelOrigin(raw, "model.example.test"));
   assert.throws(() => modelOrigin("http://localhost:8000/redirect"));
   assert.equal(supportsStockQuestion("Apa prediksi permintaan?"), true);
   assert.equal(supportsStockQuestion("Di rak mana stok oli?"), false);

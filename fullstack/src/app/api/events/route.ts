@@ -6,8 +6,11 @@ import { AppError } from "@/lib/errors";
 
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
+export const maxDuration = 300;
 
 export async function GET(request: NextRequest) {
+  const started = Date.now();
+  let rotation: ReturnType<typeof setTimeout> | undefined;
   let unsubscribe: (() => void) | undefined;
   let disposed = false;
   let controller: ReadableStreamDefaultController<Uint8Array> | undefined;
@@ -15,6 +18,7 @@ export async function GET(request: NextRequest) {
   const dispose = () => {
     if (disposed) return;
     disposed = true;
+    clearTimeout(rotation);
     request.signal.removeEventListener("abort", dispose);
     unsubscribe?.();
     try {
@@ -53,6 +57,12 @@ export async function GET(request: NextRequest) {
         start(value) {
           controller = value;
           request.signal.addEventListener("abort", dispose, { once: true });
+          // End the response cleanly before Vercel's deadline. EventSource reconnects.
+          if (process.env.VERCEL === "1")
+            rotation = setTimeout(
+              dispose,
+              Math.max(1, started + 270_000 - Date.now()),
+            );
           send("ready");
         },
         cancel: dispose,

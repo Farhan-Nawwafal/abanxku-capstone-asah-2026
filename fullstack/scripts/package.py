@@ -1,92 +1,159 @@
-"""Build a clean source ZIP and a private complete archive. Never include credentials/runtime state."""
+﻿"""Package the FS project, private originals, and the Streamlit integration."""
+import hashlib
+import json
+import os
+import shutil
+import subprocess
+import zipfile
 from pathlib import Path
-import hashlib, json, os, zipfile
+from tempfile import TemporaryDirectory
 
 root = Path(__file__).resolve().parents[1]
-output = root / 'artifacts'
-output.mkdir(exist_ok=True)
-folders = {'src', 'public', 'data', 'prisma', 'scripts', 'tests', 'docs', '.github', 'desktop', 'streamlit'}
-files = {'README.md', 'package.json', 'package-lock.json', 'tsconfig.json',
-         'next.config.ts', 'postcss.config.mjs', 'eslint.config.mjs', 'prisma.config.ts',
-         '.gitignore', '.gitattributes', '.dockerignore', '.env.example', '.prettierignore', 'Dockerfile', 'compose.yml', 'compose.production.yml'}
-ignored_parts = {'node_modules', 'generated', '__pycache__', 'private', '.work', '.next', '.git', '.vscode', 'backups', 'dist', 'build', '.venv'}
+output = root / "artifacts"
+prefix = "yonk_jaya/"
+folders = {"src", "public", "data", "prisma", "scripts", "tests", "docs", ".github", "desktop", "streamlit"}
+files = {
+    "README.md", "package.json", "package-lock.json", "tsconfig.json",
+    "next.config.ts", "postcss.config.mjs", "eslint.config.mjs", "prisma.config.ts",
+    ".gitignore", ".gitattributes", ".dockerignore", ".vercelignore", ".env.example",
+    ".prettierignore", "Dockerfile", "compose.yml", "compose.production.yml", "vercel.json",
+}
+ignored_parts = {"node_modules", "generated", "__pycache__", "private", ".work", ".next",
+                 ".git", ".vscode", "backups", "dist", "build", ".venv", ".vercel"}
 local_only = {
-    'docs/SOURCE-STATES.md', 'docs/UI-REVISION.md', 'docs/CAPSTONE-CHECKLIST.md',
-    'docs/AI-AND-TIMELINE.md', 'scripts/audit_sources.py', 'scripts/document-audit.py',
-    'desktop/ui/hero-dashboard.png',
+    "docs/SOURCE-STATES.md", "docs/UI-REVISION.md", "docs/CAPSTONE-CHECKLIST.md",
+    "docs/AI-AND-TIMELINE.md", "scripts/audit_sources.py", "scripts/document-audit.py",
+    "desktop/ui/hero-dashboard.png",
 }
-sources = []
-candidate_files = [root/name for name in files if (root/name).is_file()]
-for folder in folders:
-    for directory, subdirs, names in os.walk(root / folder):
-        subdirs[:] = [name for name in subdirs if name not in ignored_parts]
-        candidate_files.extend(Path(directory) / name for name in names)
-for p in candidate_files:
-    if not p.is_file(): continue
-    rel = p.relative_to(root)
-    if rel.as_posix() in local_only or rel.as_posix().startswith('docs/audit/'): continue
-    if rel.parts[0] not in folders and str(rel) not in files: continue
-    if any(x in ignored_parts for x in rel.parts): continue
-    if p.name.lower() in {'secrets.toml', 'perintah perbaikan.txt'}: continue
-    if p.name.startswith('.env') and p.name != '.env.example': continue
-    if p.suffix in {'.log', '.pyc', '.tsbuildinfo'}: continue
-    sources.append(p)
-sources.sort()
-assert sources and all(p.resolve().is_relative_to(root) for p in sources)
-assert not any(p.name == '.env' for p in sources)
-
-private_values = []
-env_path = root / '.env'
-if env_path.exists():
-    for line in env_path.read_text('utf8').splitlines():
-        key, _, value = line.partition('=')
-        if key in {'SEED_ADMIN_PASSWORD', 'DATABASE_URL', 'SMTP_PASSWORD', 'AI_API_KEY'}:
-            value = value.strip().strip('"')
-            if value and len(value) > 8: private_values.append(value.encode())
-for p in sources:
-    body = p.read_bytes()
-    if any(secret in body for secret in private_values): raise RuntimeError(f'Secret found in source package: {p.relative_to(root)}')
-
-originals = sorted(p for p in (root/'Dokumen Capstone').rglob('*') if p.is_file()) if (root/'Dokumen Capstone').exists() else []
-assert all(p.resolve().is_relative_to(root) for p in originals)
-products = [('yonk-jaya-project.zip', sources)]
-if originals: products.append(('yonk-jaya-lengkap-private.zip', sources + originals))
-manifest = []
-for name, selected in products:
-    target = output/name
-    with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED, compresslevel=6) as archive:
-        for p in selected:
-            archive.write(p, 'yonk_jaya/'+p.relative_to(root).as_posix())
-        archive.writestr('BACA-DULU.txt',
-            'Ekstrak folder yonk_jaya, baca README.md dan docs/SETUP.md.\n'
-            'Konfigurasi .env, database runtime, node_modules dan .git tidak disertakan.\n'
-            'Arsip lengkap memuat dokumen internal UMKM: simpan privat, jangan unggah publik.\n'
-            'Jalankan npm ci, isi .env, migrasi dan seed sebelum demo.\n')
-    with zipfile.ZipFile(target) as check:
-        assert check.testzip() is None
-        assert not any('/.env' in n and not n.endswith('/.env.example') for n in check.namelist())
-    result = {'file': name, 'files':len(selected)+1, 'bytes':target.stat().st_size,
-              'sha256':hashlib.sha256(target.read_bytes()).hexdigest()}
-    manifest.append(result)
-    print(f"Created {name}: {result['files']} files, {result['bytes']:,} bytes")
-# Drop-in files for the separate Streamlit deployment. Its owner keeps Cloud secrets.
 handoff = {
-    'app.py': root / 'streamlit/app.py',
-    'requirements.txt': root / 'streamlit/requirements.txt',
-    'PANDUAN.md': root / 'docs/STREAMLIT.md',
-    'SERAH-TERIMA-STREAMLIT.md': root / 'docs/SERAH-TERIMA-STREAMLIT.md',
-    '.streamlit/secrets.example.toml': root / 'streamlit/.streamlit/secrets.example.toml',
-    'database-reporting-role.sql': root / 'scripts/database-reporting-role.sql',
+    "app.py": "streamlit/app.py",
+    "requirements.txt": "streamlit/requirements.txt",
+    "PANDUAN.md": "docs/STREAMLIT.md",
+    "SERAH-TERIMA-STREAMLIT.md": "docs/SERAH-TERIMA-STREAMLIT.md",
+    ".streamlit/secrets.example.toml": "streamlit/.streamlit/secrets.example.toml",
+    "database-reporting-role.sql": "scripts/database-reporting-role.sql",
 }
-target = output / 'dashboard-bengkel-integrasi.zip'
-with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_DEFLATED) as archive:
-    for name, path in handoff.items():
-        archive.write(path, name)
-with zipfile.ZipFile(target) as archive:
-    assert archive.testzip() is None
-    assert all(archive.read(name) == path.read_bytes() for name, path in handoff.items())
-manifest.append({'file': target.name, 'files': len(handoff), 'bytes': target.stat().st_size,
-                 'sha256': hashlib.sha256(target.read_bytes()).hexdigest()})
-(output/'SHA256SUMS.txt').write_text('\n'.join(f"{p['sha256']}  {p['file']}" for p in manifest)+'\n','utf8')
-(output/'manifest.json').write_text(json.dumps(manifest,indent=2)+'\n','utf8')
-print('ZIP integrity and source credential checks passed.')
+
+
+def shareable(path):
+    rel = path.relative_to(root)
+    return (
+        path.resolve().is_relative_to(root)
+        and (rel.parts[0] in folders or rel.as_posix() in files)
+        and not ignored_parts.intersection(rel.parts)
+        and rel.as_posix() not in local_only
+        and not rel.as_posix().startswith("docs/audit/")
+        and rel.name.lower() not in {"secrets.toml", "perintah perbaikan.txt"}
+        and (not rel.name.startswith(".env") or rel.name == ".env.example")
+        and rel.suffix not in {".log", ".pyc", ".tsbuildinfo"}
+    )
+
+
+def git(*args):
+    return subprocess.check_output(["git", *args], cwd=root, stderr=subprocess.DEVNULL)
+
+
+def build_source(target):
+    try:
+        subtree = git("rev-parse", "--show-prefix").decode().strip()
+        git("cat-file", "-e", f"HEAD:{subtree}package.json")
+    except (FileNotFoundError, subprocess.CalledProcessError):
+        # Source ZIPs remain independently usable without a Git checkout.
+        candidates = [root / name for name in files]
+        for folder in folders:
+            for base, directories, names in os.walk(root / folder):
+                directories[:] = [d for d in directories if d not in ignored_parts]
+                candidates.extend(Path(base) / name for name in names)
+    else:
+        if not git("status", "--porcelain", "--", "."):
+            ref = "HEAD:" + subtree.rstrip("/") if subtree else "HEAD"
+            git("archive", "--format=zip", "--prefix=" + prefix, "--output=" + str(target), ref)
+            return
+        candidates = [root / os.fsdecode(p) for p in
+                      git("ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ".").split(b"\0") if p]
+        print("ZIP menggunakan salinan kerja, termasuk perubahan sumber yang belum dikomit.")
+
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for path in sorted(set(candidates)):
+            if path.is_file() and shareable(path):
+                archive.write(path, prefix + path.relative_to(root).as_posix())
+
+
+def metadata(path):
+    with zipfile.ZipFile(path) as archive:
+        if archive.testzip() is not None:
+            raise ValueError("ZIP tidak dapat diverifikasi: " + path.name)
+        count = sum(not entry.is_dir() for entry in archive.infolist())
+    digest = hashlib.sha256()
+    with path.open("rb") as stream:
+        for chunk in iter(lambda: stream.read(1 << 20), b""):
+            digest.update(chunk)
+    return {"file": path.name, "files": count, "bytes": path.stat().st_size, "sha256": digest.hexdigest()}
+
+
+def get_secret_values():
+    values = []
+    env = root / ".env"
+    for line in env.read_text("utf-8").splitlines() if env.is_file() else ():
+        key, _, value = line.partition("=")
+        value = value.strip().strip('"').strip("'")
+        if key in {"SEED_ADMIN_PASSWORD", "DATABASE_URL", "SMTP_PASSWORD", "AI_API_KEY", "MODEL_SERVICE_TOKEN"} and len(value) > 8:
+            values.append(value.encode())
+    return values
+
+
+def main():
+    output.mkdir(exist_ok=True)
+    with TemporaryDirectory(dir=output) as directory:
+        stage = Path(directory)
+        source = stage / "yonk-jaya-project.zip"
+        build_source(source)
+        ds = stage / "dashboard-bengkel-integrasi.zip"
+        with zipfile.ZipFile(source) as archive:
+            secrets = get_secret_values()
+            for entry in archive.infolist():
+                if entry.is_dir():
+                    continue
+                rel = entry.filename.removeprefix(prefix)
+                if not entry.filename.startswith(prefix) or not shareable(root / rel):
+                    raise ValueError("Berkas lokal dalam ZIP sumber: " + rel)
+                contents = archive.read(entry)
+                if any(value in contents for value in secrets):
+                    raise ValueError("Rahasia terdeteksi pada " + rel)
+            with zipfile.ZipFile(ds, "w", zipfile.ZIP_DEFLATED) as bundle:
+                for name, rel in handoff.items():
+                    bundle.writestr(name, archive.read(prefix + rel))
+        targets = [source, ds]
+        originals = root / "Dokumen Capstone"
+        if originals.is_dir():
+            private = stage / "yonk-jaya-lengkap-private.zip"
+            shutil.copyfile(source, private)
+            with zipfile.ZipFile(private, "a", zipfile.ZIP_DEFLATED) as archive:
+                for path in sorted(originals.rglob("*")):
+                    if path.is_file() and path.resolve().is_relative_to(originals):
+                        archive.write(path, prefix + path.relative_to(root).as_posix())
+                archive.writestr("BACA-DULU.txt", "Arsip privat tim berisi dokumen internal. Untuk berbagi kode, gunakan yonk_jaya.zip.\n")
+            targets.append(private)
+        existing_ae = output / "ae-engineer.zip"
+        inventory = [metadata(path) for path in targets]
+        inventory.append({**inventory[0], "file": "YONK-JAYA-Capstone.zip"})
+        if existing_ae.is_file():
+            inventory.append(metadata(existing_ae))
+        inventory.sort(key=lambda item: item["file"])
+        sums = stage / "SHA256SUMS.txt"
+        manifest = stage / "manifest.json"
+        sums.write_text("".join(f"{item['sha256']}  {item['file']}\n" for item in inventory), encoding="utf-8")
+        manifest.write_text(json.dumps(inventory, indent=2) + "\n", encoding="utf-8")
+        for path in targets:
+            os.replace(path, output / path.name)
+        for alias in [output / "YONK-JAYA-Capstone.zip", root / "yonk_jaya.zip"]:
+            delivery = stage / alias.name
+            shutil.copyfile(output / source.name, delivery)
+            os.replace(delivery, alias)
+        for record in [sums, manifest]:
+            os.replace(record, output / record.name)
+    print("ZIP proyek, paket Streamlit, dan checksum telah diperbarui.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,19 @@
+# Upload only inputs required by the Next.js build.
+/*
+!/src/
+/src/generated/
+!/public/
+!/prisma/
+!/data/
+/data/*
+!/data/demo-products.json
+!/data/historical-analytics.json
+!/package.json
+!/package-lock.json
+!/next.config.ts
+!/postcss.config.mjs
+!/prisma.config.ts
+!/tsconfig.json
+!/vercel.json
+**/.env*
+**/secrets.toml

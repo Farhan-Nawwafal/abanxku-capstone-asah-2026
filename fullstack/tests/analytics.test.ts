@@ -22,14 +22,14 @@ test("layanan AE menerima agregat sesuai filter dan membedakan hasil model dari 
   const requestBody: Record<string, unknown>[] = [];
   let url = "",
     method = "",
-    fail = false;
+    status = 200;
   const model = createServer(async (request, response) => {
     url = request.url ?? "";
     method = request.method ?? "";
     const chunks: Buffer[] = [];
     for await (const chunk of request) chunks.push(chunk);
     requestBody.push(JSON.parse(Buffer.concat(chunks).toString()));
-    response.writeHead(fail ? 503 : 200, {
+    response.writeHead(status, {
       "Content-Type": "application/json",
     });
     response.end(
@@ -54,7 +54,11 @@ test("layanan AE menerima agregat sesuai filter dan membedakan hasil model dari 
   assert.deepEqual(requestBody[0].pendapatan_kategori, [
     { name: "Oli", value: expected.revenue },
   ]);
-  fail = true;
+  status = 404;
+  const local = await keyInsight(filters);
+  assert.equal(local.sumber_teks, "aplikasi");
+  assert.equal(local.paragraf, null);
+  status = 503;
   await assert.rejects(keyInsight(filters), { status: 503 });
 });
 

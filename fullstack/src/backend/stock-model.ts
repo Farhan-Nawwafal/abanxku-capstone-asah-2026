@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { localDate, number } from "../lib/format";
 import type { ModelOutput } from "../lib/model-contract";
+import { requestModel } from "./model-service";
 
 const weekMs = 7 * 86400000;
 const common = z.object({
@@ -21,28 +22,16 @@ const popular = common.extend({
   probabilitas_laris: z.number().min(0).max(1),
   laris: z.boolean(),
 });
+const stockSummary = z.object({
+  ringkasan: z.string().trim().min(1).max(5500),
+  sumber_teks: z.enum(["gemini", "fallback"]),
+  items: z.array(recommendation).max(5),
+});
 
 export function targetWeek(day: string) {
   const date = new Date(day + "T00:00:00Z");
   date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
   return date.toISOString().slice(0, 10);
-}
-
-export function modelOrigin(raw: string) {
-  const url = new URL(raw);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1", "[::1]", "ae-model"].includes(url.hostname) ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  )
-    throw new Error(
-      "Gunakan alamat layanan model pada loopback atau jaringan internal ae-model.",
-    );
-  return url.origin;
 }
 
 type WeeklySales = { productId: string; week: string; units: number };
@@ -70,12 +59,11 @@ export function supportsStockQuestion(prompt: string) {
   return stockQuestion.test(prompt) && !/lokasi|\brak\b/i.test(prompt);
 }
 
-// Only catalog and aggregated unit counts cross the internal service boundary.
+// Only catalog and aggregated unit counts cross the service boundary.
 export async function runStockModel(job: {
   prompt?: string;
   productId?: string;
 }): Promise<ModelOutput> {
-  const origin = modelOrigin(process.env.MODEL_SERVICE_URL!);
   const target = targetWeek(localDate());
   const products = await db.product.findMany({
     where: { active: true, ...(job.productId ? { id: job.productId } : {}) },
@@ -106,43 +94,90 @@ export async function runStockModel(job: {
      WHERE s.status = 'PAID' AND l."productId" IN (${Prisma.join(products.map((p) => p.id))})
        AND s."paidAt" < (${target}::date - interval '7 hours') GROUP BY 1, 2`;
   const prompt = job.prompt ?? "";
-  const results = await Promise.all(
-    products.map(async (p) => {
-      const fields = {
-        kode_barang: p.sku,
-        nama_barang: p.name,
-        kategori: p.category,
-        harga_beli: p.buyPrice,
-        harga_jual: p.sellPrice,
-        stok_minimum: p.minStock,
-        tanggal_target: target,
-        ...salesFeatures(
-          rows.filter((r) => r.productId === p.id),
-          target,
-        ),
+  const catalog = products.map((p) => {
+    const fields = {
+      kode_barang: p.sku,
+      nama_barang: p.name,
+      kategori: p.category,
+      harga_beli: p.buyPrice,
+      harga_jual: p.sellPrice,
+      stok_minimum: p.minStock,
+      tanggal_target: target,
+      ...salesFeatures(
+        rows.filter((r) => r.productId === p.id),
+        target,
+      ),
+    };
+    const restock = {
+      ...fields,
+      stok_saat_ini: p.stock,
+      lead_time_minggu: 1,
+      cakupan_minggu: 4,
+    };
+    return { p, fields, restock };
+  });
+  const path = /laris/i.test(prompt)
+    ? "/predict/laris"
+    : /permintaan/i.test(prompt)
+      ? "/predict/demand"
+      : "/recommend/restock";
+  if (path === "/recommend/restock" && /ringkas|rangkuman/i.test(prompt)) {
+    const response = await requestModel("/generate/stock-summary", {
+      items: catalog.map((row) => row.restock),
+    });
+    if (response.ok) {
+      const summary = stockSummary.parse(await response.json());
+      const bySku = new Map(summary.items.map((row) => [row.kode_barang, row]));
+      if (
+        summary.items.length !== catalog.length ||
+        catalog.some(({ p }) => bySku.get(p.sku)?.minggu_target !== target)
+      )
+        throw new Error(
+          "Ringkasan model berbeda dari barang atau pekan permintaan.",
+        );
+      return {
+        version: "1",
+        modelVersion: summary.items[0].model,
+        answer:
+          (summary.sumber_teks === "gemini"
+            ? "Ringkasan AI"
+            : "Ringkasan otomatis") +
+          " · Pekan " +
+          target +
+          "\n" +
+          summary.ringkasan.replace(/Rp\s+(?=\d)/g, "Rp"),
+        findings: catalog.flatMap(({ p }) => {
+          const qty = bySku.get(p.sku)!.jumlah_rekomendasi_beli;
+          return qty > 0
+            ? [
+                {
+                  category: "stok",
+                  severity: "warning",
+                  title: "Pengadaan " + p.name.slice(0, 100),
+                  body: "Model menyarankan pembelian " + number(qty) + " unit.",
+                },
+              ]
+            : [];
+        }),
       };
-      const path = /laris/i.test(prompt)
-        ? "/predict/laris"
-        : /permintaan/i.test(prompt)
-          ? "/predict/demand"
-          : "/recommend/restock";
-      const body =
-        path === "/recommend/restock"
-          ? {
-              ...fields,
-              stok_saat_ini: p.stock,
-              lead_time_minggu: 1,
-              cakupan_minggu: 4,
-            }
-          : fields;
-      const response = await fetch(origin + path, {
-        method: "POST",
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    }
+    // Older services and unsupported items still allow independent per-SKU results.
+    if (![404, 405, 422].includes(response.status))
+      throw new Error("Layanan model belum dapat menyusun ringkasan stok.");
+  }
+  const results = await Promise.all(
+    catalog.map(async ({ p, fields, restock }) => {
+      const response = await requestModel(
+        path,
+        path === "/recommend/restock" ? restock : fields,
+      );
+      if (response.status === 422)
+        return {
+          name: p.name,
+          attention: false,
+          model: null,
+          text: "Data barang ini berada di luar cakupan model. Periksa kategori, harga, stok, dan riwayat penjualannya.",
+        };
       if (!response.ok)
         throw new Error("Layanan model belum dapat memproses barang.");
       const raw: unknown = await response.json();
@@ -176,7 +211,7 @@ export async function runStockModel(job: {
   );
   return {
     version: "1",
-    modelVersion: results[0].model,
+    modelVersion: results.find((r) => r.model)?.model ?? "katalog",
     answer:
       "Pekan " +
       target +

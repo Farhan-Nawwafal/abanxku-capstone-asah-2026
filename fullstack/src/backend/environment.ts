@@ -1,8 +1,20 @@
+/** Preview aliases come exclusively from this deployment's platform environment. */
+export function applicationUrls(env: NodeJS.ProcessEnv = process.env) {
+  const urls = env.APP_URL ? [env.APP_URL] : [];
+  if (env.VERCEL === "1" && env.VERCEL_ENV === "preview") {
+    for (const host of [env.VERCEL_BRANCH_URL, env.VERCEL_URL]) {
+      if (host && /^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/i.test(host))
+        urls.push(`https://${host}`);
+    }
+  }
+  return urls;
+}
+
 export function validateRuntimeEnvironment(env: NodeJS.ProcessEnv) {
   const problems: string[] = [];
   let app: URL | undefined;
   try {
-    app = new URL(env.APP_URL ?? "");
+    app = new URL(applicationUrls(env)[0]);
   } catch {
     problems.push("APP_URL wajib berupa URL yang valid.");
   }
@@ -17,11 +29,17 @@ export function validateRuntimeEnvironment(env: NodeJS.ProcessEnv) {
     problems.push("APP_URL harus berisi origin saja.");
   if (app && !["http:", "https:"].includes(app.protocol))
     problems.push("APP_URL harus HTTP atau HTTPS.");
+  const loopback =
+    app && ["localhost", "127.0.0.1", "[::1]"].includes(app.hostname);
+  if (loopback && env.VERCEL === "1" && env.VERCEL_ENV !== "development")
+    problems.push(
+      "APP_URL Vercel harus menggunakan domain publik lingkungan ini.",
+    );
   if (
     app &&
     env.NODE_ENV === "production" &&
     app.protocol !== "https:" &&
-    !["localhost", "127.0.0.1", "[::1]"].includes(app.hostname)
+    !loopback
   )
     problems.push("Deployment publik wajib memakai HTTPS.");
   try {

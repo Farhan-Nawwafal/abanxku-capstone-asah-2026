@@ -1020,7 +1020,7 @@ function InsightSummary({
   return (
     <>
       <p className="insight-summary" aria-live="polite">
-        {result ? (
+        {result?.paragraf ? (
           result.paragraf
             .replace(/Rp\s+(?=\d)/g, "Rp")
             .split(/\*\*(.+?)\*\*/g)

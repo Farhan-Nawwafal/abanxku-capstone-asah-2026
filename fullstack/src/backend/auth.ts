@@ -1,5 +1,6 @@
 import { cookies } from "next/headers";
 import { db } from "./db";
+import { applicationUrls } from "./environment";
 import { AppError } from "../lib/errors";
 import { hashToken, randomToken } from "./password";
 import type { Role } from "@/generated/prisma/client";
@@ -54,7 +55,7 @@ export async function createSession(userId: string, remember: boolean) {
   });
   (await cookies()).set(SESSION_COOKIE, token, {
     httpOnly: true,
-    secure: process.env.APP_URL?.startsWith("https://"),
+    secure: new URL(applicationUrls()[0]).protocol === "https:",
     sameSite: "lax",
     path: "/",
     ...(remember ? { maxAge: duration } : {}),

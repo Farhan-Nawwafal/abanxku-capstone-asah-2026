@@ -14,6 +14,7 @@ const privateValues = [
   "DATABASE_URL",
   "SMTP_PASSWORD",
   "AI_API_KEY",
+  "MODEL_SERVICE_TOKEN",
 ]
   .map((key) => process.env[key])
   .filter(

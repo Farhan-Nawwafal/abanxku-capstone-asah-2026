@@ -1,8 +1,10 @@
 import nodemailer from "nodemailer";
 import { mkdir, writeFile } from "node:fs/promises";
 import { randomUUID } from "node:crypto";
+import { applicationUrls } from "./environment";
 export async function sendReset(email: string, token: string) {
-  const link = `${process.env.APP_URL ?? "http://localhost:3000"}/reset-password?token=${token}`;
+  const link = new URL("/reset-password", applicationUrls()[0]);
+  link.searchParams.set("token", token);
   const message = {
     from: process.env.SMTP_FROM,
     to: email,

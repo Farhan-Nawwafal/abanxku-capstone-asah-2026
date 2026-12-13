@@ -2,7 +2,7 @@
 
 ## Model stok tim AI Engineer
 
-Jalankan implementasi FastAPI tim AE pada loopback atau jaringan privat Compose dengan nama layanan `ae-model`. Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:worker`. Endpoint yang diperlukan sesuai kontrak tim adalah sebagai berikut.
+Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:worker`. Pada satu mesin, gunakan loopback. Pada jaringan privat Compose, gunakan nama layanan `ae-model`. Untuk layanan AE terpisah, gunakan URL HTTPS serta nama host persis pada `MODEL_SERVICE_ALLOWED_HOST`. Jika gateway AE memeriksa token Bearer, simpan token yang sesuai pada `MODEL_SERVICE_TOKEN` di kedua layanan.
 
 | Operasi                      | Kegunaan                                                                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
@@ -11,12 +11,12 @@ Jalankan implementasi FastAPI tim AE pada loopback atau jaringan privat Compose 
 | POST /predict/demand         | Menghasilkan prediksi permintaan untuk pekan target.                                                                                |
 | POST /predict/laris          | Menghitung probabilitas laris untuk barang.                                                                                         |
 | POST /recommend/restock      | Menghasilkan rekomendasi pengadaan per barang.                                                                                      |
-| POST /generate/stock-summary | Kontrak opsional untuk ringkasan beberapa barang. Penggunaan penyedia generatif eksternal memerlukan keputusan tersendiri dari tim. |
-| POST /generate/key-insights | Menyusun paragraf dari angka agregat pada filter Analisis yang dipilih pemilik. |
+| POST /generate/stock-summary | Menjawab permintaan ringkasan stok dengan rekomendasi beberapa barang. Layanan AE menyediakan ringkasan otomatis saat Gemini tidak digunakan. |
+| POST /generate/key-insights | Ekstensi opsional untuk menyusun paragraf dari angka agregat pada filter Analisis. Aplikasi juga menyusun paragraf dari transaksi. |
 
 Di **Analisis > Kinerja bengkel > Key Insight**, pemilik langsung melihat ringkasan dari angka transaksi. Dengan memilih **Buat ringkasan dengan AI**, pemilik meminta server menghitung ulang periode, kategori, dan status yang dipilih. Server mengirim KPI, kategori, item, waktu ramai, dan pasangan pembelian ke layanan privat AE. Data pelanggan, nomor kendaraan, dan nomor nota tetap berada di sistem bengkel. Hasil hanya berlaku untuk filter dan versi data tersebut.
 
-Ketua menempatkan versi layanan AE yang menyediakan `POST /generate/key-insights` pada jaringan internal, mengisi `MODEL_SERVICE_URL` di server, lalu membuat ulang kontainer aplikasi. Commit fullstack `984170d` menambahkan pemanggil layanan. Implementasi FastAPI pasangannya terdapat pada commit tim `7655641`. Untuk memasang versi yang cocok, unduh `ae-engineer.zip` dari rilis fullstack atau ambil folder `ae-engineer` dari commit tersebut. Lihat [sumber layanan AE yang kompatibel](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/76556413413f5ce386a06cd38bb145e16f43e278/ae-engineer).
+Pada revisi `c2b1c44`, layanan AE menyediakan inferensi dan ringkasan stok. Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak AE pada revisi c2b1c44](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/c2b1c44962081e8481590aed08064b290af2cd1f/ae-engineer)
 
 Dari folder `ae-engineer`, buat lingkungan Python terpisah, pasang dependensi dengan `python -m pip install -r requirements.txt`, lalu jalankan `python -m uvicorn api.main:app --host 127.0.0.1 --port 8000` untuk pengujian lokal. Gunakan `http://127.0.0.1:8000` jika Next.js dan AE berjalan pada mesin yang sama di luar Docker. Dalam Compose, layanan AE perlu mendengarkan pada antarmuka kontainernya dan satu jaringan privat dengan aplikasi dan worker. Gunakan nama layanan `ae-model` dan URL internal `http://ae-model:8000`. Tim AE mengelola pengaturan penyedia generatif pada layanan tersebut.
 

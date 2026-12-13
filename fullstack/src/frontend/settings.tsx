@@ -518,7 +518,7 @@ export function Guide() {
           </p>
           <p>
             Rekomendasi stok memakai aturan batas minimum. Asisten menampilkan
-            ringkasan aturan apabila model lokal tim AI belum tersedia. Hasil
+            ringkasan aturan apabila model tim AI belum tersedia. Hasil
             tersebut diberi label dan tidak diklaim sebagai model yang sudah
             dievaluasi.
           </p>
