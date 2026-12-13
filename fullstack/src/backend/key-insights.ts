@@ -1,7 +1,7 @@
 import { AppError } from "../lib/errors";
 import { z } from "zod";
 import { analytics, type Analytics, type AnalyticsFilters } from "./analytics";
-import { modelOrigin } from "./stock-model";
+import { requestModel } from "./model-service";
 
 const insightResponse = z.object({
   paragraf: z.string().trim().min(1).max(2000),
@@ -9,7 +9,9 @@ const insightResponse = z.object({
   peringatan: z.string().max(1000).nullable().optional(),
   model_genai: z.string().max(150).nullable().optional(),
 });
-export type KeyInsight = z.infer<typeof insightResponse>;
+export type KeyInsight =
+  | z.infer<typeof insightResponse>
+  | { paragraf: null; sumber_teks: "aplikasi"; peringatan: string };
 
 const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
 const nonNegative = (n: number) => (Number.isFinite(n) ? Math.max(0, n) : 0);
@@ -62,18 +64,14 @@ export async function keyInsight(
   if (!body.transaksi)
     throw new AppError("Belum ada transaksi untuk dirangkum pada periode ini.");
   try {
-    const response = await fetch(
-      modelOrigin(address) + "/generate/key-insights",
-      {
-        method: "POST",
-        redirect: "error",
-        cache: "no-store",
-        // Allow the internal service to complete its timed generation attempts.
-        signal: AbortSignal.timeout(65000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      },
-    );
+    const response = await requestModel("/generate/key-insights", body);
+    if (response.status === 404 || response.status === 405)
+      return {
+        paragraf: null,
+        sumber_teks: "aplikasi",
+        peringatan:
+          "Versi layanan AE ini menyediakan prediksi stok. Paragraf penjualan dihitung dari data pada filter aktif.",
+      };
     if (!response.ok)
       throw new Error("Layanan insight belum dapat memproses analisis.");
     return insightResponse.parse(await response.json());

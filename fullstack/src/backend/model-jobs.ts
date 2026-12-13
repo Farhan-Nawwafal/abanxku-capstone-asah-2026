@@ -186,7 +186,7 @@ export async function assistantRequest(user: User, prompt: string) {
     mode: "queued",
     showStock,
     jobId: job.id,
-    answer: "Pertanyaan sedang diproses oleh model lokal.",
+    answer: "Pertanyaan sedang diproses oleh layanan model.",
   };
 }
 export async function assistantResult(userId: string, id: string) {

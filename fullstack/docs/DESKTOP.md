@@ -1,6 +1,6 @@
 # YONK JAYA Desktop
 
-YONK JAYA Desktop 1.1.0 terhubung ke aplikasi web bengkel versi 1.1.5 melalui HTTPS. Windows menggunakan `.exe`, macOS Apple Silicon menggunakan `.dmg`, dan Linux x64 menggunakan `.AppImage`.
+YONK JAYA Desktop 1.1.0 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Windows menggunakan `.exe`, macOS Apple Silicon menggunakan `.dmg`, dan Linux x64 menggunakan `.AppImage`.
 
 ## Arsitektur data
 

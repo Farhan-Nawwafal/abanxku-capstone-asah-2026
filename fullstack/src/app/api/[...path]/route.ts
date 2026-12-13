@@ -32,6 +32,7 @@ import {
 } from "@/lib/schemas";
 import { keyInsight } from "@/backend/key-insights";
 import { acquireRequest } from "@/backend/capacity";
+import { applicationUrls } from "@/backend/environment";
 import { AppError } from "@/lib/errors";
 import { sendReset } from "@/backend/mail";
 import * as service from "@/backend/services";
@@ -77,9 +78,9 @@ async function handle(req: NextRequest, context: Context) {
     let body: unknown = {};
     if (method !== "GET") {
       const origin = req.headers.get("origin");
-      const accepted = new Set([
-        new URL(process.env.APP_URL ?? "http://localhost:3000").origin,
-      ]);
+      const accepted = new Set(
+        applicationUrls().map((url) => new URL(url).origin),
+      );
       if (process.env.NODE_ENV !== "production") {
         accepted.add("http://127.0.0.1:3000");
         accepted.add("http://localhost:3000");

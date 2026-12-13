@@ -2,7 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { hashPassword, verifyPassword } from "../src/backend/password";
 import { newPasswordSchema } from "../src/lib/schemas";
-import { validateRuntimeEnvironment } from "../src/backend/environment";
+import {
+  applicationUrls,
+  validateRuntimeEnvironment,
+} from "../src/backend/environment";
 import { acquireRequest } from "../src/backend/capacity";
 
 test("password comparison rejects single characters, prefixes and modified credentials", async () => {
@@ -39,6 +42,42 @@ test("runtime environment fails closed without leaking secret values", () => {
       () => validateRuntimeEnvironment({ ...valid, ...change }),
       (error: Error) => !error.message.includes("private-value"),
     );
+});
+test("Vercel preview trusts only exact aliases from its deployment", () => {
+  const preview = {
+    NODE_ENV: "production" as const,
+    VERCEL: "1",
+    VERCEL_ENV: "preview",
+    VERCEL_BRANCH_URL: "workshop-git-next.vercel.app",
+    VERCEL_URL: "workshop-deploy123.vercel.app",
+    DATABASE_URL: "postgresql://runtime@db/workshop",
+  };
+  assert.deepEqual(applicationUrls(preview), [
+    "https://workshop-git-next.vercel.app",
+    "https://workshop-deploy123.vercel.app",
+  ]);
+  assert.doesNotThrow(() => validateRuntimeEnvironment(preview));
+  assert.throws(() =>
+    validateRuntimeEnvironment({
+      ...preview,
+      APP_URL: "http://localhost:3000",
+    }),
+  );
+  assert.deepEqual(
+    applicationUrls({ ...preview, VERCEL_URL: "bad.example/path" }),
+    ["https://workshop-git-next.vercel.app"],
+  );
+  assert.throws(() =>
+    validateRuntimeEnvironment({ ...preview, VERCEL_ENV: "production" }),
+  );
+  assert.deepEqual(
+    applicationUrls({
+      ...preview,
+      VERCEL_ENV: "production",
+      APP_URL: "https://bengkel.example",
+    }),
+    ["https://bengkel.example"],
+  );
 });
 test("API admission is bounded and release is idempotent", () => {
   const releases = Array.from({ length: 128 }, () => acquireRequest());

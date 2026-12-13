@@ -1240,7 +1240,11 @@ export function Assistant() {
               "Model belum berhasil memproses pesan. Coba kembali setelah pengelola memeriksa adapter.",
             );
           if (job.status === "SUCCEEDED" && job.output) {
-            result = { ...result, mode: "ai", answer: job.output.answer };
+            result = {
+              ...result,
+              mode: job.output.modelVersion === "katalog" ? "fallback" : "ai",
+              answer: job.output.answer,
+            };
             finished = true;
             break;
           }
@@ -1248,7 +1252,7 @@ export function Assistant() {
         if (!mounted.current) return;
         if (!finished)
           throw new Error(
-            "Model belum merespons. Hubungi pengelola untuk memeriksa worker lokal.",
+            "Model belum merespons. Hubungi pengelola untuk memeriksa pemroses antrean model.",
           );
       }
       setMessages((m) => [
@@ -1316,7 +1320,7 @@ export function Assistant() {
               {m.mode && (
                 <Badge tone="info">
                   {m.mode === "ai"
-                    ? "Hasil model lokal"
+                    ? "Hasil model"
                     : m.mode === "fallback"
                       ? "Ringkasan aturan"
                       : "Di luar konteks"}
