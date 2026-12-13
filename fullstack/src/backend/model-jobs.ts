@@ -64,6 +64,12 @@ export async function assistantRequest(user: User, prompt: string) {
       showStock,
       answer: "Berikut kondisi stok berdasarkan pencatatan terakhir bengkel.",
     };
+  if (!hasModel && supportsStockQuestion(prompt))
+    return {
+      mode: "fallback",
+      answer:
+        "Model stok belum terhubung. Anda dapat melihat jumlah barang dan batas minimum di Stok & Lokasi.",
+    };
   if (
     !hasModel &&
     /suku cadang|lokasi|\brak\b|\bstok\b|\bsparepart\b|\bbarang\b/i.test(prompt)

@@ -10,11 +10,14 @@ import {
 import {
   Children,
   cloneElement,
+  createContext,
   isValidElement,
+  useContext,
   useId,
   useRef,
   type ReactNode,
   type ReactElement,
+  type RefObject,
   type ButtonHTMLAttributes,
   type InputHTMLAttributes,
 } from "react";
@@ -149,6 +152,18 @@ export function Field({
     </label>
   );
 }
+type ModalFocus = { opener: HTMLElement | null; dialog: EventTarget | null };
+const ModalSequenceContext = createContext<RefObject<ModalFocus> | null>(null);
+
+export function ModalSequence({ children }: { children: ReactNode }) {
+  const focus = useRef<ModalFocus>({ opener: null, dialog: null });
+  return (
+    <ModalSequenceContext.Provider value={focus}>
+      {children}
+    </ModalSequenceContext.Provider>
+  );
+}
+
 export function Modal({
   title,
   description,
@@ -166,7 +181,9 @@ export function Modal({
   wide?: boolean;
   side?: boolean;
 }) {
-  const returnFocus = useRef<HTMLElement | null>(null);
+  const localFocus = useRef<ModalFocus>({ opener: null, dialog: null });
+  const sequence = useContext(ModalSequenceContext);
+  const focus = sequence ?? localFocus;
   return (
     <Dialog.Root
       open={open}
@@ -178,16 +195,23 @@ export function Modal({
         <Dialog.Overlay className="modal-overlay" />
         <Dialog.Content
           className={`modal-content glass ${wide ? "modal-wide" : ""} ${side ? "modal-sidebar" : ""}`}
-          onOpenAutoFocus={() => {
-            returnFocus.current =
-              document.activeElement instanceof HTMLElement
-                ? document.activeElement
-                : null;
+          onOpenAutoFocus={(event) => {
+            if (!sequence || !focus.current.opener?.isConnected) {
+              const active = document.activeElement;
+              focus.current.opener =
+                active instanceof HTMLElement && active !== document.body
+                  ? active
+                  : null;
+            }
+            focus.current.dialog = event.currentTarget;
           }}
           onCloseAutoFocus={(event) => {
-            if (returnFocus.current?.isConnected) {
+            // Radix dispatches the old dialog's close event after its replacement mounts.
+            if (focus.current.dialog !== event.currentTarget) {
               event.preventDefault();
-              returnFocus.current.focus();
+            } else if (focus.current.opener?.isConnected) {
+              event.preventDefault();
+              focus.current.opener.focus();
             }
           }}
         >

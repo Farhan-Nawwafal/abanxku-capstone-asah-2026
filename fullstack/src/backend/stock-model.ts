@@ -28,9 +28,11 @@ const stockSummary = z.object({
   items: z.array(recommendation).max(5),
 });
 
-export function targetWeek(day: string) {
+export function targetWeek(day: string, offset = 0) {
   const date = new Date(day + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  date.setUTCDate(
+    date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + offset * 7,
+  );
   return date.toISOString().slice(0, 10);
 }
 
@@ -59,41 +61,117 @@ export function supportsStockQuestion(prompt: string) {
   return stockQuestion.test(prompt) && !/lokasi|\brak\b/i.test(prompt);
 }
 
+// Strip the language of a stock question while retaining part numbers, dimensions and brands.
+const questionWords = new Set(
+  `apa apakah apasaja saja berapa berapakah bagaimana mana tolong bantu saya kami ingin tahu
+  cek lihat tampilkan periksa sebutkan hitung prediksi prediksikan proyeksi perkiraan permintaan
+  jumlah unit peluang kemungkinan laris paling terlaris barang produk sparepart stok persediaan
+  restok restock direstok rekomendasi rekomendasikan perlu sebaiknya harus dibeli dipesan diisi
+  kembali ulang pembelian pengadaan ringkas ringkasan rangkuman kondisi status semua seluruh
+  saat ini hari periode pekan minggu sekarang
+  penjualan bengkel yang dan di untuk dari pada dengan menipis habis minimum kritis segera tersedia`.split(
+    /\s+/,
+  ),
+);
+
+function stockSubject(prompt: string) {
+  const marked = prompt.match(
+    /\b(?:sku|kode(?:\s+barang)?)\b[\s:=]+["“]?([a-z\d_-]+)/i,
+  );
+  if (marked) return { text: marked[1], skuOnly: true };
+  const quoted = prompt.match(/["“]([^"”]+)["”]/);
+  if (quoted) return { text: quoted[1].trim(), skuOnly: false };
+  const withoutPeriod = prompt.replace(
+    /\b(?:pekan|minggu)\s+(?:yang\s+)?(?:lalu|kemarin|ini|berjalan)\b/gi,
+    " ",
+  );
+  const words =
+    withoutPeriod.match(/[\p{L}\p{N}_-]+(?:[./][\p{L}\p{N}_-]+)*/gu) ?? [];
+  const terms = words.filter((w) => !questionWords.has(w.toLowerCase()));
+  return { text: terms.join(" "), skuOnly: false };
+}
+
+const productFields = {
+  id: true,
+  sku: true,
+  name: true,
+  category: true,
+  stock: true,
+  minStock: true,
+  buyPrice: true,
+  sellPrice: true,
+} satisfies Prisma.ProductSelect;
+
+async function findStockProducts(
+  productId: string | undefined,
+  subject: ReturnType<typeof stockSubject>,
+) {
+  if (productId || !subject.text)
+    return db.product.findMany({
+      where: { active: true, ...(productId && { id: productId }) },
+      orderBy: [{ stock: "asc" }, { sku: "asc" }],
+      take: 5,
+      select: productFields,
+    });
+  type ProductMatch = Prisma.ProductGetPayload<{
+    select: typeof productFields;
+  }> & { priority: number };
+  // Prefer an exact SKU, then an exact name. POSITION treats underscores and percent signs literally.
+  const matches = await db.$queryRaw<ProductMatch[]>`
+    SELECT id, sku, name, category, stock, "minStock", "buyPrice", "sellPrice",
+           CASE WHEN lower(sku) = lower(${subject.text}) THEN 1
+                WHEN lower(name) = lower(${subject.text}) THEN 2 ELSE 3 END AS priority
+      FROM "Product" WHERE active AND (lower(sku) = lower(${subject.text})
+        ${subject.skuOnly ? Prisma.empty : Prisma.sql`OR strpos(lower(name), lower(${subject.text})) > 0`})
+     ORDER BY priority, name, sku LIMIT 5`;
+  return matches.filter((p) => p.priority === matches[0].priority);
+}
+
+function catalogReply(answer: string): ModelOutput {
+  return { version: "1", modelVersion: "katalog", answer, findings: [] };
+}
+
 // Only catalog and aggregated unit counts cross the service boundary.
 export async function runStockModel(job: {
   prompt?: string;
   productId?: string;
 }): Promise<ModelOutput> {
-  const target = targetWeek(localDate());
-  const products = await db.product.findMany({
-    where: { active: true, ...(job.productId ? { id: job.productId } : {}) },
-    orderBy: [{ stock: "asc" }, { sku: "asc" }],
-    take: 5,
-    select: {
-      id: true,
-      sku: true,
-      name: true,
-      category: true,
-      stock: true,
-      minStock: true,
-      buyPrice: true,
-      sellPrice: true,
-    },
-  });
+  const prompt = job.prompt ?? "";
+  const today = localDate();
+  if (
+    /\b(?:pekan|minggu)\s+(?:(?:yang|akan)\s+)*(?:depan|datang|mendatang|berikutnya)\b/i.test(
+      prompt,
+    )
+  )
+    return catalogReply(
+      `Prediksi untuk pekan mulai ${targetWeek(today, 1)} tersedia mulai Senin tersebut, setelah penjualan pekan ini lengkap. Anda dapat meminta prediksi pekan ini sekarang.`,
+    );
+  const historical =
+    /\b(?:pekan|minggu)\s+(?:yang\s+)?(?:lalu|kemarin)\b/i.test(prompt);
+  if (historical && !/permintaan|laris/i.test(prompt))
+    return catalogReply(
+      "Rekomendasi pengadaan memakai stok saat ini. Untuk pekan lalu, Anda dapat meminta prediksi permintaan atau peluang laris.",
+    );
+  const target = targetWeek(today, historical ? -1 : 0);
+  const subject = stockSubject(prompt);
+  const products = await findStockProducts(job.productId, subject);
   if (!products.length)
-    return {
-      version: "1",
-      modelVersion: "katalog",
-      answer: "Belum ada barang aktif untuk dianalisis.",
-      findings: [],
-    };
+    return catalogReply(
+      subject.text
+        ? "Barang aktif yang dimaksud belum ditemukan. Periksa SKU di Stok & Lokasi, lalu ulangi pertanyaan dengan SKU tersebut."
+        : "Belum ada barang aktif untuk dianalisis.",
+    );
+  if (!job.productId && subject.text && products.length > 1)
+    return catalogReply(
+      "Ada beberapa barang yang cocok. Ulangi pertanyaan dengan salah satu SKU berikut.\n" +
+        products.map((p) => `${p.sku} · ${p.name}`).join("\n"),
+    );
   const rows = await db.$queryRaw<WeeklySales[]>`
     SELECT l."productId", to_char(date_trunc('week', s."paidAt" + interval '7 hours'), 'YYYY-MM-DD') AS week,
            sum(l.quantity)::float8 AS units
       FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
      WHERE s.status = 'PAID' AND l."productId" IN (${Prisma.join(products.map((p) => p.id))})
        AND s."paidAt" < (${target}::date - interval '7 hours') GROUP BY 1, 2`;
-  const prompt = job.prompt ?? "";
   const catalog = products.map((p) => {
     const fields = {
       kode_barang: p.sku,
