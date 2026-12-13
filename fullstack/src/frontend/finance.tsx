@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { useWorkshop } from "./workshop";
 import {
+  DateInput,
   Kpi,
   Button,
   Badge,
@@ -28,7 +29,8 @@ import type { Serialized } from "@/lib/types";
 import type { financeHistory } from "@/backend/history";
 export function Finance() {
   const { data, user, open, revision } = useWorkshop();
-  const [view, setView] = useState("summary");
+  const owner = user.role === "OWNER";
+  const [view, setView] = useState(owner ? "summary" : "ledger");
   const [from, setFrom] = useState(data.today.slice(0, 7) + "-01");
   const [to, setTo] = useState(data.today);
   const [query, setQuery] = useState("");
@@ -87,19 +89,23 @@ export function Finance() {
         aria-label="Ringkasan indikator, geser untuk melihat semua"
       >
         <Kpi
-          label="Total pemasukan"
+          label={owner ? "Total pemasukan" : "Pemasukan saya"}
           value={result.data ? money(income) : "..."}
           caption="Sesuai periode & filter aktif"
           icon={<TrendingUp size={16} />}
         />
         <Kpi
-          label="Total pengeluaran"
+          label={owner ? "Total pengeluaran" : "Pengeluaran saya"}
           value={result.data ? money(expense) : "..."}
-          caption="Termasuk pembelian stok & ongkos"
+          caption={
+            owner
+              ? "Termasuk pembelian stok & ongkos"
+              : "Pengeluaran yang Anda catat"
+          }
           icon={<TrendingDown size={16} />}
         />
         <Kpi
-          label="Arus kas bersih"
+          label={owner ? "Arus kas bersih" : "Mutasi bersih saya"}
           value={result.data ? money(income - expense) : "..."}
           caption="Pemasukan dikurangi pengeluaran"
           icon={<ChartNoAxesCombined size={16} />}
@@ -127,8 +133,7 @@ export function Finance() {
       <div className="filter-bar">
         <div className="filter-label">Periode laporan</div>
         <div className="filter-control">
-          <input
-            type="date"
+          <DateInput
             aria-label="Awal periode keuangan"
             value={from}
             max={to}
@@ -140,8 +145,7 @@ export function Finance() {
           />
         </div>
         <div className="filter-control">
-          <input
-            type="date"
+          <DateInput
             aria-label="Akhir periode keuangan"
             value={to}
             min={from}
@@ -174,7 +178,11 @@ export function Finance() {
         >
           Pilih rentang
         </Button>
-        <div className="finance-method-actions">
+        <div
+          className={
+            owner ? "finance-method-actions" : "cashier-method-actions"
+          }
+        >
           <select
             aria-label="Metode pembayaran laporan"
             value={method}
@@ -190,35 +198,39 @@ export function Finance() {
             <option value="QRIS">QRIS</option>
           </select>
           <Button onClick={resetFilters}>Atur ulang</Button>
-          <Button
-            onClick={() =>
-              open({
-                kind: "export",
-                filters: { from, to, query, kind, method },
-              })
-            }
-          >
-            Unduh laporan
-          </Button>
+          {owner && (
+            <Button
+              onClick={() =>
+                open({
+                  kind: "export",
+                  filters: { from, to, query, kind, method },
+                })
+              }
+            >
+              Unduh laporan
+            </Button>
+          )}
         </div>
       </div>
       <div className="row space-between mb-5 flex-wrap">
-        <div className="tabs">
-          <button
-            className={view === "summary" ? "active" : ""}
-            onClick={() => setView("summary")}
-          >
-            <ChartNoAxesCombined size={14} />
-            Rekap keuangan
-          </button>
-          <button
-            className={view === "ledger" ? "active" : ""}
-            onClick={() => setView("ledger")}
-          >
-            <BookOpen size={14} />
-            Buku kas
-          </button>
-        </div>
+        {owner && (
+          <div className="tabs">
+            <button
+              className={view === "summary" ? "active" : ""}
+              onClick={() => setView("summary")}
+            >
+              <ChartNoAxesCombined size={14} />
+              Rekap keuangan
+            </button>
+            <button
+              className={view === "ledger" ? "active" : ""}
+              onClick={() => setView("ledger")}
+            >
+              <BookOpen size={14} />
+              Buku kas
+            </button>
+          </div>
+        )}
         <select
           aria-label="Jenis arus kas"
           className="max-w-48 text-xs"
@@ -373,7 +385,7 @@ export function Finance() {
       ) : (
         <section className="glass table-card">
           <div className="panel-topline">
-            <h2>Buku kas</h2>
+            <h2>{owner ? "Buku kas" : "Buku kas saya"}</h2>
             <span className="small muted">
               {dateLabel(from)} - {dateLabel(to)}
             </span>
@@ -414,7 +426,11 @@ export function Finance() {
             {result.data && !filtered.length && (
               <Empty
                 title="Belum ada transaksi"
-                text="Ubah filter atau tanggal untuk melihat transaksi lain."
+                text={
+                  owner
+                    ? "Ubah filter atau tanggal untuk melihat transaksi lain."
+                    : "Pilih tanggal lain atau catat transaksi untuk mengisi buku kas Anda."
+                }
               />
             )}
           </div>
@@ -427,7 +443,7 @@ export function Finance() {
         onChange={setPage}
         disabled={result.loading}
       />
-      {data.closes.length > 0 && (
+      {owner && data.closes.length > 0 && (
         <details className="data-note glass p-4">
           <summary>Riwayat penutupan kas</summary>
           <div
@@ -488,16 +504,14 @@ export function Finance() {
           </div>
           <div className="form-grid">
             <Field label="Dari tanggal">
-              <input
-                type="date"
+              <DateInput
                 max={draftTo}
                 value={draftFrom}
                 onChange={(e) => setDraftFrom(e.target.value)}
               />
             </Field>
             <Field label="Sampai tanggal">
-              <input
-                type="date"
+              <DateInput
                 min={draftFrom}
                 value={draftTo}
                 onChange={(e) => setDraftTo(e.target.value)}

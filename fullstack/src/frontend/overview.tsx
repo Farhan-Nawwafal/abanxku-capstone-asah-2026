@@ -4,9 +4,12 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import {
   Boxes,
+  MapPin,
   TrendingUp,
   ReceiptText,
   Wallet,
+  Wrench,
+  UsersRound,
   Search,
   ArrowUpRight,
   Printer,
@@ -16,9 +19,19 @@ import {
   Trash2,
   Plus,
 } from "lucide-react";
+import { workLabels, availability } from "@/lib/service-work";
 import { useWorkshop } from "./workshop";
-import { Kpi, Badge, Button, Empty, Pagination, FormError } from "./ui";
+import {
+  DateInput,
+  Kpi,
+  Badge,
+  Button,
+  Empty,
+  Pagination,
+  FormError,
+} from "./ui";
 import { NotchedPanel } from "./notched-panel";
+import { ServiceWork } from "./mechanics";
 import {
   money,
   compact,
@@ -31,7 +44,45 @@ import type { Sale, Serialized } from "@/lib/types";
 import type { saleHistory } from "@/backend/history";
 import { useQuery } from "./use-query";
 export function OperatingKpis() {
-  const { data, open } = useWorkshop();
+  const { data, open, user } = useWorkshop();
+  if (user.role === "CASHIER") {
+    const active = data.mechanics.filter((m) => m.active);
+    const available = active.filter(
+      ({ workload: w }) => !w.waiting && !w.working && !w.finishing,
+    );
+    return (
+      <div className="kpi-grid" tabIndex={0} aria-label="Ringkasan meja kasir">
+        <Kpi
+          label="Barang tersedia"
+          value={data.products.filter((p) => p.stock > 0).length}
+          caption="Jenis barang yang bisa dijual"
+          icon={<Boxes size={16} />}
+        />
+        <Kpi
+          label="Montir tersedia"
+          value={available.length}
+          caption="Tanpa antrean servis"
+          icon={<Wrench size={16} />}
+        />
+        <Kpi
+          label="Servis hampir selesai"
+          value={active.reduce((n, m) => n + m.workload.finishing, 0)}
+          caption="Siapkan nota untuk pelanggan"
+          icon={<ReceiptText size={16} />}
+        />
+        <Kpi
+          label="Pencatatan kas"
+          value={
+            data.closes.some((c) => c.date === data.today)
+              ? "Ditutup"
+              : "Terbuka"
+          }
+          caption={dateLabel(data.today)}
+          icon={<Wallet size={16} />}
+        />
+      </div>
+    );
+  }
   const todaySummary = data.dailySales.find((s) => s.date === data.today);
   const revenue = todaySummary?.revenue ?? 0;
   const count = todaySummary?.count ?? 0;
@@ -148,10 +199,266 @@ export function OperatingKpis() {
   );
 }
 export function Overview() {
+  const { data, open, user } = useWorkshop();
+  const racks = new Map<string, number>();
+  for (const product of data.products) {
+    racks.set(product.location, (racks.get(product.location) ?? 0) + 1);
+  }
+  const busiestRacks = [...racks]
+    .sort(
+      ([a, countA], [b, countB]) => countB - countA || a.localeCompare(b, "id"),
+    )
+    .slice(0, 3);
+  const lowStock = data.products
+    .filter((p) => p.stock <= p.minStock)
+    .sort((a, b) => a.stock - b.stock || a.name.localeCompare(b.name, "id"));
+  const personal = user.role === "MECHANIC";
+  const mine = personal ? data.mechanics[0] : undefined;
+  const closed = data.closes.some((c) => c.date === data.today);
   return (
     <>
-      <OperatingKpis />
-      <InvoiceList dashboard />
+      {!personal && <OperatingKpis />}
+      <section className="dashboard-shortcuts" aria-label="Akses cepat">
+        <h2>Akses cepat</h2>
+        <div className="dashboard-tools">
+          <article className="glass dashboard-tool">
+            <h3>
+              <MapPin size={18} /> Peta rak stok
+            </h3>
+            {busiestRacks.length ? (
+              <ul className="rack-preview">
+                {busiestRacks.map(([location, count]) => (
+                  <li key={location}>
+                    <button
+                      onClick={() => open({ kind: "rack-map", location })}
+                    >
+                      <MapPin size={16} />
+                      <strong>{location}</strong>
+                      <small>{count} jenis</small>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p>Lokasi akan muncul setelah barang ditempatkan di rak.</p>
+            )}
+            <Button onClick={() => open({ kind: "rack-map" })}>
+              Buka peta rak stok
+            </Button>
+          </article>
+          {personal && mine && (
+            <>
+              <article className="glass dashboard-tool">
+                <h3>
+                  <Wrench size={18} /> Pekerjaan saya
+                </h3>
+                <dl className="cash-preview">
+                  <div>
+                    <dt>Status saat ini</dt>
+                    <dd>{availability(mine.workload)}</dd>
+                  </div>
+                  <div>
+                    <dt>Menunggu dikerjakan</dt>
+                    <dd>{mine.workload.waiting} pekerjaan</dd>
+                  </div>
+                </dl>
+                <Link
+                  className="button secondary"
+                  href={"/montir?montir=" + mine.id + "#pekerjaan"}
+                >
+                  Buka antrean saya
+                </Link>
+              </article>
+              <article className="glass dashboard-tool">
+                <h3>
+                  <Wallet size={18} /> Ongkos saya
+                </h3>
+                <p>{mine.lines.length} baris jasa pada nota lunas hari ini.</p>
+                <Link className="button secondary" href="/montir#ongkos">
+                  Periksa rincian ongkos
+                </Link>
+              </article>
+            </>
+          )}
+          {!personal && (
+            <>
+              <article className="glass dashboard-tool">
+                <h3>
+                  <Boxes size={18} /> Prioritas restok
+                </h3>
+                {lowStock.length ? (
+                  <ul className="stock-preview">
+                    {lowStock.slice(0, 2).map((p) => (
+                      <li key={p.id}>
+                        <button
+                          onClick={() => open({ kind: "receive", product: p })}
+                          aria-label={`Catat barang masuk untuk ${p.name}`}
+                        >
+                          <span>
+                            <strong>{p.name}</strong>
+                            <small>{p.location}</small>
+                          </span>
+                          <b>
+                            {p.stock === 0
+                              ? "Habis"
+                              : `Sisa ${p.stock} ${p.unit}`}
+                          </b>
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p>
+                    {data.products.length
+                      ? "Stok semua barang di atas batas minimum."
+                      : "Belum ada stok yang tercatat."}
+                  </p>
+                )}
+                <Button onClick={() => open({ kind: "notifications" })}>
+                  Lihat stok perlu perhatian ({lowStock.length})
+                </Button>
+              </article>
+              <article className="glass dashboard-tool">
+                <h3>
+                  <Wallet size={18} />{" "}
+                  {user.role === "OWNER" ? "Buku kas" : "Kas saya"}
+                </h3>
+                <dl className="cash-preview">
+                  <div>
+                    <dt>
+                      {user.role === "OWNER"
+                        ? "Saldo tunai tercatat"
+                        : "Mutasi tunai bersih saya"}
+                    </dt>
+                    <dd>{money(data.cashSummary.cashBalance)}</dd>
+                  </div>
+                  <div>
+                    <dt>Kas hari ini</dt>
+                    <dd>{closed ? "Sudah ditutup" : "Terbuka"}</dd>
+                  </div>
+                </dl>
+                {user.role === "OWNER" && !closed && (
+                  <button
+                    className="cash-close-link"
+                    onClick={() => open({ kind: "close-cash" })}
+                  >
+                    Periksa dan tutup kas <ArrowUpRight size={14} />
+                  </button>
+                )}
+                <Button onClick={() => open({ kind: "cash" })}>
+                  Catat transaksi kas
+                </Button>
+              </article>
+              <article className="glass dashboard-tool">
+                <h3>
+                  <Wrench size={18} /> Pekerjaan montir
+                </h3>
+                <dl className="cash-preview">
+                  <div>
+                    <dt>Montir aktif</dt>
+                    <dd>
+                      {data.mechanics.filter((m) => m.active).length} orang
+                    </dd>
+                  </div>
+                  <div>
+                    <dt>Jasa pada nota lunas hari ini</dt>
+                    <dd>
+                      {data.mechanics.reduce(
+                        (n, m) =>
+                          n +
+                          m.lines.reduce((qty, line) => qty + line.quantity, 0),
+                        0,
+                      )}{" "}
+                      jasa
+                    </dd>
+                  </div>
+                </dl>
+                <Link className="button secondary" href="/montir">
+                  {user.role === "OWNER"
+                    ? "Periksa pekerjaan dan ongkos"
+                    : "Lihat pekerjaan montir"}
+                </Link>
+              </article>
+              {user.role === "OWNER" && (
+                <article className="glass dashboard-tool">
+                  <h3>
+                    <TrendingUp size={18} /> Analisis penjualan
+                  </h3>
+                  <dl className="cash-preview">
+                    <div>
+                      <dt>Pendapatan tujuh hari</dt>
+                      <dd>
+                        {money(
+                          data.dailySales.reduce(
+                            (sum, day) => sum + day.revenue,
+                            0,
+                          ),
+                        )}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Nota lunas tujuh hari</dt>
+                      <dd>
+                        {data.dailySales.reduce(
+                          (sum, day) => sum + day.count,
+                          0,
+                        )}
+                      </dd>
+                    </div>
+                  </dl>
+                  <Link
+                    className="cash-close-link"
+                    href="/analisis?tab=bundling"
+                  >
+                    Lihat pasangan barang <ArrowUpRight size={14} />
+                  </Link>
+                  <Link className="button secondary" href="/analisis">
+                    Buka analisis penjualan
+                  </Link>
+                </article>
+              )}
+              <article className="glass dashboard-tool">
+                <h3>
+                  <ReceiptText size={18} /> Meja kasir
+                </h3>
+                <p>Nota terakhir</p>
+                {data.sales[0] ? (
+                  <Link
+                    className="cash-close-link"
+                    href={"/kasir?nota=" + data.sales[0].id}
+                  >
+                    {data.sales[0].number}{" "}
+                    <span>{money(data.sales[0].total)}</span>
+                    <ArrowUpRight size={14} />
+                  </Link>
+                ) : (
+                  <p>Belum ada transaksi.</p>
+                )}
+                <Link className="button secondary" href="/kasir?buat=1">
+                  Mulai transaksi
+                </Link>
+              </article>
+              {user.role === "OWNER" && (
+                <article className="glass dashboard-tool">
+                  <h3>
+                    <UsersRound size={18} /> Tim dan akses
+                  </h3>
+                  <p>
+                    {data.mechanics.length} profil montir tercatat. Kelola akun
+                    kasir, hubungkan profil kerja montir, atau tinjau pendaftar
+                    baru.
+                  </p>
+                  <Link className="button secondary" href="/pengaturan#tim">
+                    Kelola anggota tim
+                  </Link>
+                </article>
+              )}
+            </>
+          )}
+        </div>
+      </section>
+      {personal && mine && <ServiceWork mechanic={mine} />}
+      {!personal && <InvoiceList dashboard />}
     </>
   );
 }
@@ -177,7 +484,13 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
     setPage(1);
   };
 
-  const [selected, setSelected] = useState(params.get("nota") ?? "");
+  const requested = params.get("nota");
+  const [selection, setSelection] = useState({
+    requested,
+    id: requested ?? "",
+  });
+  const selected =
+    selection.requested === requested ? selection.id : (requested ?? "");
   const [mobileDetail, setMobileDetail] = useState(Boolean(params.get("nota")));
   const search = new URLSearchParams({ query, status, page: String(page) });
   if (period === "today") {
@@ -200,7 +513,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
     result.data?.selected ??
     filtered[0];
   const select = (s: Sale) => {
-    setSelected(s.id);
+    setSelection({ requested, id: s.id });
     setMobileDetail(true);
   };
   const copy = async () => {
@@ -244,14 +557,12 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
           >
             <option value="all">Semua tanggal</option>
             <option value="custom">Rentang tanggal</option>
-            <option value="custom">Rentang tanggal</option>
             <option value="today">Hari ini · {dateLabel(data.today)}</option>
           </select>
         </div>
         {period === "custom" && (
           <>
-            <input
-              type="date"
+            <DateInput
               aria-label="Awal periode nota"
               value={from}
               max={to || undefined}
@@ -260,8 +571,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
                 setPage(1);
               }}
             />
-            <input
-              type="date"
+            <DateInput
               aria-label="Akhir periode nota"
               value={to}
               min={from || undefined}
@@ -467,7 +777,25 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
                   <tbody>
                     {sale.lines.map((l) => (
                       <tr key={l.id}>
-                        <td>{l.name}</td>
+                        <td>
+                          {l.name}
+                          {l.kind === "service" && l.mechanicId && (
+                            <small className="service-line-detail">
+                              <Link
+                                href={
+                                  "/montir?montir=" +
+                                  l.mechanicId +
+                                  "#pekerjaan"
+                                }
+                              >
+                                {data.mechanics.find(
+                                  (m) => m.id === l.mechanicId,
+                                )?.name ?? "Montir bertugas"}
+                              </Link>{" "}
+                              · {workLabels[l.progress ?? "PENDING"]}
+                            </small>
+                          )}
+                        </td>
                         <td>{l.quantity}</td>
                         <td>{money(l.subtotal)}</td>
                       </tr>
@@ -506,12 +834,17 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
                     <>
                       {sale.status === "DRAFT" && (
                         <>
-                          <Button
-                            variant="light"
-                            onClick={() => open({ kind: "complete", sale })}
-                          >
-                            Selesaikan
-                          </Button>
+                          {!sale.lines.some(
+                            (l) =>
+                              l.kind === "service" && l.progress !== "DONE",
+                          ) && (
+                            <Button
+                              variant="light"
+                              onClick={() => open({ kind: "complete", sale })}
+                            >
+                              Selesaikan
+                            </Button>
+                          )}
                           <button
                             className="icon-button"
                             aria-label="Batalkan draf"
@@ -523,6 +856,9 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
                       )}
                       <Button
                         variant="light"
+                        disabled={sale.lines.some(
+                          (l) => l.kind === "service" && l.progress !== "DONE",
+                        )}
                         onClick={() => open({ kind: "payment", sale })}
                       >
                         <CreditCard size={16} />

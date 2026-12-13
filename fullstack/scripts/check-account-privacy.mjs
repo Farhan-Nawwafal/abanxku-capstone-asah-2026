@@ -55,6 +55,94 @@ try {
     ).status(),
     201,
   );
+  const sessionCookie = (await owner.cookies()).find(
+    (c) => c.name === "yonk_session",
+  );
+  assert.equal(sessionCookie.expires, -1);
+  const createProfile = await api(owner, "mechanics", "POST", {
+    name: "Montir Tim Uji",
+    specialty: "Mesin",
+    phone: "",
+  });
+  assert.equal(createProfile.status(), 201);
+  const profile = await createProfile.json();
+  const teamPage = await owner.newPage();
+  await teamPage.goto(base + "/login");
+  await expect(teamPage).toHaveURL(base + "/dashboard");
+  await teamPage.goto(base + "/pengaturan#tim");
+  const search = teamPage.getByLabel("Cari anggota tim");
+  await search.fill("Montir Tim Uji");
+  await teamPage.getByRole("button", { name: "Buat akun montir" }).click();
+  const form = teamPage.getByRole("dialog");
+  await expect(form.getByLabel("Profil kerja montir")).toHaveValue(profile.id);
+  const memberEmail = "tim-" + randomUUID() + "@example.test";
+  await form.getByLabel("Email anggota").fill(memberEmail);
+  await form.getByLabel("Kata sandi awal").fill(password);
+  await form.getByRole("button", { name: "Buat akun aktif" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(teamPage.getByText(memberEmail, { exact: true })).toBeVisible();
+  assert.equal(
+    (await api(owner, "mechanics/" + profile.id, "DELETE", {})).status(),
+    409,
+  );
+  const trusted = await browser.newContext();
+  assert.equal(
+    (
+      await api(trusted, "auth/login", "POST", {
+        email: memberEmail,
+        password,
+        remember: true,
+      })
+    ).status(),
+    200,
+  );
+  const persistent = (await trusted.cookies()).find(
+    (c) => c.name === "yonk_session",
+  );
+  assert.ok(
+    persistent.httpOnly && persistent.expires > Date.now() / 1000 + 29 * 86400,
+  );
+  await teamPage
+    .getByRole("button", { name: "Kelola akun Montir Tim Uji", exact: true })
+    .click();
+  await form.getByRole("button", { name: "Ubah identitas" }).click();
+  await form.getByLabel("Nama anggota").fill("Montir Tim Uji Baru");
+  await form.getByRole("button", { name: "Simpan identitas" }).click();
+  await expect(form).toHaveCount(0);
+  assert.equal((await api(trusted, "session")).status(), 401);
+  await trusted.close();
+  await teamPage
+    .getByRole("button", {
+      name: "Kelola akun Montir Tim Uji Baru",
+      exact: true,
+    })
+    .click();
+  await teamPage
+    .getByRole("button", { name: "Hapus akun", exact: true })
+    .click();
+  await form.getByRole("button", { name: "Ya, hapus akun" }).click();
+  await expect(form).toHaveCount(0);
+  await expect(
+    teamPage.getByRole("button", { name: "Buat akun montir" }),
+  ).toBeVisible();
+  assert.equal(
+    (await api(owner, "mechanics/" + profile.id, "DELETE", {})).status(),
+    200,
+  );
+  const cashier = await api(owner, "users", "POST", {
+    name: "Kasir Tim",
+    email: "kasir-" + randomUUID() + "@example.test",
+    role: "CASHIER",
+    password,
+  });
+  assert.equal(cashier.status(), 201);
+  assert.equal(
+    (
+      await api(owner, "users/" + (await cashier.json()).id, "DELETE", {})
+    ).status(),
+    200,
+  );
+  await teamPage.close();
   const accounts = await (await api(owner, "users")).json();
   createdId = accounts.find((u) => u.email === email).id;
   const snapshot = await (await api(owner, "snapshot")).json();
@@ -67,9 +155,10 @@ try {
   for (const width of [1440, 834, 390, 320]) {
     await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
     await page.goto(base + "/pengaturan");
-    await page
-      .getByLabel("Profil montir untuk Montir Demo", { exact: true })
-      .waitFor();
+    const manage = accountCard.getByRole("button", {
+      name: "Kelola akun Montir Demo",
+    });
+    await manage.waitFor();
     const overflow = await page.evaluate(
       () => document.documentElement.scrollWidth - innerWidth,
     );
@@ -82,18 +171,38 @@ try {
       path: `docs/previews/pengaturan-${width}.png`,
       fullPage: true,
     });
+    await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
+    await page.screenshot({
+      path: `docs/previews/pengaturan-tinted-${width}.png`,
+      fullPage: true,
+    });
+    await page.getByRole("button", { name: "Gunakan tema terang" }).click();
+    await manage.click();
+    const access = page.getByRole("dialog", { name: "Kelola akun tim" });
+    await expect(
+      access.getByLabel("Profil montir untuk Montir Demo", { exact: true }),
+    ).toBeVisible();
+    await access
+      .getByLabel("Peran Montir Demo", { exact: true })
+      .selectOption("CASHIER");
+    await access.getByRole("button", { name: "Batal", exact: true }).click();
+    await expect(access).toHaveCount(0);
     report.push({ width, overflow, violations: axe.violations.length });
   }
+  await accountCard
+    .getByRole("button", { name: "Kelola akun Montir Demo" })
+    .click();
   await page
     .getByLabel("Profil montir untuk Montir Demo", { exact: true })
     .selectOption(mechanic.id);
   await expect(accountCard).toHaveCount(1);
-  await accountCard
+  await page
+    .getByRole("dialog")
     .getByRole("button", { name: "Setujui akun", exact: true })
     .click();
-  await expect(
-    accountCard.getByRole("button", { name: "Simpan akses akun" }),
-  ).toBeVisible();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(accountCard.getByText("Aktif", { exact: true })).toBeVisible();
   const linked = (await (await api(owner, "users")).json()).find(
     (u) => u.id === createdId,
   );
@@ -106,8 +215,17 @@ try {
   const staffPage = await staff.newPage();
   staffPage.on("pageerror", (error) => errors.push(error.message));
   await staffPage.goto(base + "/montir");
-  await expect(staffPage.locator(".master-row")).toHaveCount(1);
-  await expect(staffPage.locator(".master-row")).toContainText(mechanic.name);
+  await expect(
+    staffPage.getByRole("heading", {
+      name: "Ongkos saya",
+      level: 2,
+      exact: true,
+    }),
+  ).toBeVisible();
+  await expect(staffPage.locator("#ongkos")).toContainText(mechanic.name);
+  await expect(
+    staffPage.getByRole("textbox", { name: "Cari montir" }),
+  ).toHaveCount(0);
   // Active mechanics cannot be detached from their own profile.
   assert.equal(
     (

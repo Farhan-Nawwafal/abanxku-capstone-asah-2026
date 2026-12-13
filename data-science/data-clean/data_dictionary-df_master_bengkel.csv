@@ -1,0 +1,19 @@
+Nama Kolom,Tipe Data,Deskripsi,Contoh Nilai
+detail_id,String,ID unik untuk satu baris detail transaksi.,423068db-68c4-4395-a9bf-e106028de205
+transaksi_id,String,ID transaksi yang menghubungkan data dengan tabel transaksi.,866c90a6-c069-4bec-ab73-eae91ef1d496
+tanggal,Datetime,"Tanggal transaksi, aktivitas, atau pencatatan sesuai tabel asal.",2024-01-01 0:00:00
+nama_pelanggan,String,Nama pelanggan yang tercatat pada transaksi.,Wati Sari
+status_transaksi,String,Status transaksi yang ditampilkan pada data master gabungan.,selesai
+barang_id,String,ID barang yang menghubungkan record dengan data barang.,7a71304b-7b98-4bfa-aa66-fa9aa373cf22
+kode_barang,String,Kode unik atau kode inventaris barang.,BRG-094
+nama_item,String,Nama barang atau jasa yang tercantum pada detail transaksi.,kampas otomatis vario
+jenis_item,String,"Penanda jenis item pada transaksi, misalnya barang atau jasa.",barang
+kategori,String,"Kategori barang atau jenis pengeluaran, sesuai tabel asal.",Cvt
+lokasi_rak,String,Lokasi atau posisi penyimpanan barang pada rak.,Rak A-1
+jumlah,Integer,Kuantitas barang atau jumlah unit yang tercatat.,3
+harga_beli,Integer,Harga perolehan atau harga beli barang.,175000
+harga_jual,Integer,Harga jual barang kepada pelanggan.,252000
+subtotal,Integer,Nilai subtotal untuk item.,756000
+estimasi_profit_kotor,Integer,Estimasi keuntungan kotor dari item berdasarkan nilai pada dataset.,231000
+stok_awal,Integer,Jumlah stok awal barang yang tercatat.,3
+stok_minimum,Integer,Batas minimum stok sebagai acuan pemantauan persediaan.,2

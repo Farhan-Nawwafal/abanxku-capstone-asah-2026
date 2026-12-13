@@ -14,28 +14,23 @@ export function SplashScreen() {
       aria-live="polite"
       aria-label="Menyiapkan YONK JAYA"
     >
-      <div className="splash-card glass">
-        <div className="splash-brand">
-          <span className="splash-mark" aria-hidden="true">
-            YJ
-          </span>
-          <span>YONK JAYA</span>
-        </div>
-        <div className="splash-art">
-          <Image
-            src="/hero-dashboard.png"
-            alt=""
-            width={512}
-            height={512}
-            sizes="(max-width: 600px) 70vw, 300px"
-            priority
-          />
-        </div>
-        <strong className="splash-title">Stok rapi. Bengkel lancar.</strong>
-        <p>Menyiapkan ruang kerja Anda…</p>
-        <div className="splash-progress" aria-hidden="true">
-          <span />
-        </div>
+      <div className="splash-art" aria-hidden="true">
+        <Image
+          src="/hero-dashboard.png"
+          alt=""
+          width={500}
+          height={500}
+          sizes="(max-width: 640px) 64vw, 450px"
+          preload
+        />
+        <span className="splash-lens" />
+        <span className="splash-droplet" />
+      </div>
+      <div className="splash-wordmark">
+        <span className="splash-brand">Terus Jaya Motor</span>
+        <strong className="splash-title">Yonk <em>Jaya</em></strong>
+        <span className="splash-caption">Membuka ruang kerja bengkel…</span>
+        <div className="splash-progress" aria-hidden="true"><span /></div>
       </div>
     </div>
   );

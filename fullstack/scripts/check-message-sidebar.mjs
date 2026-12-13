@@ -40,10 +40,11 @@ try {
     for (const width of [1440, 834, 390, 320]) {
       await page.setViewportSize({ width, height: 844 });
       const trigger = page.getByRole("button", {
-        name: "Buka pesan bengkel",
+        name: "Buka asisten bengkel",
       });
-      await trigger.click();
-      const inbox = page.getByRole("dialog", { name: "Pesan bengkel" });
+      const bell = page.getByRole("button", { name: /^Notifikasi:/ });
+      await bell.click();
+      const inbox = page.getByRole("dialog", { name: "Pemberitahuan" });
       await expect(
         inbox.getByRole("region", { name: "Stok perlu perhatian" }),
       ).toBeInViewport();
@@ -64,7 +65,9 @@ try {
         path: `${previews}/message-sidebar-${theme}-${width}.png`,
         caret: "initial",
       });
-      await inbox.getByRole("button", { name: "Tanya asisten" }).click();
+      await page.keyboard.press("Escape");
+      await expect(bell).toBeFocused();
+      await trigger.click();
       const dialog = page.getByRole("dialog", { name: "Asisten bengkel" });
       const stock = dialog.getByRole("region", {
         name: "Stok perlu perhatian",
@@ -143,8 +146,7 @@ try {
   }
   // Error path uses a simulated network response, never a fake success reply.
   await page.setViewportSize({ width: 390, height: 420 });
-  await page.getByRole("button", { name: "Buka pesan bengkel" }).click();
-  await page.getByRole("button", { name: "Tanya asisten" }).click();
+  await page.getByRole("button", { name: "Buka asisten bengkel" }).click();
   const dialog = page.getByRole("dialog");
   await expect(dialog.getByRole("textbox")).toBeInViewport();
   await expect(

@@ -56,6 +56,11 @@ try {
         assert.equal(await page.locator(".chart-grid > *").count(), 8);
       }
       if (route === "dashboard" || route === "kasir") {
+        await page.locator(".master-row").first().waitFor();
+        await page
+          .getByText("Memuat daftar nota…", { exact: true })
+          .first()
+          .waitFor({ state: "hidden" });
         const bars = await page.locator(".mini-bar").evaluateAll(nodes =>
           nodes.map(node => ({value: Number(node.title.replace(/[^0-9]/g, "")), opacity: Number(getComputedStyle(node).opacity)})));
         assert.equal(bars.length, 7);

@@ -1,6 +1,63 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { createServer } from "node:http";
 import { analytics } from "../src/backend/analytics";
+import { keyInsight } from "../src/backend/key-insights";
+
+test("layanan AE menerima agregat sesuai filter dan membedakan hasil model dari gangguan", async (t) => {
+  const previous = process.env.MODEL_SERVICE_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  const filters = {
+    source: "historical",
+    from: "2024-01-01",
+    to: "2024-01-31",
+    category: "Oli",
+  };
+  delete process.env.MODEL_SERVICE_URL;
+  await assert.rejects(keyInsight(filters), { status: 503 });
+
+  const requestBody: Record<string, unknown>[] = [];
+  let url = "",
+    method = "",
+    fail = false;
+  const model = createServer(async (request, response) => {
+    url = request.url ?? "";
+    method = request.method ?? "";
+    const chunks: Buffer[] = [];
+    for await (const chunk of request) chunks.push(chunk);
+    requestBody.push(JSON.parse(Buffer.concat(chunks).toString()));
+    response.writeHead(fail ? 503 : 200, {
+      "Content-Type": "application/json",
+    });
+    response.end(
+      JSON.stringify({
+        paragraf: "Pendapatan tertinggi berasal dari **Oli**.",
+        sumber_teks: "fallback",
+      }),
+    );
+  });
+  await new Promise<void>((resolve) => model.listen(0, "127.0.0.1", resolve));
+  t.after(() => new Promise<void>((resolve) => model.close(() => resolve())));
+  const address = model.address();
+  assert.ok(address && typeof address === "object");
+  process.env.MODEL_SERVICE_URL = `http://127.0.0.1:${address.port}`;
+  const result = await keyInsight(filters);
+  assert.equal(result.sumber_teks, "fallback");
+  assert.equal(method, "POST");
+  assert.equal(url, "/generate/key-insights");
+  const expected = await analytics(filters);
+  assert.equal(requestBody[0].transaksi, expected.transactions);
+  assert.equal(requestBody[0].pendapatan, expected.revenue);
+  assert.deepEqual(requestBody[0].pendapatan_kategori, [
+    { name: "Oli", value: expected.revenue },
+  ]);
+  fail = true;
+  await assert.rejects(keyInsight(filters), { status: 503 });
+});
+
 test("enam KPI historis cocok dengan PDF dan PNG DS", async () => {
   const r = await analytics({
     source: "historical",

@@ -100,7 +100,11 @@ export async function processModelJob() {
       });
     });
   } catch (error) {
-    console.log(error);
+    console.warn("Model job failed", {
+      jobId: job.id,
+      attempt: job.attempts,
+      kind: error instanceof Error ? error.name : "Error",
+    });
     await db.$transaction(async (tx) => {
       await setSystemActor(tx);
       await tx.modelJob.updateMany({

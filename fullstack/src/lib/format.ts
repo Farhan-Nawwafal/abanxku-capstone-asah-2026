@@ -1,9 +1,9 @@
-export const money = (value: number) =>
-  new Intl.NumberFormat("id-ID", {
-    style: "currency",
-    currency: "IDR",
-    maximumFractionDigits: 0,
-  }).format(value);
+const rupiah = new Intl.NumberFormat("id-ID", {
+  style: "currency",
+  currency: "IDR",
+  maximumFractionDigits: 0,
+});
+export const money = (value: number) => rupiah.format(value).replace(/\s+/gu, "");
 export const compact = (value: number) =>
   new Intl.NumberFormat("id-ID", {
     notation: "compact",

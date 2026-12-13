@@ -52,6 +52,7 @@ enum SaleLineKind {
 enum ServiceProgress {
   PENDING
   IN_PROGRESS
+  FINISHING
   DONE
 }
 
@@ -270,7 +271,7 @@ model WorkshopSettings {
   announcement  String   @default("")
   invoiceFooter String   @default("Terima kasih telah mempercayakan kendaraan Anda kepada kami.")
   closingTime   String   @default("17:00")
-  streamlitUrl  String   @default("https://dashboard-bengkel-terus-jaya.streamlit.app/")
+  streamlitUrl  String   @default("https://dashboard-bengkel-terus-jaya-motor.streamlit.app/")
   updatedAt     DateTime @updatedAt
 }
 
@@ -330,6 +331,7 @@ model CashEntry {
   purchaseMovement   StockMovement? @relation(fields: [purchaseMovementId], references: [id], onDelete: Restrict)
   createdAt          DateTime       @default(now())
 
+  @@index([recordedById, date])
   @@index([date, kind])
   @@index([method, date])
   @@index([date, createdAt, id])

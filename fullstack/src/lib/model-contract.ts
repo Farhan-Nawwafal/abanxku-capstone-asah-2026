@@ -42,7 +42,7 @@ export const assistantPrompts = {
   CASHIER: [
     "Barang apa yang perlu dipesan kembali?",
     "Bantu cek lokasi sparepart",
-    "Ringkas nota dan kas hari ini",
+    "Ringkas nota dan kas saya hari ini",
   ],
   MECHANIC: [
     "Bantu cek lokasi sparepart",

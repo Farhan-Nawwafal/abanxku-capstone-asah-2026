@@ -233,13 +233,13 @@ export function AuthScreen({
                         {
                           value: "CASHIER",
                           name: "Kasir",
-                          text: "Stok & transaksi",
+                          text: "Stok, nota, antrean servis, dan kas saya",
                           icon: <UserRound size={15} />,
                         },
                         {
                           value: "MECHANIC",
                           name: "Montir",
-                          text: "Lokasi & pekerjaan",
+                          text: "Lokasi barang, tugas servis, dan ongkos saya",
                           icon: <Wrench size={15} />,
                         },
                       ].map((r) => (
@@ -330,7 +330,7 @@ export function AuthScreen({
                         checked={form.remember}
                         onChange={(e) => field("remember", e.target.checked)}
                       />
-                      Ingat saya selama 7 hari
+                      Tetap masuk 30 hari di perangkat pribadi
                     </label>
                     <Link className="text-link" href="/forgot-password">
                       Lupa kata sandi?

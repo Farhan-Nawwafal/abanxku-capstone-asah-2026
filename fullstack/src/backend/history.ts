@@ -33,7 +33,10 @@ export function cashWhere(filter: CashFilter): Prisma.CashEntryWhereInput {
   };
 }
 
-export async function financeHistory(query: Record<string, string>) {
+export async function financeHistory(
+  query: Record<string, string>,
+  recordedById?: string,
+) {
   const filter = cashFilterSchema.parse(query);
   const page = pageSchema.parse(query.page);
   const period = z
@@ -45,7 +48,7 @@ export async function financeHistory(query: Record<string, string>) {
     .regex(/^(?:auto|\d{4}(?:-\d{2}(?:-\d{2})?)?)?$/)
     .default("")
     .parse(query.group);
-  const where = cashWhere(filter);
+  const where = { ...cashWhere(filter), ...(recordedById && { recordedById }) };
   return db.$transaction(
     async (tx) => {
       const buckets = await tx.cashEntry.groupBy({
