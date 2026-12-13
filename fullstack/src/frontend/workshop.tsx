@@ -43,7 +43,7 @@ import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { initials, dateLabel } from "@/lib/format";
 import { streamlitOrigin } from "@/lib/streamlit";
-import { Button, Modal, Badge } from "./ui";
+import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
 import { Inventory } from "./inventory";
@@ -556,7 +556,11 @@ export function Workshop({
           Lainnya
         </button>
       </nav>
-      {modal && <BusinessModals request={modal} />}
+      {modal && (
+        <ModalSequence>
+          <BusinessModals request={modal} />
+        </ModalSequence>
+      )}
       {modal?.kind === "streamlit" &&
         module === "analisis" &&
         user.role === "OWNER" && (

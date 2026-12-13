@@ -9,6 +9,8 @@ import { modelOrigin } from "../src/backend/model-service";
 
 test("pekan target memakai Senin dan delapan pekan lengkap dari yang terlama", () => {
   assert.equal(targetWeek("2026-12-06"), "2026-11-30");
+  assert.equal(targetWeek("2026-12-31", 1), "2027-01-04");
+  assert.equal(targetWeek("2026-01-05", -1), "2025-12-29");
   const result = salesFeatures(
     [
       { productId: "p", week: "2026-09-28", units: 3 },

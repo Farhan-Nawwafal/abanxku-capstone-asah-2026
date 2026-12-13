@@ -10,7 +10,7 @@ import { analytics } from "../src/backend/analytics";
 import { saleHistory, financeHistory } from "../src/backend/history";
 import { inbox, markNotificationsRead } from "../src/backend/notifications";
 import { processModelJob } from "../src/backend/model-worker";
-import { runStockModel } from "../src/backend/stock-model";
+import { runStockModel, targetWeek } from "../src/backend/stock-model";
 import { assistantRequest, assistantResult } from "../src/backend/model-jobs";
 import { modelOutputSchema } from "../src/lib/model-contract";
 import { withRowActor } from "../src/backend/row-access";
@@ -1045,4 +1045,125 @@ test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan"
     owner,
   );
   assert.equal(distinct.sku, "KODE-ARSIP");
+});
+
+test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan target", async (t) => {
+  const insert = (sku: string, name: string, stock: number) =>
+    service.createProduct(
+      {
+        sku,
+        name,
+        category: "Oli",
+        unit: "pcs",
+        stock,
+        minStock: 0,
+        buyPrice: 100,
+        sellPrice: 300,
+        location: "Uji",
+      },
+      owner,
+    );
+  await insert("QA_SUB_01", "Oli Atlas 0.8", 90);
+  await insert("QA-SUB-02", "Oli Atlas 1.0", 80);
+  await insert("QA-BRAKE", "Rem cakram", 50);
+  await insert("QA-DIRECTION", "Rem cakram depan", 85);
+  const archived = await insert("QA_ARCH", "Oli Atlas 0.6", 0);
+  await service.archiveProduct(archived.id, owner);
+  for (let i = 0; i < 5; i++) await insert(`QA-LOW-${i}`, `Produk uji ${i}`, 0);
+  const previous = process.env.MODEL_SERVICE_URL;
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  const requests: { kode_barang: string; tanggal_target: string }[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: unknown, init: RequestInit) => {
+      const input = JSON.parse(String(init.body));
+      requests.push(input);
+      return Response.json({
+        ...input,
+        minggu_target: input.tanggal_target,
+        model: "AE-uji",
+        prediksi_permintaan_minggu_depan: 3,
+        probabilitas_laris: 0.5,
+        laris: true,
+      });
+    },
+  );
+  for (const prompt of [
+    "Berapa permintaan SKU:qa_sub_01 pekan ini?",
+    "Apakah Oli Atlas 0.8 laris pekan lalu?",
+    'Apa prediksi permintaan untuk "Atlas 0.8"?',
+  ]) {
+    const result = await runStockModel({ prompt });
+    assert.equal(result.modelVersion, "AE-uji");
+    assert.match(result.answer, /Oli Atlas 0\.8/);
+  }
+  assert.deepEqual(
+    requests.map((x) => x.kode_barang),
+    Array(3).fill("QA_SUB_01"),
+  );
+  assert.deepEqual(
+    requests.map((x) => x.tanggal_target),
+    [targetWeek(today), targetWeek(today, -1), targetWeek(today)],
+  );
+  const ambiguous = await runStockModel({
+    prompt: "Berapa permintaan oli Atlas?",
+  });
+  assert.match(ambiguous.answer, /QA_SUB_01/);
+  assert.match(ambiguous.answer, /QA-SUB-02/);
+  assert.doesNotMatch(ambiguous.answer, /QA_ARCH/);
+  for (const prompt of [
+    "Permintaan SKU QA_ARCH",
+    "Permintaan SKU QA_SUB_99",
+    'Permintaan "%"',
+    "Restok pekan lalu",
+    "Prediksi permintaan pekan depan",
+  ]) {
+    const result = await runStockModel({ prompt });
+    assert.equal(result.modelVersion, "katalog");
+    assert.deepEqual(result.findings, []);
+    if (prompt.endsWith("pekan depan"))
+      assert.ok(result.answer.includes(targetWeek(today, 1)));
+  }
+  assert.equal(requests.length, 3);
+  await runStockModel({
+    prompt: "Berapa prediksi permintaan barang pekan ini?",
+  });
+  assert.equal(requests.length, 8);
+  assert.ok(requests.slice(3).every((x) => x.kode_barang !== "QA_SUB_01"));
+  await runStockModel({ prompt: "Permintaan rem cakram depan pekan ini?" });
+  assert.equal(requests.at(-1)?.kode_barang, "QA-DIRECTION");
+
+  const actor = await db.user.findUniqueOrThrow({ where: { id: owner } });
+  const queued = await assistantRequest(
+    actor,
+    "Berapa permintaan SKU QA_SUB_01?",
+  );
+  assert.equal(queued.mode, "queued");
+  assert.ok(queued.jobId);
+  assert.equal(await processModelJob(), true);
+  const completed = await assistantResult(owner, queued.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.match(
+    modelOutputSchema.parse(completed.output).answer,
+    /Oli Atlas 0\.8/,
+  );
+  assert.equal(requests.at(-1)?.kode_barang, "QA_SUB_01");
+  delete process.env.MODEL_SERVICE_URL;
+  const executable = process.env.MODEL_EXECUTABLE;
+  delete process.env.MODEL_EXECUTABLE;
+  try {
+    const offline = await assistantRequest(
+      actor,
+      "Berapa permintaan oli pekan ini?",
+    );
+    assert.equal(offline.mode, "fallback");
+    assert.match(offline.answer, /Model stok belum terhubung/);
+  } finally {
+    if (executable !== undefined) process.env.MODEL_EXECUTABLE = executable;
+  }
 });

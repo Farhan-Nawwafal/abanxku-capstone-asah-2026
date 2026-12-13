@@ -299,6 +299,25 @@ try {
   await expect(
     dialog.getByRole("button", { name: "Periksa barang" }),
   ).toBeDisabled();
+  const receiveExisting = dialog.getByRole("button", {
+    name: "Catat barang masuk",
+  });
+  await receiveExisting.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    dialog.getByRole("heading", { name: "Catat barang masuk" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Tutup dialog" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  const addProduct = page.getByRole("button", {
+    name: "Tambah barang",
+    exact: true,
+  });
+  await expect(addProduct).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(codeSelect).toBeEnabled();
   await codeSelect.selectOption(":custom");
   await dialog.getByLabel("Kode barang baru").fill("QA-001");
   await dialog.getByLabel("Nama barang").fill("Oli pengujian UI");
