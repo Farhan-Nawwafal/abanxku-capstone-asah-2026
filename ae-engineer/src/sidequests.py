@@ -181,7 +181,7 @@ def unseen_items_check(ds: pd.DataFrame, reg_name: str, test_start: str, n_split
 
 
 def bootstrap_rmse_diff(te: pd.DataFrame, pred, const_pred, n_boot: int = 2000, seed: int = SEED) -> dict:
-    """CI 95% untuk (RMSE model - RMSE konstanta), resampling per MINGGU (galat antar-barang ssepekan berkorelasi)."""
+    """CI 95% untuk (RMSE model - RMSE konstanta), resampling per MINGGU (galat antar-barang sepekan berkorelasi)."""
     y = te["demand"].to_numpy()
     se_m, se_c = (y - np.asarray(pred)) ** 2, (y - np.asarray(const_pred)) ** 2
     wk = te["week_start"].to_numpy()
