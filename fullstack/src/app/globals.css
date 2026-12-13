@@ -4180,3 +4180,33 @@ label {
   border: 0;
   border-radius: 12px;
 }
+.product-form[hidden] {
+  display: none;
+}
+.product-review-heading,
+.product-review dd {
+  overflow-wrap: anywhere;
+}
+.product-review {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 1rem;
+  margin-block: 1.25rem;
+}
+.product-review > div {
+  padding: 0.875rem 1rem;
+  background: var(--accent-soft);
+  border-radius: 1rem;
+}
+.product-review dt {
+  font-size: 0.8125rem;
+  color: var(--muted);
+}
+.product-review dd {
+  margin: 0.25rem 0 0;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+.product-review > div:last-child {
+  grid-column: 1 / -1;
+}

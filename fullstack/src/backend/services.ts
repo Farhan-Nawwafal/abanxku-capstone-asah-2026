@@ -6,6 +6,7 @@ import { dailyWage, totals } from "../lib/business";
 import {
   saleSchema,
   productSchema,
+  editProductSchema,
   movementSchema,
   cashSchema,
   mechanicSchema,
@@ -57,9 +58,26 @@ async function audit(
   });
   await publishOperationalEvent(tx, event);
 }
+export async function productCodes() {
+  const products = await db.product.findMany({
+    select: { sku: true },
+    orderBy: { sku: "asc" },
+  });
+  return { codes: products.map((product) => product.sku) };
+}
+async function checkProductCode(tx: Tx, sku: string, currentId?: string) {
+  const matches = await tx.$queryRaw<{ id: string }[]>`
+    SELECT id FROM "Product" WHERE lower(sku) = lower(${sku})
+    ${currentId ? Prisma.sql`AND id <> ${currentId}` : Prisma.empty}
+    LIMIT 1
+  `;
+  if (matches.length)
+    throw new AppError("Kode barang sudah digunakan. Pilih kode lain.", 409);
+}
 export async function createProduct(input: unknown, userId: string) {
   const data = productSchema.parse(input);
   return transaction(async (tx) => {
+    await checkProductCode(tx, data.sku);
     const product = await tx.product.create({ data });
     await tx.stockMovement.create({
       data: {
@@ -79,11 +97,12 @@ export async function updateProduct(
   input: unknown,
   userId: string,
 ) {
-  const { stock: _stock, ...data } = productSchema.parse(input);
+  const { stock: _stock, ...data } = editProductSchema.parse(input);
   void _stock;
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old || !old.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (old.sku !== data.sku) await checkProductCode(tx, data.sku, id);
     const product = await tx.product.update({ where: { id }, data });
     if (old.location !== data.location)
       await tx.stockMovement.create({

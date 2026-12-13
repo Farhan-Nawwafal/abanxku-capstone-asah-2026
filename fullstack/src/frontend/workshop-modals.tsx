@@ -18,6 +18,7 @@ import {
   Info,
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
+import { ProductModal } from "./product-modal";
 import { StockAttention } from "./stock-attention";
 import {
   DateInput,
@@ -97,15 +98,7 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
   const { data, user, close } = useWorkshop();
   const { kind, product, sale, mechanic } = request;
   if (kind === "product")
-    return (
-      <Modal
-        title={product ? "Ubah barang" : "Tambah barang baru"}
-        description="Informasi yang jelas membantu tim menemukan sparepart lebih cepat."
-        onClose={close}
-      >
-        <ProductForm product={product} />
-      </Modal>
-    );
+    return <ProductModal key={product?.id ?? "new"} product={product} />;
   if (kind === "receive" && product)
     return (
       <Modal
@@ -434,175 +427,6 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       </Modal>
     );
   return null;
-}
-function ProductForm({ product }: { product?: Product }) {
-  const { data } = useWorkshop();
-  const categories = [
-    ...new Set(
-      data.products
-        .map((item) => item.category)
-        .concat(product?.category ?? [])
-        .filter(Boolean),
-    ),
-  ].sort((a, b) => a.localeCompare(b, "id"));
-  const [category, setCategory] = useState(product?.category ?? "");
-  const [custom, setCustom] = useState(!categories.length);
-  const [buy, setBuy] = useState(product?.buyPrice ?? 0);
-  const [sell, setSell] = useState(product?.sellPrice ?? 0);
-  return (
-    <ActionForm
-      label={product ? "Simpan perubahan" : "Simpan barang"}
-      action={(f) =>
-        api(
-          product ? `products/${product.id}` : "products",
-          product ? "PATCH" : "POST",
-          values(f),
-        )
-      }
-    >
-      <fieldset className="form-section">
-        <legend>01 · INFORMASI BARANG</legend>
-        <div className="form-grid">
-          <Field label="Kode barang">
-            <input
-              name="sku"
-              required
-              maxLength={40}
-              defaultValue={product?.sku}
-              placeholder="BRG-001"
-              pattern="[a-zA-Z0-9_-]+"
-            />
-          </Field>
-          <Field label="Nama barang">
-            <input
-              name="name"
-              required
-              maxLength={120}
-              defaultValue={product?.name}
-              placeholder="Nama sparepart"
-            />
-          </Field>
-          <Field label="Kategori">
-            <select
-              required
-              value={custom ? "__new" : category}
-              name={custom ? undefined : "category"}
-              onChange={(event) => {
-                setCustom(
-                  event.target.selectedIndex ===
-                    event.target.options.length - 1,
-                );
-                setCategory(event.target.value);
-              }}
-            >
-              <option value="" disabled>
-                Pilih kategori
-              </option>
-              {categories.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-              <option value="__new">Tambah kategori baru...</option>
-            </select>
-          </Field>
-          {custom && (
-            <Field label="Nama kategori baru">
-              <input
-                required
-                name="category"
-                maxLength={60}
-                placeholder="Nama kategori"
-              />
-            </Field>
-          )}
-          <Field label="Satuan">
-            <select name="unit" defaultValue={product?.unit ?? "pcs"}>
-              {["pcs", "botol", "set", "liter", "pasang"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>02 · HARGA</legend>
-        <div className="form-grid">
-          <Field label="Harga beli / modal (Rp)">
-            <input
-              name="buyPrice"
-              type="number"
-              required
-              min="0"
-              max="1000000000"
-              value={buy}
-              onChange={(e) => setBuy(Number(e.target.value))}
-            />
-          </Field>
-          <Field label="Harga jual (Rp)">
-            <input
-              name="sellPrice"
-              type="number"
-              required
-              min="0"
-              max="1000000000"
-              value={sell}
-              onChange={(e) => setSell(Number(e.target.value))}
-            />
-          </Field>
-        </div>
-        <p className="small muted mt-3">
-          Margin kotor per unit:{" "}
-          {sell
-            ? (((sell - buy) / sell) * 100).toFixed(1).replace(".", ",")
-            : "0"}
-          % · {money(sell - buy)}
-        </p>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>03 · STOK & LOKASI</legend>
-        <div className="form-grid">
-          <Field
-            label={product ? "Stok saat ini" : "Stok awal"}
-            hint={
-              product ? "Gunakan Barang masuk untuk menambah stok." : undefined
-            }
-          >
-            <input
-              name="stock"
-              type="number"
-              required
-              min="0"
-              max="1000000"
-              defaultValue={product?.stock ?? 0}
-              readOnly={!!product}
-            />
-          </Field>
-          <Field label="Batas minimum">
-            <input
-              name="minStock"
-              type="number"
-              required
-              min="0"
-              max="100000"
-              defaultValue={product?.minStock ?? 5}
-            />
-          </Field>
-          <div className="field-full">
-            <Field label="Lokasi penyimpanan">
-              <input
-                name="location"
-                required
-                maxLength={60}
-                defaultValue={product?.location}
-                placeholder="Contoh: Rak A-2"
-              />
-            </Field>
-          </div>
-        </div>
-      </fieldset>
-    </ActionForm>
-  );
 }
 function ReceiveForm({ product }: { product: Product }) {
   const { data } = useWorkshop();

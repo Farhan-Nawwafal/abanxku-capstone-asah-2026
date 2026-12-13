@@ -1,6 +1,6 @@
 # Memasang dasbor transaksi untuk tim Data Science
 
-Setelah pemasangan, kasir cukup melunasi nota di YONK JAYA. Next.js menyimpan pembayaran ke PostgreSQL. Selama dasbor Streamlit terbuka, aplikasi membaca ulang ringkasan setiap 15 detik. Tab Analisis di Next.js juga memperbarui angka saat menerima pemberitahuan transaksi. Pilih periode WIB yang sama saat membandingkan keduanya.
+Saat pengguna menyimpan barang di YONK JAYA, laporan **Persediaan saat ini** di Streamlit membaca jumlah, harga, dan nilai stok dari PostgreSQL pada siklus berikutnya. Laporan ini diperbarui setiap dua detik selama terbuka. Laporan **Kinerja penjualan** membaca ringkasan nota lunas setiap 15 detik. Pilih periode WIB yang sama saat membandingkan penjualan dengan halaman Analisis di Next.js.
 
 Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim DS adalah `Maharani87/dashboard-bengkel`, dengan berkas utama `app.py` di akar repositori. Versi awal dari ZIP tim membaca CSV. Pengelola mengganti pembaca CSV dengan aplikasi di paket integrasi untuk mengaktifkan pembacaan transaksi.
 
@@ -32,7 +32,7 @@ Repositori sistem utama adalah `alzakki624-afk/yonk-jaya`. Repositori dasbor tim
    ```
 
    Buat login cukup sekali. Untuk login khusus baca yang sudah ada, gunakan nama tersebut pada pemberian izin dan di konfigurasi. Masukkan kata sandi saat psql memintanya. Pengelola menyerahkan URL koneksi melalui pengelola rahasia tim. Akun ini hanya memerlukan akses pelaporan. Simpan kredensial migrasi dan akun administrator di server.
-4. Sebagai akun pembaca, periksa `SELECT count(*) FROM workshop_reporting.sales_hourly;`. Hasil **0** berarti kueri berhasil dan basis data belum memiliki ringkasan nota lunas. Pengelola juga memastikan email Google penguji telah terdaftar sebagai **Pemilik** atau **Kasir** aktif di aplikasi bengkel.
+4. Sebagai akun pembaca, jalankan `SELECT count(*) FROM workshop_reporting.sales_hourly;` dan `SELECT count(*) FROM workshop_reporting.inventory;`. Keduanya harus mengembalikan angka, termasuk nol bila datanya masih kosong. Pastikan email Google penguji terdaftar sebagai **Pemilik** aktif di aplikasi bengkel.
 
 ## 3. Siapkan login Google untuk pengelola dasbor
 
@@ -72,10 +72,13 @@ Pengguna masuk melalui Google karena aplikasi Streamlit berada pada domain terse
 
 ## 6. Buktikan satu transaksi sampai ke dasbor
 
+Untuk memeriksa stok terlebih dahulu, buka **Persediaan saat ini** sebagai pemilik. Di lingkungan uji, tambahkan SKU baru dengan stok lima, harga beli Rp1.000 dan harga jual Rp3.000 pada YONK JAYA. Setelah disimpan, periksa baris SKU tersebut pada pembaruan berikutnya. Nilai stoknya Rp5.000. Gunakan SKU ini pada uji penjualan di bawah.
+
 1. Masuk sebagai Pemilik aktif. Buka halaman Analisis YONK JAYA dengan sumber **Operasional**, dan buka Streamlit. Pada keduanya pilih periode yang mencakup hari pembayaran dalam WIB. Catat pendapatan, jumlah nota lunas, dan unit terjual.
 2. Di **lingkungan uji**, buat satu nota berisi dua unit barang seharga Rp3.000 per unit tanpa diskon. Simpan sebagai draf. Ketiga indikator penjualan masih sama.
 3. Lunasi nota sejumlah Rp6.000. Pada aplikasi, tunggu pembaruan langsung. Pada Streamlit, biarkan halaman aktif selama satu siklus pembaruan, sekitar 15 detik.
 4. Cocokkan selisih dengan urutan berikut: **pendapatan +Rp6.000, nota lunas +1, dan unit terjual +2**. Gunakan rentang tenang tanpa penjualan lain untuk pemeriksaan tersebut. Catat waktu uji, lingkungan, dan hasil pengamatan untuk logbook tim. Montir dan akun yang dinonaktifkan tidak mendapat akses laporan.
+5. Buka kembali **Persediaan saat ini**. Setelah pelunasan dua unit tersebut, SKU uji menyisakan tiga unit dengan nilai stok Rp3.000.
 
 ## Jika hasilnya berbeda
 

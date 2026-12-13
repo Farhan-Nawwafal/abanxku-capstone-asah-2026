@@ -617,6 +617,9 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
              workshop_reporting.can_view('unknown@example.test') AS unknown,
              has_table_privilege('public."Sale"', 'SELECT') AS raw_sales,
              has_table_privilege('public."User"', 'SELECT') AS raw_accounts,
+             has_table_privilege('public."Product"', 'SELECT') AS raw_products,
+             has_table_privilege('workshop_reporting.inventory', 'SELECT') AS can_read_inventory,
+             has_table_privilege('workshop_reporting.inventory', 'UPDATE') AS can_edit_inventory,
              has_table_privilege('workshop_reporting.sales_hourly', 'UPDATE') AS can_edit`);
     assert.deepEqual(access, {
       owner: true,
@@ -626,6 +629,9 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
       unknown: false,
       raw_sales: false,
       raw_accounts: false,
+      raw_products: false,
+      can_read_inventory: true,
+      can_edit_inventory: false,
       can_edit: false,
     });
     const restrictedTotals = await client.query(
@@ -772,7 +778,7 @@ test("worker FastAPI mengubah rekomendasi SKU menjadi notifikasi tanpa mengirim 
   }
 });
 test(
-  "Streamlit menampilkan pelunasan baru dari PostgreSQL",
+  "Streamlit menampilkan barang baru, nilai stok, dan pelunasan dari PostgreSQL",
   { skip: !process.env.STREAMLIT_PYTHON },
   async () => {
     const client = new Client({ connectionString: process.env.DATABASE_URL });
@@ -784,17 +790,20 @@ test(
     } finally {
       await client.end();
     }
-    const metrics = () =>
+    const sku = "DS-LIVE-01";
+    const report = () =>
       JSON.parse(
         execFileSync(
           process.env.STREAMLIT_PYTHON!,
-          ["tests/streamlit_live.py"],
+          ["tests/streamlit_live.py", sku],
           { encoding: "utf8", timeout: 120000 },
         ),
       );
+    const initial = report();
+    assert.deepEqual(initial.rows, []);
     const item = await service.createProduct(
       {
-        sku: "DS-LIVE-01",
+        sku,
         name: "Barang demonstrasi DS",
         category: "Uji",
         location: "Rak C",
@@ -821,17 +830,49 @@ test(
       },
       owner,
     );
-    const before = metrics();
-    await service.paySale(draft.id, { method: "QRIS", tendered: 6000 }, owner);
-    const after = metrics();
+    const before = report();
+    assert.deepEqual(before.sales, initial.sales);
+    assert.deepEqual(before.rows, [
+      {
+        SKU: sku,
+        "Nama barang": item.name,
+        Kategori: item.category,
+        Lokasi: item.location,
+        Stok: 5,
+        Satuan: item.unit,
+        "Batas minimum": 1,
+        Status: "Aman",
+        "Harga beli": "Rp1.000",
+        "Harga jual": "Rp3.000",
+        "Nilai stok": "Rp5.000",
+      },
+    ]);
     const value = (display: string) => Number(display.replace(/[^0-9]/g, ""));
-    assert.equal(value(after.Pendapatan) - value(before.Pendapatan), 6000);
+    const inventoryValue = (snapshot: typeof before) =>
+      value(snapshot.inventory["Nilai stok (harga beli)"]);
+    assert.equal(inventoryValue(before) - inventoryValue(initial), 5000);
     assert.equal(
-      Number(after["Transaksi lunas"]) - Number(before["Transaksi lunas"]),
+      Number(before.inventory["Jenis barang aktif"]) -
+        Number(initial.inventory["Jenis barang aktif"]),
+      1,
+    );
+    await service.paySale(draft.id, { method: "QRIS", tendered: 6000 }, owner);
+    const after = report();
+    assert.equal(inventoryValue(after) - inventoryValue(before), -2000);
+    assert.equal(after.rows[0].Stok, 3);
+    assert.equal(after.rows[0]["Nilai stok"], "Rp3.000");
+    assert.equal(
+      value(after.sales.Pendapatan) - value(before.sales.Pendapatan),
+      6000,
+    );
+    assert.equal(
+      Number(after.sales["Transaksi lunas"]) -
+        Number(before.sales["Transaksi lunas"]),
       1,
     );
     assert.equal(
-      Number(after["Unit terjual"]) - Number(before["Unit terjual"]),
+      Number(after.sales["Unit terjual"]) -
+        Number(before.sales["Unit terjual"]),
       2,
     );
   },
@@ -871,4 +912,43 @@ test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async ()
       .status,
     "PAID",
   );
+});
+
+test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan", async () => {
+  const input = {
+    sku: "KODE_ARSiP",
+    name: "Barang uji kode",
+    category: "Uji",
+    location: "Rak C",
+    stock: 0,
+    minStock: 0,
+    buyPrice: 0,
+    sellPrice: 0,
+  };
+  const attempts = await Promise.allSettled([
+    service.createProduct(input, owner),
+    service.createProduct({ ...input, sku: input.sku.toLowerCase() }, owner),
+  ]);
+  const saved = attempts.find((attempt) => attempt.status === "fulfilled");
+  assert.ok(saved);
+  const conflict = attempts.find((attempt) => attempt.status === "rejected");
+  assert.equal(conflict?.reason.status, 409);
+  const item = saved.value;
+  await service.archiveProduct(item.id, owner);
+  const { codes } = await service.productCodes();
+  assert.ok(codes.includes("TEST-001"));
+  assert.ok(codes.includes(item.sku));
+  await assert.rejects(
+    service.createProduct({ ...input, sku: input.sku.toUpperCase() }, owner),
+    /Kode barang sudah digunakan/,
+  );
+  await assert.rejects(
+    service.updateProduct(product, { ...input, sku: item.sku }, owner),
+    /Kode barang sudah digunakan/,
+  );
+  const distinct = await service.createProduct(
+    { ...input, sku: "KODE-ARSIP" },
+    owner,
+  );
+  assert.equal(distinct.sku, "KODE-ARSIP");
 });

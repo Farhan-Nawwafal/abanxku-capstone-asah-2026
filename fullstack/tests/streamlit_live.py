@@ -1,6 +1,7 @@
 """Render the real dashboard against the integration fixture using its reporting role."""
 import json
 import os
+import sys
 from tempfile import TemporaryDirectory
 from pathlib import Path
 from unittest.mock import patch
@@ -33,4 +34,11 @@ with TemporaryDirectory() as directory:
         app = AppTest.from_file(str(entry)).run(timeout=90)
         if app.exception or app.error or len(app.metric) != 6:
             raise RuntimeError("Streamlit failed to render six metrics: " + "; ".join(e.value for e in app.error))
-        print(json.dumps({m.label:m.value for m in app.metric}))
+        sales = {m.label: m.value for m in app.metric}
+        app.radio[0].set_value("Persediaan saat ini").run(timeout=90)
+        if app.exception or app.error or len(app.metric) != 2:
+            raise RuntimeError("Streamlit failed to render inventory")
+        inventory = {m.label: m.value for m in app.metric}
+        rows = app.dataframe[0].value if app.dataframe else None
+        matches = rows.loc[rows["SKU"] == sys.argv[1]].to_dict("records") if rows is not None else []
+        print(json.dumps({"sales": sales, "inventory": inventory, "rows": matches}))

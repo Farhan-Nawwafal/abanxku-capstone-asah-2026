@@ -4,7 +4,7 @@ Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-
 
 ## Koneksi dan akses
 
-1. Terapkan migrasi dengan `npm run db:migrate`. Schema `workshop_reporting` menyediakan view nota lunas per jam, barang per hari, pasangan dalam nota, pengeluaran dan status stok. Penjualan menggunakan WIB, diskon proporsional per baris dan HPP saat nota dibuat.
+1. Terapkan migrasi dengan `npm run db:migrate`. Schema `workshop_reporting` menyediakan view nota lunas per jam, barang per hari, pasangan dalam nota, pengeluaran, status stok, dan persediaan per SKU aktif. Penjualan menggunakan WIB, diskon proporsional per baris dan HPP saat nota dibuat.
 2. Administrator PostgreSQL menjalankan `scripts/database-reporting-role.sql` pada database yang sama dengan Next.js. Buat login khusus menggunakan perintah di bawah melalui psql. Password dimasukkan melalui prompt.
 
    ```sql
@@ -34,6 +34,8 @@ Dashboard tim tersedia di [Streamlit Community Cloud](https://dashboard-bengkel-
 5. Dari root repository, jalankan `python -m pip install -r streamlit/requirements.txt` dan `python -m streamlit run streamlit/app.py`. Untuk Cloud, arahkan entry point ke file itu dan simpan Secrets melalui konsol deployment.
 
 ## Verifikasi bersama tim DS
+
+Pilih **Persediaan saat ini** di Streamlit, lalu simpan barang baru dari halaman Stok YONK JAYA pada basis data uji. Saat laporan terbuka, Streamlit membaca ulang SKU aktif setiap dua detik. Cocokkan SKU, jumlah, harga beli, harga jual, dan nilai stok (jumlah × harga beli). Barang dengan stok awal nol juga tampil. Harga dan stok dapat diperiksa sebelum ada nota penjualan.
 
 Pilih periode yang mencakup hari ini di kedua dashboard. Lunasi satu nota di database demonstrasi. Halaman Next.js mengambil ulang enam KPI setelah menerima perubahan. Streamlit membaca snapshot PostgreSQL baru setiap 15 detik selama dashboard aktif. Cocokkan jumlah nota, unit, pendapatan, laba kotor, margin, dan rata-rata per nota. Rentang tanggal dan sumber data harus sama. Pengujian dengan akun montir dan akun yang dinonaktifkan harus berhenti pada pemberitahuan akses.
 
