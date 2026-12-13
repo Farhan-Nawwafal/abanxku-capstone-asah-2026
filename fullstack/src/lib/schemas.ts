@@ -32,6 +32,25 @@ export const registerSchema = loginSchema.extend({
   password: newPasswordSchema,
   role: z.enum(["CASHIER", "MECHANIC"]),
 });
+function productInteger(label: string, maximum: number) {
+  const message = `${label} harus berupa bilangan bulat dari 0 sampai ${maximum.toLocaleString("id-ID")}.`;
+  return z
+    .union([z.number(), z.string().trim().regex(/^\d+$/, message)], {
+      error: message,
+    })
+    .pipe(
+      z.coerce
+        .number<string | number>()
+        .int(message)
+        .min(0, message)
+        .max(maximum, message),
+    );
+}
+export const productLimits = {
+  price: 1_000_000_000,
+  initialStock: 1_000_000,
+  minimum: 100_000,
+};
 export const productSchema = z.object({
   sku: text(40).regex(
     /^[a-zA-Z0-9_-]+$/,
@@ -40,11 +59,15 @@ export const productSchema = z.object({
   name: text(),
   category: text(60),
   location: text(60),
-  buyPrice: amount,
-  sellPrice: amount,
-  stock: z.coerce.number().int().min(0).max(1_000_000),
-  minStock: z.coerce.number().int().min(0).max(100000),
+  buyPrice: productInteger("Harga beli", productLimits.price),
+  sellPrice: productInteger("Harga jual", productLimits.price),
+  stock: productInteger("Stok awal", productLimits.initialStock),
+  minStock: productInteger("Batas minimum", productLimits.minimum),
   unit: text(16).default("pcs"),
+});
+// Receipts can bring existing stock above the limit for a single opening entry.
+export const editProductSchema = productSchema.extend({
+  stock: productInteger("Stok saat ini", 2_147_483_647),
 });
 export const movementSchema = z.object({
   date: dateSchema.optional(),

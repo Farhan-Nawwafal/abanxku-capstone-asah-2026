@@ -60,6 +60,10 @@ try {
   await dialog.getByRole("button", { name: "Tutup dialog" }).click();
   await page.getByRole("button", { name: "Ubah barang", exact: true }).click();
   await dialog.getByLabel("Batas minimum").fill("6");
+  await dialog.getByRole("button", { name: "Periksa barang" }).click();
+  await expect(
+    dialog.getByRole("heading", { name: "Periksa data barang" }),
+  ).toBeVisible();
   await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
   await expect(dialog).toHaveCount(0);
   assert.equal(

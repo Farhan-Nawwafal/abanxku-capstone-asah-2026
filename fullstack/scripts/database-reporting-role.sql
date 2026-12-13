@@ -11,5 +11,6 @@ GRANT SELECT ON workshop_reporting.sales_hourly,
                 workshop_reporting.basket_pairs,
                 workshop_reporting.basket_pair_ids,
                 workshop_reporting.stock_status,
+                workshop_reporting.inventory,
                 workshop_reporting.expense_daily TO yonk_reporting;
 GRANT EXECUTE ON FUNCTION workshop_reporting.can_view(text) TO yonk_reporting;

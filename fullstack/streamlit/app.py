@@ -25,19 +25,8 @@ if not st.user.get("email") or st.user.get("email_verified") is not True:
     st.error("Alamat email akun harus terverifikasi.")
     st.stop()
 
-today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
-period = st.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
-                       min_value=date(2000, 1, 1), max_value=today)
-if len(period) != 2:
-    st.info("Pilih tanggal awal dan akhir.")
-    st.stop()
-if (period[1] - period[0]) > timedelta(days=3660):
-    st.warning("Pilih periode maksimal sepuluh tahun.")
-    st.stop()
-
-
 def rupiah(amount):
-    return "Rp" + f"{amount:,.0f}".replace(",", ".")
+    return "Rp" + f"{round(amount):,}".replace(",", ".")
 
 
 def magnitude(field):
@@ -97,10 +86,8 @@ def bars(series, label, measure, horizontal=False, sort=None):
                      "opacity": magnitude(measure), "tooltip": [category, amount]}})
 
 
-@st.fragment(run_every="15s")
-def dashboard():
-    params = {"start": period[0], "end": period[1]}
-    where = " WHERE day BETWEEN :start AND :end"
+def read_report(load):
+    """Check the viewer and read the report in a single PostgreSQL snapshot."""
     try:
         conn = st.connection("workshop", type="sql")
     except (StreamlitAPIException, StreamlitSecretNotFoundError, SQLAlchemyError):
@@ -115,20 +102,60 @@ def dashboard():
                     st.error("Dasbor tersedia untuk pemilik bengkel yang aktif.")
                     return
 
-                def query(sql):
-                    return pd.read_sql_query(text(sql), db, params=params)
-
-                hourly = query("SELECT * FROM workshop_reporting.sales_hourly" + where)
-                items = query("SELECT item_id, name, category, sum(units) AS units, "
-                              "sum(revenue) AS revenue, max(day) AS last_day "
-                              "FROM workshop_reporting.item_daily" + where + " GROUP BY item_id, name, category")
-                catalog = item_catalog(items)
-                matrix = basket_matrix(db, params, catalog)
-                stock = query("SELECT status, products FROM workshop_reporting.stock_status")
-                expense = query("SELECT day, expense FROM workshop_reporting.expense_daily" + where)
+                return load(db)
     except SQLAlchemyError:
         st.error("Data bengkel belum dapat dimuat. Dasbor mencoba lagi secara berkala.")
         return
+
+
+@st.fragment(run_every="2s")
+def inventory():
+    stock = read_report(lambda db: pd.read_sql_query(text("""
+        SELECT sku, name, category, location, stock, unit, minimum, status,
+               buy_price, sell_price, stock_value
+        FROM workshop_reporting.inventory ORDER BY updated_at DESC, sku
+    """), db))
+    if stock is None:
+        return
+    totals = st.columns(2)
+    totals[0].metric("Jenis barang aktif", len(stock))
+    totals[1].metric("Nilai stok (harga beli)", rupiah(sum(map(int, stock.stock_value))))
+    st.caption("Persediaan saat ini diperbarui setiap 2 detik. Barang yang terakhir berubah tampil paling atas.")
+    if stock.empty:
+        st.info("Belum ada barang aktif dalam persediaan.")
+        return
+    for field in ("buy_price", "sell_price", "stock_value"):
+        stock[field] = stock[field].map(rupiah)
+    st.dataframe(stock.rename(columns={
+        "sku": "SKU", "name": "Nama barang", "category": "Kategori", "location": "Lokasi",
+        "stock": "Stok", "unit": "Satuan", "minimum": "Batas minimum", "status": "Status",
+        "buy_price": "Harga beli", "sell_price": "Harga jual", "stock_value": "Nilai stok",
+    }), hide_index=True)
+
+
+@st.fragment(run_every="15s")
+def dashboard(period):
+    params = {"start": period[0], "end": period[1]}
+    where = " WHERE day BETWEEN :start AND :end"
+
+    def load(db):
+        def query(sql):
+            return pd.read_sql_query(text(sql), db, params=params)
+
+        hourly = query("SELECT * FROM workshop_reporting.sales_hourly" + where)
+        items = query("SELECT item_id, name, category, sum(units) AS units, "
+                      "sum(revenue) AS revenue, max(day) AS last_day "
+                      "FROM workshop_reporting.item_daily" + where + " GROUP BY item_id, name, category")
+        catalog = item_catalog(items)
+        matrix = basket_matrix(db, params, catalog)
+        stock = query("SELECT status, products FROM workshop_reporting.stock_status")
+        expense = query("SELECT day, expense FROM workshop_reporting.expense_daily" + where)
+        return hourly, items, catalog, matrix, stock, expense
+
+    result = read_report(load)
+    if result is None:
+        return
+    hourly, items, catalog, matrix, stock, expense = result
 
     revenue = hourly.revenue.sum()
     receipts = hourly.receipts.sum()
@@ -230,4 +257,16 @@ def dashboard():
     st.caption("Diperbarui pukul " + datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB"))
 
 
-dashboard()
+report = st.radio("Laporan", ["Kinerja penjualan", "Persediaan saat ini"], horizontal=True)
+if report == "Persediaan saat ini":
+    inventory()
+else:
+    today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    period = st.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
+                           min_value=date(2000, 1, 1), max_value=today)
+    if len(period) != 2:
+        st.info("Pilih tanggal awal dan akhir.")
+    elif (period[1] - period[0]) > timedelta(days=3660):
+        st.warning("Pilih periode maksimal sepuluh tahun.")
+    else:
+        dashboard(period)

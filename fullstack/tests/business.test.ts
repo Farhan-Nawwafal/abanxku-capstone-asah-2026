@@ -1,7 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { totals, dailyWage, stockState, csvCell } from "../src/lib/business";
-import { dateSchema, registerSchema } from "../src/lib/schemas";
+import {
+  dateSchema,
+  editProductSchema,
+  productSchema,
+  registerSchema,
+} from "../src/lib/schemas";
 import { hashPassword, verifyPassword } from "../src/backend/password";
 test("nota menghitung banyak barang, jasa, dan diskon", () => {
   assert.deepEqual(
@@ -28,6 +33,28 @@ test("klasifikasi stok mencakup nol dan tepat batas minimum", () => {
   assert.equal(stockState(0, 5), "Habis");
   assert.equal(stockState(5, 5), "Menipis");
   assert.equal(stockState(6, 5), "Aman");
+});
+test("harga dan jumlah barang memerlukan bilangan bulat nonnegatif", () => {
+  for (const field of ["buyPrice", "sellPrice", "stock", "minStock"] as const) {
+    const schema = productSchema.shape[field];
+    for (const invalid of [
+      -1,
+      "-1",
+      0.5,
+      "0.5",
+      "",
+      " ",
+      null,
+      false,
+      [],
+      undefined,
+    ])
+      assert.equal(schema.safeParse(invalid).success, false, field);
+    assert.equal(schema.parse("0"), 0);
+    assert.equal(schema.parse(12), 12);
+  }
+  assert.equal(productSchema.shape.stock.safeParse(1_000_001).success, false);
+  assert.equal(editProductSchema.shape.stock.parse(1_000_001), 1_000_001);
 });
 test("CSV melindungi formula injection dan kutipan", () => {
   assert.equal(csvCell("=SUM(1,1)"), '"\'=SUM(1,1)"');

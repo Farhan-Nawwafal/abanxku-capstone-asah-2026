@@ -276,19 +276,128 @@ try {
     .getByRole("button", { name: "Tambah barang", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Kode barang").fill("QA-001");
+  const codeSelect = dialog.getByRole("combobox", { name: /^Kode barang/ });
+  const catalog = (await api("snapshot")).body.products;
+  await expect(codeSelect).toBeEnabled();
+  const suggested = (
+    await codeSelect.locator("option:checked").innerText()
+  ).split(" ")[0];
+  assert.match(suggested, /^BRG-\d+$/);
+  assert.ok(!catalog.some((item) => item.sku === suggested));
+  let productPosts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/products"
+    )
+      productPosts++;
+  });
+  await codeSelect.selectOption(catalog[0].sku);
+  await expect(
+    dialog.getByRole("button", { name: "Catat barang masuk" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Periksa barang" }),
+  ).toBeDisabled();
+  await codeSelect.selectOption(":custom");
+  await dialog.getByLabel("Kode barang baru").fill("QA-001");
   await dialog.getByLabel("Nama barang").fill("Oli pengujian UI");
-  await dialog.getByLabel("Kategori", { exact: true }).selectOption("__new");
+  await dialog
+    .getByLabel("Kategori", { exact: true })
+    .selectOption({ label: "Tambah kategori baru..." });
   await dialog.getByLabel("Nama kategori baru").fill("Perlengkapan uji");
   await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
-  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("35000");
   await dialog.getByLabel("Stok awal", { exact: false }).fill("10");
   await dialog.getByLabel("Batas minimum").fill("3");
   await dialog.getByLabel("Lokasi penyimpanan").fill("Rak QA-1");
+  const review = dialog.getByRole("button", { name: "Periksa barang" });
+  const reviewTitle = dialog.getByRole("heading", {
+    name: "Periksa data barang",
+  });
+  for (const [label, value] of [
+    ["Stok awal", "10"],
+    ["Batas minimum", "3"],
+    ["Harga beli / modal (Rp)", "20000"],
+    ["Harga jual (Rp)", "35000"],
+  ]) {
+    const field = dialog.getByLabel(label);
+    await field.fill("-1");
+    await review.click();
+    await expect(reviewTitle).toHaveCount(0);
+    assert.equal(
+      await field.evaluate((input) => input.validity.rangeUnderflow),
+      true,
+    );
+    await field.fill(value);
+  }
+  await review.click();
+  await expect(reviewTitle).toBeVisible();
+  for (const expected of [
+    "QA-001",
+    "Oli pengujian UI",
+    "Perlengkapan uji",
+    "Rak QA-1",
+  ]) {
+    await expect(
+      dialog.getByText(expected, { exact: false }).last(),
+    ).toBeVisible();
+  }
+  const reviewValue = (label) =>
+    dialog.locator("dl > div").filter({ hasText: label }).locator("dd");
+  for (const [label, value] of [
+    ["Harga beli per satuan", "Rp20.000"],
+    ["Harga jual per satuan", "Rp35.000"],
+    ["Stok awal", "10 pcs"],
+    ["Batas minimum", "3 pcs"],
+  ]) {
+    await expect(reviewValue(label)).toHaveText(value);
+  }
+  assert.equal(productPosts, 0);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 740 : 1000 });
+    assert.ok(
+      await dialog.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const body = el.querySelector(".modal-body");
+        return (
+          bounds.left >= 0 &&
+          bounds.right <= innerWidth &&
+          body.scrollWidth <= body.clientWidth + 1
+        );
+      }),
+      `Review barang melebihi lebar ${width}px`,
+    );
+    await dialog
+      .getByRole("button", { name: "Simpan barang" })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      dialog.getByRole("button", { name: "Simpan barang" }),
+    ).toBeInViewport();
+  }
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await expect(dialog.getByLabel("Kode barang baru")).toHaveValue("QA-001");
+  await expect(dialog.getByLabel("Nama kategori baru")).toHaveValue(
+    "Perlengkapan uji",
+  );
+  await expect(dialog.getByLabel("Harga beli / modal (Rp)")).toHaveValue(
+    "20000",
+  );
+  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await review.click();
+  await expect(reviewTitle).toBeVisible();
+  await expect(reviewValue("Harga jual per satuan")).toHaveText("Rp30.000");
+  assert.equal(productPosts, 0);
   await dialog
     .getByRole("button", { name: "Simpan barang", exact: true })
-    .click();
+    .dblclick();
   await expect(dialog).toHaveCount(0);
+  assert.equal(productPosts, 1);
+  const created = (await api("snapshot")).body.products.filter(
+    (p) => p.sku === "QA-001",
+  );
+  assert.equal(created.length, 1);
+  assert.equal(created[0].sellPrice, 30000);
   await page
     .getByRole("button", { name: "Tambah barang", exact: true })
     .click();
@@ -312,7 +421,9 @@ try {
     (p) => p.sku === "QA-001",
   );
   assert.equal(product.stock, 12);
-  pass("form tambah barang dan penerimaan memperbarui stok/kas");
+  pass(
+    "kode terpakai, nilai negatif, pemeriksaan rupiah, koreksi, simpan sekali dan penerimaan stok",
+  );
 
   {
     const cashier = await browser.newContext({ reducedMotion: "reduce" });
