@@ -295,8 +295,13 @@ async function handle(req: NextRequest, context: Context) {
       );
     }
 
-    if (method === "GET" && route === "snapshot")
-      return json(await service.snapshot(user.role, user.id));
+    if (method === "GET" && route === "snapshot") {
+      const view =
+        req.nextUrl.searchParams.get("view") === "workspace"
+          ? "workspace"
+          : "detail";
+      return json(await service.snapshot(user.role, user.id, view));
+    }
     if (method === "GET" && route === "analytics") {
       await requireUser(["OWNER"]);
       return json(await analytics(analyticsFilters(req.nextUrl.searchParams)));

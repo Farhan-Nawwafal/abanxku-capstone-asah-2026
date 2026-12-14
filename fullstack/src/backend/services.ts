@@ -783,7 +783,11 @@ export async function closeCash(input: unknown, userId: string) {
     return close;
   });
 }
-export async function snapshot(role: string, userId?: string) {
+export async function snapshot(
+  role: string,
+  userId?: string,
+  view: "detail" | "workspace" = "detail",
+) {
   const today = localDate();
   const canReadFinance = role !== "MECHANIC";
   const owner = role === "OWNER";
@@ -805,7 +809,7 @@ export async function snapshot(role: string, userId?: string) {
     return localDate(d);
   });
   // A batch shares one MVCC snapshot without an interactive transaction timer.
-  // Aggregate all sales in one indexed query; the 500-row list is only for display.
+  // Aggregate all sales independently of the recent receipts shown in the workspace.
   const [
     products,
     sales,
@@ -822,7 +826,10 @@ export async function snapshot(role: string, userId?: string) {
         where: { active: true },
         orderBy: { sku: "asc" },
         include: {
-          movements: { take: 20, orderBy: { createdAt: "desc" } },
+          movements:
+            view === "detail" && canReadFinance
+              ? { take: 20, orderBy: { createdAt: "desc" } }
+              : false,
         },
       }),
       db.sale.findMany({

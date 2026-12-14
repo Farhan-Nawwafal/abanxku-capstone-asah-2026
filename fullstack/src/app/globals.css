@@ -4050,14 +4050,15 @@ label {
   pointer-events: none;
   opacity: 1;
   visibility: visible;
-  transition:
-    opacity 180ms ease-out,
-    visibility 0s linear 180ms;
 }
 .startup-splash.is-ready {
-  transition-delay: 580ms, 760ms;
   opacity: 0;
   visibility: hidden;
+  animation: dismiss-splash 180ms ease-out 580ms backwards;
+}
+@keyframes dismiss-splash {
+  from { opacity: 1; visibility: visible; }
+  to { opacity: 0; visibility: hidden; }
 }
 .avatar img {
   height: 100%;
@@ -4153,14 +4154,13 @@ label {
     animation: none;
   }
   .startup-splash.is-ready {
-    transition: none;
+    animation: none;
   }
   .splash-progress span {
     animation: none;
     width: 100%;
     opacity: 0.5;
   }
-  .startup-splash,
   .topbar-tools .icon-button,
   .nav-link,
   .assistant-panel .quick-prompts button {

@@ -54,18 +54,54 @@ async function closeModal() {
   await page.getByRole("button", { name: "Tutup dialog", exact: true }).click();
 }
 try {
-  await page.goto(base + "/login");
-  await page.locator('input[type="email"]').fill(process.env.SEED_ADMIN_EMAIL);
-  await page
-    .locator('input[type="password"]')
-    .fill(process.env.SEED_ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Masuk ke bengkel" }).click();
+  const nextScript = (url) =>
+    url.pathname.startsWith("/_next/") && url.pathname.endsWith(".js");
+  let resumeScripts,
+    interceptedScripts = 0;
+  const gate = new Promise((resolve) => {
+    resumeScripts = resolve;
+  });
+  await page.route(nextScript, async (route) => {
+    interceptedScripts++;
+    await gate;
+    await route.continue();
+  });
+  const loginButton = page.getByRole("button", { name: "Masuk ke bengkel" });
+  const passwordInput = page.locator('input[type="password"]');
+  try {
+    const html = await page.goto(base + "/login", { waitUntil: "commit" });
+    await html.finished();
+    await expect.poll(() => interceptedScripts).toBeGreaterThan(0);
+    await expect(loginButton).toBeDisabled();
+    assert.equal(
+      await page.locator(".auth-form form").getAttribute("method"),
+      "post",
+    );
+    // Password managers can fill the DOM without dispatching an input event.
+    await page.locator('input[type="email"]').evaluate((input, email) => {
+      input.value = email;
+    }, process.env.SEED_ADMIN_EMAIL);
+    await passwordInput.fill(process.env.SEED_ADMIN_PASSWORD);
+    await passwordInput.press("Enter");
+    assert.equal(page.url(), base + "/login");
+  } finally {
+    resumeScripts();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(loginButton).toBeEnabled();
+  const [login] = await Promise.all([
+    page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/auth/login",
+    ),
+    loginButton.click(),
+  ]);
+  assert.equal(login.status(), 200);
   await page.waitForURL("**/dashboard", { waitUntil: "commit" });
   const cookie = (await context.cookies()).find(
     (c) => c.name === "yonk_session",
   );
   assert.ok(cookie?.httpOnly && cookie.sameSite === "Lax");
-  pass("login UI dan cookie HttpOnly/SameSite");
+  pass("login dengan autofill sebelum hidrasi dan cookie HttpOnly/SameSite");
 
   const shortcuts = page.getByRole("region", { name: "Akses cepat" });
   await shortcuts.getByRole("button", { name: "Buka peta rak stok" }).click();

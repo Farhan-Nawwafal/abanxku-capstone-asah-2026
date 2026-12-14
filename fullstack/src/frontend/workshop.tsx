@@ -9,6 +9,7 @@ import {
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   LayoutDashboard,
   Boxes,
@@ -41,6 +42,7 @@ import type {
 } from "@/lib/types";
 import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
+import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
 import { streamlitOrigin } from "@/lib/streamlit";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
@@ -50,13 +52,18 @@ import { Inventory } from "./inventory";
 import { Cashier } from "./cashier";
 import { Mechanics } from "./mechanics";
 import { Finance } from "./finance";
-import { Analysis } from "./analysis";
 import {
   NotificationInbox,
   useInbox,
   type InboxData,
 } from "./notification-inbox";
 import { Settings, Guide } from "./settings";
+
+const Analysis = dynamic(() => import("./analysis").then((m) => m.Analysis), {
+  // Mount the filters with their handlers so an early source selection is retained.
+  ssr: false,
+  loading: () => <p role="status" className="route-loading">Memuat analisis…</p>,
+});
 
 export type ModalRequest = {
   kind: string;
@@ -75,6 +82,7 @@ type WorkshopContext = {
   open: (modal: ModalRequest) => void;
   close: () => void;
   refresh: () => Promise<void>;
+  refreshAfterSave: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
 };
 const Context = createContext<WorkshopContext | null>(null);
@@ -134,18 +142,14 @@ export function Workshop({
   user: User;
   initialData: Snapshot;
 }) {
-  const [data, setData] = useState(initialData);
-  const [revision, setRevision] = useState(0);
-  const [syncStatus, setSyncStatus] = useState(
-    "Menghubungkan pembaruan langsung…",
-  );
+  const { data, revision, syncStatus, refresh, refreshing, inboxRevision } =
+    useWorkshopSync(initialData);
   const [modal, setModal] = useState<ModalRequest | null>(null);
   const [theme, setTheme] = useState("clear");
   const [toast, setToast] = useState<{
     message: string;
     error: boolean;
   } | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const params = useSearchParams();
   const creatingInvoice = module === "kasir" && params.get("buat") === "1";
@@ -164,81 +168,14 @@ export function Workshop({
     (message: string, error = false) => setToast({ message, error }),
     [],
   );
-  const [inboxUpdates, setInboxUpdates] = useState(0);
-  const inbox = useInbox(user.id, revision + inboxUpdates, notify);
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
+  const inbox = useInbox(user.id, inboxRevision, notify);
+  const refreshAfterSave = async () => {
     try {
-      setData(await api<Snapshot>("snapshot"));
-      setRevision((value) => value + 1);
-    } finally {
-      setRefreshing(false);
+      await refresh();
+    } catch {
+      notify("Perubahan sudah tersimpan. Tampilan akan diperbarui saat koneksi pulih.");
     }
-  }, []);
-  useEffect(() => {
-    let source: EventSource | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let fetching = false;
-    let pending = false;
-    let active = true;
-    const reload = async () => {
-      if (document.hidden || !active) return;
-      if (fetching) {
-        pending = true;
-        return;
-      }
-      fetching = true;
-      try {
-        await refresh();
-      } catch {
-        setSyncStatus("Koneksi terputus · mencoba kembali otomatis");
-      } finally {
-        fetching = false;
-        if (pending) {
-          pending = false;
-          void reload();
-        }
-      }
-    };
-    const queue = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (document.hidden) setInboxUpdates((v) => v + 1);
-        else void reload();
-      }, 180);
-    };
-    const connect = () => {
-      source?.close();
-      source = new EventSource("/api/events");
-      source.addEventListener("ready", () => {
-        setSyncStatus("Pembaruan langsung aktif");
-        queue();
-      });
-      source.addEventListener("change", queue);
-      source.addEventListener("expired", () => {
-        source?.close();
-        router.replace("/login");
-      });
-      source.onerror = () =>
-        setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
-    };
-    const visibility = () => {
-      connect();
-      if (!document.hidden) queue();
-    };
-    connect();
-    const fallback = setInterval(queue, 30000);
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("online", visibility);
-    return () => {
-      active = false;
-      source?.close();
-      clearTimeout(timer);
-      clearInterval(fallback);
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("online", visibility);
-    };
-  }, [refresh, router]);
+  };
   const toggleTheme = () => {
     const next = theme === "clear" ? "tinted" : "clear";
     setTheme(next);
@@ -379,6 +316,7 @@ export function Workshop({
         open: setModal,
         close: () => setModal(null),
         refresh,
+        refreshAfterSave,
         notify,
       }}
     >

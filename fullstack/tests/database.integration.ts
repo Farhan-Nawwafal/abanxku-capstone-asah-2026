@@ -7,7 +7,11 @@ import { Client } from "pg";
 import { db } from "../src/backend/db";
 import * as service from "../src/backend/services";
 import { analytics } from "../src/backend/analytics";
-import { saleHistory, financeHistory } from "../src/backend/history";
+import {
+  saleHistory,
+  financeHistory,
+  stockHistory,
+} from "../src/backend/history";
 import { inbox, markNotificationsRead } from "../src/backend/notifications";
 import { processModelJob } from "../src/backend/model-worker";
 import { runStockModel, targetWeek } from "../src/backend/stock-model";
@@ -250,6 +254,34 @@ test("constraint database menolak stok negatif", async () => {
   assert.equal(
     (await db.product.findUniqueOrThrow({ where: { id: product } })).stock,
     4,
+  );
+});
+test("ringkasan ruang kerja memuat katalog dan membaca riwayat hanya saat dibuka", async () => {
+  const detail = await service.snapshot("OWNER", owner);
+  const workspace = await service.snapshot("OWNER", owner, "workspace");
+  const item = detail.products.find((p) => p.id === product)!;
+  assert.ok(item.movements.length > 0);
+  assert.deepEqual(
+    workspace.products,
+    detail.products.map(({ movements, ...fields }) => {
+      assert.ok(Array.isArray(movements));
+      return fields;
+    }),
+  );
+  const history = await stockHistory(product, { page: "1" });
+  assert.deepEqual(
+    history.items.map((m) => m.id).sort(),
+    item.movements.map((m) => m.id).sort(),
+  );
+  const mechanicView = await service.snapshot(
+    "MECHANIC",
+    undefined,
+    "workspace",
+  );
+  assert.ok(
+    mechanicView.products.every(
+      (p) => p.buyPrice === 0 && p.movements.length === 0,
+    ),
   );
 });
 test("snapshot menghitung seluruh nota di luar batas daftar dan menyaring akses montir", async () => {

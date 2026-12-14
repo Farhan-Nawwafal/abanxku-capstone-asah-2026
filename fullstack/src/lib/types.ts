@@ -6,8 +6,12 @@ export type Serialized<T> = T extends Date
     : T extends object
       ? { [K in keyof T]: Serialized<T[K]> }
       : T;
-export type Snapshot = Serialized<Awaited<ReturnType<typeof snapshot>>>;
-export type Product = Snapshot["products"][number];
+type SnapshotPayload = Serialized<Awaited<ReturnType<typeof snapshot>>>;
+// The workspace loads movement history separately when a user opens a product.
+export type Product = Omit<SnapshotPayload["products"][number], "movements">;
+export type Snapshot = Omit<SnapshotPayload, "products"> & {
+  products: Product[];
+};
 export type Sale = Snapshot["sales"][number];
 export type Mechanic = Snapshot["mechanics"][number];
 export type CashEntry = Snapshot["cash"][number];
