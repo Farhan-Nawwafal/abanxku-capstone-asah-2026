@@ -1,6 +1,12 @@
 # Menjalankan dasbor Streamlit tim Capstone
 
-Dasbor YONK JAYA sudah tersedia di Streamlit Community Cloud. Dari web, buka **Analisis → Dasbor Streamlit** sebagai Pemilik. Untuk demo arsip sintetis, buka tautan langsung dan pilih **Arsip penjualan**. Laporan operasional menggunakan koneksi PostgreSQL dan login Google yang dijelaskan pada bagian 3. [Buka dasbor tim](https://dashboard-yonk-jaya-terus.streamlit.app/)
+Di web YONK JAYA, buka **Analisis** sebagai Pemilik. Pilih laporan sebelum mengeklik **Dasbor Streamlit**.
+
+- Untuk nota lunas, pilih **Kinerja bengkel → Operasional aplikasi** dan tentukan periode. [Kinerja penjualan](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Kinerja+penjualan)
+- Untuk stok, pilih **Rekomendasi stok**. [Persediaan saat ini](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Persediaan+saat+ini)
+- Untuk demo di dalam panel web, pilih **Kinerja bengkel → Sintetis tim DS · 2024–2025**. [Arsip penjualan](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Arsip+penjualan)
+
+Laporan operasional terbuka di tab baru agar Streamlit dapat menggunakan sesi Google. Jika diminta, klik **Masuk dengan Google** di tab tersebut dan pilih akun Pemilik. Jika beralih dari arsip ke laporan operasional di dalam panel, klik **Buka laporan di tab baru**. [Autentikasi Streamlit](https://docs.streamlit.io/develop/api-reference/user/st.login)
 
 Dasbor Bengkel Terus Jaya Motor mengambil susunan laporan dari aplikasi tim Data Science (DS) di repositori grup. Paket integrasi Full Stack (FS) menyediakan pembacaan PostgreSQL, pemeriksaan akses Pemilik, dan daftar persediaan per SKU. Tampilan awal menggunakan mode terang YONK JAYA. [Acuan aplikasi DS](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/blob/094451afab034061326f82cb851bb6c9111db8a3/data-science/streamlit/app.py)
 
@@ -56,4 +62,4 @@ Di bilah samping, **Arsip penjualan** menampilkan data sintetis yang dapat dipak
 3. Lunasi nota dengan diskon Rp600. Pada siklus pembacaan laporan penjualan berikutnya, pendapatan bertambah **Rp9.400**, nota bertambah **1**, dan penjualan bertambah **2 unit**. Stok tersisa **3**. Gunakan periode tenang agar perubahan dapat dicocokkan dengan satu nota.
 4. Coba membuka laporan operasional dengan akun kasir, montir, atau Pemilik yang dinonaktifkan. Laporan hanya tersedia untuk Pemilik aktif. Arsip sintetis dapat dilihat pengunjung.
 
-Jika angka operasional tetap, periksa status pelunasan, periode WIB, filter barang, database tujuan dan login pembaca. Jika masuk Google gagal, cocokkan callback di Secrets dengan URL aplikasi **yang baru**. Pemilik dapat membuka dasbor di tab baru ketika peramban membatasi login Google di dalam panel.
+Jika angka operasional tetap, periksa status pelunasan, periode WIB, filter barang, database tujuan dan login pembaca. Jika Google menampilkan `redirect_uri_mismatch` di tab baru, cocokkan alamat callback di Secrets dan di Google dengan URL aplikasi yang digunakan.

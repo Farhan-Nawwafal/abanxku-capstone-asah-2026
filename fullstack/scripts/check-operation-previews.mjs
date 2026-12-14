@@ -260,8 +260,8 @@ try {
     const dashboardOrigin =
       process.env.NEXT_PUBLIC_STREAMLIT_ORIGIN?.trim() ||
       "https://dashboard-yonk-jaya-terus.streamlit.app";
-    await page.route(new URL("/**", dashboardOrigin).href, (route) =>
-      route.abort(),
+    await context.route(new URL("/**", dashboardOrigin).href, (route) =>
+      route.fulfill({ contentType: "text/html", body: "<title>Streamlit</title>" }),
     );
     const analysisPage = await page.goto(base + "/analisis");
     const directives = analysisPage
@@ -270,19 +270,32 @@ try {
     assert.ok(
       directives?.includes("frame-src " + new URL(dashboardOrigin).origin),
     );
-    await page
-      .getByRole("button", { name: "Dasbor Streamlit", exact: true })
-      .click();
+    const reportLink = page.getByRole("link", { name: "Dasbor Streamlit", exact: true });
+    const expected = new URL("/", dashboardOrigin);
+    expected.searchParams.set("laporan", "Kinerja penjualan");
+    for (const label of ["Dari tanggal", "Sampai tanggal"]) {
+      expected.searchParams.append("sales_period", await page.getByLabel(label, { exact: true }).inputValue());
+    }
+    await expect(reportLink).toHaveAttribute("href", expected.href);
+    const newTab = page.waitForEvent("popup");
+    await reportLink.click();
+    const reportTab = await newTab;
+    await expect(reportTab).toHaveURL(expected.href);
+    await reportTab.close();
+    await expect(page.locator("iframe")).toHaveCount(0);
+    await page.getByRole("button", { name: "Rekomendasi stok", exact: true }).click();
+    await expect(reportLink).toHaveAttribute("href", new URL("/?laporan=Persediaan+saat+ini", dashboardOrigin).href);
+    await page.getByRole("button", { name: "Kinerja bengkel", exact: true }).click();
+    await page.getByLabel("Sumber data", { exact: true }).selectOption("historical");
+    await page.getByRole("button", { name: "Dasbor Streamlit", exact: true }).click();
     const link = dialog.getByRole("link", { name: "Buka di tab baru" });
-    await expect(link).toHaveAttribute(
-      "href",
-      new URL("/", dashboardOrigin).href,
-    );
+    expected.search = "?laporan=Arsip+penjualan&archive_period=2024-01-01&archive_period=2025-12-31";
+    await expect(link).toHaveAttribute("href", expected.href);
+    await expect(link).toHaveAttribute("target", "_blank");
     const frame = dialog.locator("iframe");
-    await expect(frame).toHaveAttribute(
-      "src",
-      new URL("/?embed=true&embed_options=show_toolbar", dashboardOrigin).href,
-    );
+    expected.searchParams.set("embed", "true");
+    expected.searchParams.append("embed_options", "show_toolbar");
+    await expect(frame).toHaveAttribute("src", expected.href);
     const bounds = await frame.boundingBox();
     assert.ok(bounds && bounds.y > 0);
     await capture("navigasi-streamlit", {

@@ -45,7 +45,7 @@ import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
-import { streamlitOrigin } from "@/lib/streamlit";
+import { streamlitOrigin, streamlitReportUrl, type AnalysisSelection } from "@/lib/streamlit";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
@@ -168,6 +168,17 @@ export function Workshop({
   } | null>(null);
   const router = useRouter();
   const params = useSearchParams();
+  const [selection, setSelection] = useState<AnalysisSelection>(() => {
+    const tab = params.get("tab");
+    return {
+      tab: tab === "restock" || tab === "bundling" ? tab : "performance",
+      source: "live",
+      from: data.today.slice(0, 7) + "-01",
+      to: data.today,
+      category: "",
+      status: "all",
+    };
+  });
   const creatingInvoice = module === "kasir" && params.get("buat") === "1";
   useEffect(() => {
     const saved = localStorage.getItem("yonk-theme") ?? "clear";
@@ -298,30 +309,36 @@ export function Workshop({
         Catat transaksi
       </Button>
     );
-  else if (module === "analisis")
-    action =
-      data.settings.streamlitUrl &&
-      new URL(data.settings.streamlitUrl).origin === streamlitOrigin ? (
-        <Button
-          variant="primary"
-          onClick={() => setModal({ kind: "streamlit" })}
-        >
+  else if (module === "analisis" && user.role === "OWNER") {
+    const address = data.settings.streamlitUrl;
+    const teamDashboard = address && new URL(address).origin === streamlitOrigin;
+    const inventory = selection.tab === "restock";
+    const invalidRange = !selection.from || !selection.to || selection.from > selection.to;
+    if (!address) {
+      action = <Button disabled>Dasbor Streamlit belum tersedia</Button>;
+    } else if (teamDashboard && !inventory && invalidRange) {
+      action = <Button disabled title="Periksa rentang tanggal">Dasbor Streamlit</Button>;
+    } else if (teamDashboard && !inventory && selection.source === "historical") {
+      action = (
+        <Button variant="primary" onClick={() => setModal({ kind: "streamlit" })}>
           Dasbor Streamlit <ChartNoAxesCombined size={16} />
         </Button>
-      ) : data.settings.streamlitUrl ? (
+      );
+    } else {
+      // Streamlit's Google sign-in needs a top-level browser tab.
+      action = (
         <a
           className="button primary"
-          href={data.settings.streamlitUrl}
+          href={teamDashboard ? streamlitReportUrl(address, selection) : address}
+          title="Buka Dasbor Streamlit di tab baru"
           target="_blank"
           rel="noopener noreferrer"
         >
           Dasbor Streamlit <ArrowUpRight size={16} />
         </a>
-      ) : (
-        <Button disabled title="URL dasbor belum diatur oleh pemilik">
-          Dasbor Streamlit belum tersedia
-        </Button>
       );
+    }
+  }
   return (
     <Context.Provider
       value={{
@@ -461,7 +478,7 @@ export function Workshop({
           {module === "kasir" && <Cashier />}
           {module === "montir" && <Mechanics />}
           {module === "keuangan" && <Finance />}
-          {module === "analisis" && <Analysis />}
+          {module === "analisis" && <Analysis selection={selection} onChange={setSelection} />}
           {module === "pengaturan" && <Settings />}
           {module === "panduan" && <Guide />}
         </main>
@@ -519,9 +536,9 @@ export function Workshop({
       {modal?.kind === "streamlit" &&
         module === "analisis" &&
         user.role === "OWNER" && (
-          <Modal title="Dasbor Streamlit" wide onClose={() => setModal(null)}>
+          <Modal title="Dasbor Streamlit" description="Arsip penjualan sintetis 2024–2025" wide onClose={() => setModal(null)}>
             <a
-              href={data.settings.streamlitUrl}
+              href={streamlitReportUrl(data.settings.streamlitUrl, selection)}
               className="button mb-3"
               target="_blank"
               rel="noopener noreferrer"
@@ -532,14 +549,7 @@ export function Workshop({
               className="streamlit-frame"
               title="Dasbor kinerja Bengkel Terus Jaya Motor"
               referrerPolicy="no-referrer"
-              src={(() => {
-                const url = new URL(data.settings.streamlitUrl);
-                url.searchParams.set("embed", "true");
-                if (!url.searchParams.getAll("embed_options").includes("show_toolbar")) {
-                  url.searchParams.append("embed_options", "show_toolbar");
-                }
-                return url.href;
-              })()}
+              src={streamlitReportUrl(data.settings.streamlitUrl, selection, true)}
             />
           </Modal>
         )}
