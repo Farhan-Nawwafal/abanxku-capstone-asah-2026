@@ -28,7 +28,7 @@ export default async function ModulePage({
   if (!user) redirect("/login");
   if (!canOpenModule(user.role, module as Module)) redirect("/dashboard");
   const data = JSON.parse(
-    JSON.stringify(await snapshot(user.role, user.id)),
+    JSON.stringify(await snapshot(user.role, user.id, "workspace")),
   ) as Snapshot;
   return (
     <Workshop

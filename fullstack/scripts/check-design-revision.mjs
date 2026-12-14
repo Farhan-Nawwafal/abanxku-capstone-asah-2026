@@ -13,6 +13,7 @@ const browser = await chromium.launch({
 const context = await browser.newContext({
   viewport: { width: 1440, height: 1000 },
   reducedMotion: "reduce",
+  serviceWorkers: "block",
 });
 const page = await context.newPage();
 page.setDefaultTimeout(30000);
@@ -173,12 +174,75 @@ try {
     "Modal 320px: scrollbar tersembunyi, gulir/fokus/tutup/Escape tetap berfungsi",
   );
   await page.setViewportSize({ width: 1440, height: 1000 });
-  await page.goto(base + "/analisis");
-  await page.getByLabel("Sumber data").selectOption("historical");
-  await expect(page.locator(".analytics-kpi strong").first()).toContainText(
-    "4.637.507.712",
-    { timeout: 30000 },
-  );
+  // Let the server document finish while the browser still cannot hydrate.
+  // A visible source selector at this point would accept a choice and lose it.
+  const source = page.getByLabel("Sumber data", { exact: true });
+  const asset = (url) =>
+    url.origin === new URL(base).origin &&
+    url.pathname.startsWith("/_next/static/") &&
+    url.pathname.endsWith(".js");
+  let releaseScripts;
+  const gate = new Promise((resolve) => {
+    releaseScripts = resolve;
+  });
+  let heldScripts = 0;
+  const hold = async (route) => {
+    heldScripts++;
+    await gate;
+    await route.continue();
+  };
+  await page.route(asset, hold);
+  try {
+    const document = await page.goto(base + "/analisis", {
+      waitUntil: "commit",
+    });
+    assert.ok(document?.ok());
+    await document.finished();
+    await expect.poll(() => heldScripts).toBeGreaterThan(0);
+    await expect(
+      page.getByRole("heading", { name: "Analisis Bengkel" }),
+    ).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Memuat analisis" }),
+    ).toBeVisible();
+    await expect(source).toHaveCount(0);
+  } finally {
+    releaseScripts();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  async function chooseSource(value) {
+    const [response] = await Promise.all([
+      page.waitForResponse((response) => {
+        const url = new URL(response.url());
+        return (
+          url.pathname === "/api/analytics" &&
+          url.searchParams.get("source") === value
+        );
+      }),
+      source.selectOption(value),
+    ]);
+    assert.ok(
+      response.ok(),
+      `Sumber ${value} membalas HTTP ${response.status()}`,
+    );
+    const analytics = await response.json();
+    assert.equal(analytics.source, value);
+    await expect(source).toHaveValue(value);
+    const rupiah = new Intl.NumberFormat("id-ID", {
+      style: "currency",
+      currency: "IDR",
+      maximumFractionDigits: 0,
+    })
+      .format(analytics.revenue)
+      .replace(/\s+/gu, "");
+    await expect(page.locator(".analytics-kpi strong").first()).toHaveText(
+      rupiah,
+      { timeout: 30000 },
+    );
+    return analytics;
+  }
+  const historical = await chooseSource("historical");
+  assert.equal(historical.revenue, 4637507712);
   assert.equal(await page.locator(".analytics-kpi").count(), 6);
   assert.equal(await page.locator(".chart-grid > *").count(), 8);
   const insight = page.locator("p.insight-summary");
@@ -251,6 +315,10 @@ try {
   }
   pass(
     "6 KPI / 8 visual: arsip, dua seri bulanan, donut, jam, diagonal bundling dan Axe kedua tema",
+  );
+  await chooseSource("live");
+  pass(
+    "Pilihan pertama setelah hidrasi dan perpindahan kembali ke operasional memperbarui KPI",
   );
   assert.equal(errors.length, 0);
 } finally {

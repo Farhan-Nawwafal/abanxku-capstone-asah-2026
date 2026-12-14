@@ -25,7 +25,7 @@ export function Cashier() {
   const params = useSearchParams();
   const router = useRouter();
   const creating = params.get("buat") === "1";
-  const { data, open, refresh, notify } = useWorkshop();
+  const { data, open, refreshAfterSave, notify } = useWorkshop();
   const [cart, setCart] = useState<CartLine[]>(() =>
     (params.get("bundle") ?? "")
       .split(",")
@@ -194,7 +194,6 @@ export function Cashier() {
         method,
         tendered,
       });
-      await refresh();
       setPay(false);
       clear();
       router.replace(`/kasir?nota=${sale.id}`);
@@ -206,6 +205,7 @@ export function Cashier() {
             : "Draf tersimpan. Stok belum dikurangi.",
       );
       if (status === "PAID") open({ kind: "receipt", sale });
+      await refreshAfterSave();
     } catch (e) {
       setError((e as Error).message);
     } finally {

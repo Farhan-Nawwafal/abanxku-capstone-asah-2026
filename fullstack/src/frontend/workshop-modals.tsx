@@ -43,17 +43,15 @@ function ActionForm({
   action,
   label = "Simpan",
   danger = false,
-  stay = false,
   disabled = false,
 }: {
   children: ReactNode;
   action: (form: FormData) => Promise<unknown>;
   label?: string;
   danger?: boolean;
-  stay?: boolean;
   disabled?: boolean;
 }) {
-  const { close, refresh, notify } = useWorkshop();
+  const { close, refreshAfterSave, notify } = useWorkshop();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   return (
@@ -65,9 +63,9 @@ function ActionForm({
         setError("");
         try {
           await action(form);
-          await refresh();
           notify("Perubahan berhasil disimpan.");
-          if (!stay) close();
+          close();
+          await refreshAfterSave();
         } catch (e) {
           setError((e as Error).message);
         } finally {
@@ -1042,7 +1040,7 @@ export function PaymentFields({
   );
 }
 function ExistingPayment({ sale }: { sale: Sale }) {
-  const { close, refresh, open, notify } = useWorkshop();
+  const { close, refreshAfterSave, open, notify } = useWorkshop();
   const [method, setMethod] = useState("CASH");
   const [tendered, setTendered] = useState(sale.total);
   const [error, setError] = useState("");
@@ -1077,9 +1075,9 @@ function ExistingPayment({ sale }: { sale: Sale }) {
                 method,
                 tendered,
               });
-              await refresh();
               notify("Pembayaran selesai. Stok dan kas diperbarui.");
               open({ kind: "receipt", sale: paid });
+              await refreshAfterSave();
             } catch (e) {
               setError((e as Error).message);
             } finally {

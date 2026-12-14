@@ -16,6 +16,17 @@ const browser = await chromium.launch({
 });
 const captures = [];
 try {
+  const firstVisit = await browser.newContext({ reducedMotion: "no-preference" });
+  try {
+    const page = await firstVisit.newPage();
+    await page.goto(base + "/login");
+    const splash = page.locator(".startup-splash");
+    await expect(splash).toHaveClass(/is-ready/, { timeout: 15000 });
+    await expect(splash).toBeHidden();
+    await expect(splash.locator(".splash-stage")).toHaveCount(0);
+  } finally {
+    await firstVisit.close();
+  }
   for (const width of [1440, 390]) {
     const context = await browser.newContext({
       viewport: { width, height: width === 1440 ? 1000 : 844 },

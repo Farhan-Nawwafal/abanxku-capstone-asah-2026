@@ -22,7 +22,7 @@ function settingsValue(value: SettingsData): SettingsData {
   );
 }
 export function SystemSettings() {
-  const { data, user, notify, refresh } = useWorkshop();
+  const { data, user, notify, refreshAfterSave } = useWorkshop();
   const [draft, setDraft] = useState<SettingsData>(() =>
     settingsValue(data.settings),
   );
@@ -60,8 +60,8 @@ export function SystemSettings() {
       setDraft(parsed.data);
       setSaved(JSON.stringify(parsed.data));
       setFields({});
-      await refresh();
       notify("Pengaturan sistem berhasil disimpan.");
+      await refreshAfterSave();
     } catch (err) {
       setError((err as Error).message);
     } finally {

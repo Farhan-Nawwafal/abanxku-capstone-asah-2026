@@ -2,6 +2,10 @@ import "dotenv/config";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
 import fs from "node:fs/promises";
+import {
+  measureWorkspaceRefresh,
+  checkStockReceiptRefresh,
+} from "./check-realtime-refresh.mjs";
 
 const dev = process.argv.includes("--dev");
 const base = process.env.APP_URL || "http://localhost:3000";
@@ -47,6 +51,32 @@ try {
     page.getByText("Pembaruan langsung aktif", { exact: false }),
   ).toBeVisible();
   results.push("login, halaman analisis 6 KPI / 8 visual, SSE tersambung");
+  const syncContext = await browser.newContext({
+    storageState: await context.storageState(),
+    serviceWorkers: "block",
+    reducedMotion: "reduce",
+  });
+  try {
+    const sync = await measureWorkspaceRefresh(syncContext, base);
+    assert.deepEqual(sync, {
+      idleReads: 0,
+      hiddenReads: 0,
+      visibilityReconnects: 0,
+      peakBeforeRelease: 1,
+      raceReads: 2,
+      appliedLatest: true,
+      offlineFallbackReads: 1,
+    });
+    results.push(
+      "snapshot saat ada perubahan, antrean refresh, dan pemulihan SSE",
+    );
+    await checkStockReceiptRefresh(syncContext, base);
+    results.push(
+      "penerimaan stok mempertahankan isian ketika ditolak dan menutup form setelah berhasil",
+    );
+  } finally {
+    await syncContext.close();
+  }
   assert.ok(
     await page.evaluate(
       () => matchMedia("(prefers-reduced-motion: reduce)").matches,
