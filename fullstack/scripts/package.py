@@ -29,6 +29,7 @@ local_only = {
 }
 handoff = {
     "app.py": "streamlit/app.py",
+    "dashboard_theme.py": "streamlit/dashboard_theme.py",
     "historical_data.py": "streamlit/historical_data.py",
     "report_charts.py": "streamlit/report_charts.py",
     "data/historical-analytics.json": "data/historical-analytics.json",

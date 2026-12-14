@@ -2,9 +2,17 @@
 
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client";
+import {
+  catalogPriceReview,
+  peerMedian,
+  PriceReviewRequired,
+  type PriceReview,
+} from "@/lib/catalog-price-review";
+import { CatalogPriceWarning } from "./catalog-price-warning";
 import { money, number } from "@/lib/format";
 import {
   editProductSchema,
+  catalogTextKey,
   MAX_PRODUCT_PRICE,
   MIN_PRODUCT_PRICE,
   normalizeProductSku,
@@ -71,6 +79,7 @@ export function ProductModal({ product }: { product?: Product }) {
   const [stock, setStock] = useState(String(product?.stock ?? 0));
   const [minimum, setMinimum] = useState(String(product?.minStock ?? 5));
   const [review, setReview] = useState<ProductDetails | null>(null);
+  const [priceReview, setPriceReview] = useState<PriceReview>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -105,11 +114,29 @@ export function ProductModal({ product }: { product?: Product }) {
       return;
     }
     setError("");
+    const current = product?.needsReview ? undefined : product;
+    const peers = current
+      ? undefined
+      : peerMedian(
+          data.products.filter(
+            (item) =>
+              !item.needsReview &&
+              item.id !== product?.id &&
+              catalogTextKey(item.category) ===
+                catalogTextKey(result.data.category) &&
+              catalogTextKey(item.unit) === catalogTextKey(result.data.unit),
+          ),
+        );
+    setPriceReview(catalogPriceReview(result.data, current, peers));
     setReview(result.data);
   }
 
-  async function save() {
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
     if (!review || saving.current) return;
+    const confirmation = new FormData(event.currentTarget).get(
+      "priceConfirmation",
+    );
     saving.current = true;
     setBusy(true);
     setError("");
@@ -117,9 +144,10 @@ export function ProductModal({ product }: { product?: Product }) {
       await api(
         product ? `products/${product.id}` : "products",
         product ? "PATCH" : "POST",
-        review,
+        { ...review, priceConfirmation: confirmation ?? undefined },
       );
     } catch (cause) {
+      if (cause instanceof PriceReviewRequired) setPriceReview(cause.review);
       setError((cause as Error).message);
       setAttempt((n) => n + 1);
       setBusy(false);
@@ -291,7 +319,8 @@ export function ProductModal({ product }: { product?: Product }) {
         <fieldset className="form-section">
           <legend>02 · Harga</legend>
           <p className="small muted mb-3">
-            Harga per satuan dapat diisi mulai {money(MIN_PRODUCT_PRICE)} hingga {money(MAX_PRODUCT_PRICE)}.
+            Harga per satuan dapat diisi mulai {money(MIN_PRODUCT_PRICE)} hingga{" "}
+            {money(MAX_PRODUCT_PRICE)}.
           </p>
           <div className="form-grid">
             <ProductNumberField
@@ -381,7 +410,7 @@ export function ProductModal({ product }: { product?: Product }) {
         </div>
       </form>
       {review && (
-        <>
+        <form onSubmit={save}>
           <h3
             ref={reviewHeading}
             className="product-review-heading"
@@ -409,6 +438,7 @@ export function ProductModal({ product }: { product?: Product }) {
               </div>
             ))}
           </dl>
+          <CatalogPriceWarning review={priceReview} />
           <FormError error={error} />
           <div className="modal-footer">
             <Button
@@ -422,11 +452,11 @@ export function ProductModal({ product }: { product?: Product }) {
             >
               Kembali mengubah
             </Button>
-            <Button type="button" busy={busy} variant="primary" onClick={save}>
+            <Button type="submit" busy={busy} variant="primary">
               {product ? "Simpan perubahan" : "Simpan barang"}
             </Button>
           </div>
-        </>
+        </form>
       )}
     </Modal>
   );

@@ -10,6 +10,52 @@ import {
   registerSchema,
 } from "../src/lib/schemas";
 import { hashPassword, verifyPassword } from "../src/backend/password";
+import {
+  catalogPriceReview,
+  peerMedian,
+  receiptPriceReview,
+} from "../src/lib/catalog-price-review";
+
+test("periksa besaran harga memakai data pembanding tersedia tanpa mengubah nominal", () => {
+  const item = {
+    sku: "QA-HARGA",
+    category: "Oli",
+    unit: "botol",
+    buyPrice: 40000,
+    sellPrice: 50000,
+  };
+  assert.equal(catalogPriceReview(item), undefined);
+  const changed = { ...item, sellPrice: 500000 };
+  assert.match(
+    catalogPriceReview(changed, item)!.messages.join(" "),
+    /Rp500\.000.*Rp50\.000/,
+  );
+  assert.match(catalogPriceReview(changed)!.messages.join(" "), /8 kali/);
+  assert.equal(catalogPriceReview(changed, changed), undefined);
+  assert.match(
+    catalogPriceReview({ ...item, sellPrice: 35000 })!.messages[0],
+    /lebih rendah/,
+  );
+  assert.equal(peerMedian(Array(4).fill(item)), undefined);
+  const median = peerMedian([
+    ...Array(5).fill(item),
+    { ...item, sellPrice: 5000000 },
+  ]);
+  assert.deepEqual(median, { buyPrice: 40000, sellPrice: 50000 });
+  assert.match(
+    catalogPriceReview(
+      { ...item, buyPrice: 400000, sellPrice: 500000 },
+      undefined,
+      median,
+    )!.messages[0],
+    /median kategori Oli per botol/,
+  );
+  assert.equal(receiptPriceReview(item, 41000), undefined);
+  assert.match(
+    receiptPriceReview(item, 400000)!.messages[0],
+    /Rp400\.000.*Rp40\.000/,
+  );
+});
 test("nota menghitung banyak barang, jasa, dan diskon", () => {
   assert.deepEqual(
     totals(

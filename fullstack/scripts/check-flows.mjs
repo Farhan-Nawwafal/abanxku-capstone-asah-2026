@@ -416,6 +416,24 @@ try {
   await review.click();
   await expect(dialog.getByText("Rp3.000", { exact: true })).toBeVisible();
   await expect(dialog.getByText("Rp35.000.000", { exact: true })).toBeVisible();
+  const priceCheck = dialog.getByRole("checkbox", {
+    name: "Saya sudah memeriksa harga dan memastikan nominalnya benar.",
+  });
+  await expect(priceCheck).not.toBeChecked();
+  await dialog
+    .getByRole("button", { name: "Simpan barang", exact: true })
+    .click();
+  assert.equal(productPosts, 0);
+  await priceCheck.check();
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("40000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("500000");
+  await review.click();
+  await expect(priceCheck).not.toBeChecked();
+  await expect(dialog.getByText(/Harga jual Rp500.000 mencapai/)).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Simpan barang", exact: true })
+    .click();
   assert.equal(productPosts, 0);
   await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
   await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
@@ -535,6 +553,14 @@ try {
     ).toHaveCount(0);
     await expect(cost).toHaveAttribute("aria-invalid", "true");
   }
+  await cost.fill("200000");
+  await inspectReceipt.click();
+  await expect(priceCheck).not.toBeChecked();
+  await dialog
+    .getByRole("button", { name: "Catat barang masuk", exact: true })
+    .click();
+  assert.equal(receipts, 0);
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
   await cost.fill("20000");
   await inspectReceipt.click();
   await expect(reviewValue("Total pembelian")).toHaveText("Rp40.000");

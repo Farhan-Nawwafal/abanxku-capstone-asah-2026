@@ -7,10 +7,6 @@ import plotly.graph_objects as go
 import streamlit as st
 
 
-PURPLE = "#5643dc"
-ORANGE = "#bb4b21"
-BLUE_SCALE = ["#e7e3ff", "#968ce9", "#5643dc", "#3628a3"]
-ORANGE_SCALE = ["#ffe6cd", "#e2a06e", "#bb4b21"]
 DAYS = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
 
 
@@ -33,14 +29,13 @@ def apply_brand():
         .st-key-workshop_kpis [data-testid="stColumn"] {width: 100%; min-width: 0}
         .st-key-workshop_kpis [data-testid="stMetric"] {
             height: 100%; min-width: 0; padding: .7rem .85rem; border-radius: 16px;
-            border: 1px solid #dcd8f4; border-left: 3px solid #5643dc;
-            background: linear-gradient(125deg,#ffffff,#f1efff); color: #171a35;
-            box-shadow: 0 5px 17px #5643dc0c;
+            border: 1px solid color-mix(in srgb, currentColor 24%, transparent);
+            border-left: 3px solid #886cd1;
+            background: color-mix(in srgb, currentColor 4%, transparent);
         }
         .st-key-workshop_kpis [data-testid="stMetricValue"] > div {
-            font-size: clamp(.95rem,1.15vw,1.35rem); font-weight: 700; color: #262157;
+            font-size: clamp(.95rem,1.15vw,1.35rem); font-weight: 700;
         }
-        .st-key-workshop_kpis [data-testid="stMetricLabel"] p {color: #425572}
         .workshop-insight {text-align: justify; line-height: 1.65}
         @media(max-width: 1250px) {
             .st-key-workshop_kpis [data-testid="stHorizontalBlock"] {grid-template-columns: repeat(3,minmax(0,1fr))}
@@ -53,12 +48,14 @@ def apply_brand():
 
 
 def draw(fig, height, right=14, bottom=20):
-    fig.update_layout(template="plotly_white", height=height, margin=dict(l=12, r=right, t=20, b=bottom),
-                      plot_bgcolor="rgba(0,0,0,0)", paper_bgcolor="rgba(0,0,0,0)",
-                      coloraxis_showscale=False, font=dict(family="sans-serif", color="#343552", size=12))
-    fig.update_xaxes(automargin=True, gridcolor="#e3e2f0")
-    fig.update_yaxes(automargin=True, gridcolor="#e3e2f0")
-    st.plotly_chart(fig, theme=None, config={"displaylogo": False, "responsive": True})
+    text_color = "#f0effa" if st.context.theme.type == "dark" else "#363650"
+    fig.update_layout(template="streamlit", height=height, margin=dict(l=12, r=right, t=20, b=bottom),
+                      coloraxis_showscale=False, font=dict(size=12, color=text_color),
+                      legend_font_color=text_color)
+    fig.update_xaxes(automargin=True, tickfont_color=text_color, title_font_color=text_color)
+    fig.update_yaxes(automargin=True, tickfont_color=text_color, title_font_color=text_color)
+    fig.update_traces(outsidetextfont_color=text_color, selector=dict(type="bar"))
+    st.plotly_chart(fig, theme="streamlit", config={"displaylogo": False, "responsive": True})
 
 
 def item_axis_labels(catalog, labels, limit):
@@ -99,6 +96,14 @@ def horizontal_bars(values, measure, scale, money=False, axis_labels=None):
 
 
 def sales_panels(result, source, details=None):
+    if st.context.theme.type == "dark":
+        purple, orange, negative = "#b0a1ff", "#f0a067", "#ea8895"
+        blue_scale = ["#7961ad", "#a08acc", purple, "#d8cfff"]
+        orange_scale = ["#aa7048", orange, "#ffd2a7"]
+    else:
+        purple, orange, negative = "#5643dc", "#b34b22", "#a74257"
+        blue_scale = ["#947bce", "#795ec0", purple, "#3628a3"]
+        orange_scale = ["#ba784e", orange, "#87391a"]
     hourly, items, catalog, matrix, stock, expense = result
     revenue = hourly.revenue.sum()
     receipts = int(hourly.receipts.sum())
@@ -122,10 +127,10 @@ def sales_panels(result, source, details=None):
     first, second = st.columns([1.15, 1])
     with first.container(border=True):
         st.subheader("Pendapatan per kategori")
-        horizontal_bars(categories, "Pendapatan (Rp)", BLUE_SCALE, money=True)
+        horizontal_bars(categories, "Pendapatan (Rp)", blue_scale, money=True)
     with second.container(border=True):
         st.subheader("10 barang dan jasa terlaris")
-        horizontal_bars(ranking, "Unit terjual", ORANGE_SCALE, axis_labels=item_axis_labels(catalog, ranking.index, 21))
+        horizontal_bars(ranking, "Unit terjual", orange_scale, axis_labels=item_axis_labels(catalog, ranking.index, 21))
 
     first, second = st.columns([.95, 1.15])
     with first.container(border=True):
@@ -134,7 +139,7 @@ def sales_panels(result, source, details=None):
             st.caption("Belum ada barang persediaan yang sesuai.")
         else:
             fig = px.pie(stock, names="status", values="products", color="status", hole=.5,
-                         color_discrete_map={"Aman": PURPLE, "Perlu restok": ORANGE, "Saldo arsip negatif": "#a74257"})
+                         color_discrete_map={"Aman": purple, "Perlu restok": orange, "Saldo arsip negatif": negative})
             fig.update_traces(textinfo="percent+label", hovertemplate="%{label}<br>%{value} jenis barang<extra></extra>")
             fig.update_layout(showlegend=False)
             draw(fig, 310)
@@ -148,7 +153,7 @@ def sales_panels(result, source, details=None):
         week.index = DAYS
         if not week.iloc[-1]:
             week = week.iloc[:-1]
-        fig = px.bar(x=week.index, y=week, color=week, text=week, color_continuous_scale=BLUE_SCALE,
+        fig = px.bar(x=week.index, y=week, color=week, text=week, color_continuous_scale=blue_scale,
                      labels={"x": "Hari operasional", "y": "Jumlah nota"})
         fig.update_traces(textposition="outside", cliponaxis=False, hovertemplate="%{x}<br>%{y} nota<extra></extra>")
         draw(fig, 340)
@@ -163,7 +168,7 @@ def sales_panels(result, source, details=None):
             st.caption("Belum ada penjualan atau pengeluaran pada periode ini.")
         else:
             fig = go.Figure()
-            for column, label, color in [("revenue", "Penjualan", PURPLE), ("expense", "Pengeluaran", ORANGE)]:
+            for column, label, color in [("revenue", "Penjualan", purple), ("expense", "Pengeluaran", orange)]:
                 fig.add_trace(go.Scatter(x=trend.index, y=trend[column], name=label, mode="lines+markers",
                                          line=dict(color=color, width=3), customdata=trend[column].map(rupiah),
                                          hovertemplate="%{x}<br>%{customdata}<extra>%{fullData.name}</extra>"))
@@ -174,8 +179,8 @@ def sales_panels(result, source, details=None):
         st.subheader("Transaksi per jam (WIB)")
         hours = hourly.groupby("hour")["receipts"].sum().reindex(range(24), fill_value=0)
         labels = [f"{hour:02d}.00" for hour in hours.index]
-        fig = go.Figure(go.Scatter(x=labels, y=hours, mode="lines+markers", line=dict(color=PURPLE, width=3),
-                                   marker=dict(size=7, color=ORANGE), hovertemplate="%{x} WIB<br>%{y} nota<extra></extra>"))
+        fig = go.Figure(go.Scatter(x=labels, y=hours, mode="lines+markers", line=dict(color=purple, width=3),
+                                   marker=dict(size=7, color=orange), hovertemplate="%{x} WIB<br>%{y} nota<extra></extra>"))
         fig.update_layout(yaxis_title="Jumlah nota", xaxis_title="Jam (WIB)", xaxis_type="category")
         draw(fig, 350)
 
@@ -185,7 +190,7 @@ def sales_panels(result, source, details=None):
             grid = matrix.astype(float)
             text = matrix.astype("string").fillna("")
             fig = go.Figure(go.Heatmap(z=grid, x=grid.columns, y=grid.index, text=text, texttemplate="%{text}",
-                                       colorscale=BLUE_SCALE, zmin=0, colorbar=dict(title="Nota"),
+                                       colorscale=blue_scale, zmin=0, colorbar=dict(title="Nota"),
                                        hoverongaps=False, hovertemplate="%{y} · %{x}<br>%{z} nota<extra></extra>"))
             axis_labels = item_axis_labels(catalog, grid.columns, 16)
             ticktext = [axis_labels[label] for label in grid.columns]

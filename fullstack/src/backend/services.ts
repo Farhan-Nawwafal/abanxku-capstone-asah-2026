@@ -16,6 +16,12 @@ import { z } from "zod";
 import { payrollPeriod } from "../lib/payroll";
 import { publishOperationalEvent } from "./notifications";
 import { settingsDefaults } from "../lib/settings-contract";
+import {
+  catalogPriceReview,
+  MIN_PRICE_PEERS,
+  receiptPriceReview,
+  requirePriceConfirmation,
+} from "../lib/catalog-price-review";
 import type { User } from "../lib/types";
 type Tx = Prisma.TransactionClient;
 
@@ -92,9 +98,14 @@ async function checkCatalogEntry(
     );
 }
 export async function createProduct(input: unknown, userId: string) {
-  const data = productSchema.parse(input);
+  const { priceConfirmation, ...data } = productSchema.parse(input);
   return transaction(async (tx) => {
     await checkCatalogEntry(tx, data);
+    const peers = await comparableCatalogPrices(tx, data);
+    requirePriceConfirmation(
+      catalogPriceReview(data, undefined, peers),
+      priceConfirmation,
+    );
     const product = await tx.product.create({ data });
     await tx.stockMovement.create({
       data: {
@@ -109,13 +120,30 @@ export async function createProduct(input: unknown, userId: string) {
     return product;
   });
 }
+async function comparableCatalogPrices(
+  tx: Tx,
+  item: { category: string; unit: string },
+) {
+  const [median] = await tx.$queryRaw<
+    { buyPrice: number; sellPrice: number }[]
+  >`
+    SELECT floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY "buyPrice") + 0.5)::int AS "buyPrice",
+           floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY "sellPrice") + 0.5)::int AS "sellPrice"
+    FROM "Product"
+    WHERE active AND NOT "needsReview"
+      AND catalog_text_key(category) = catalog_text_key(${item.category})
+      AND catalog_text_key(unit) = catalog_text_key(${item.unit})
+    HAVING count(*) >= ${MIN_PRICE_PEERS}
+  `;
+  return median;
+}
 export async function updateProduct(
   id: string,
   input: unknown,
   userId: string,
 ) {
   const entry = editProductSchema.parse(input);
-  const { stock: _stock, ...data } = entry;
+  const { stock: _stock, priceConfirmation, ...data } = entry;
   void _stock;
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
@@ -132,6 +160,13 @@ export async function updateProduct(
         403,
       );
     await checkCatalogEntry(tx, entry, id);
+    const peers = old.needsReview
+      ? await comparableCatalogPrices(tx, data)
+      : undefined;
+    requirePriceConfirmation(
+      catalogPriceReview(data, old.needsReview ? undefined : old, peers),
+      priceConfirmation,
+    );
     const product = await tx.product.update({
       where: { id },
       data: { ...data, needsReview: false },
@@ -170,6 +205,29 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
     const date = data.date ?? localDate();
     if (date > localDate())
       throw new AppError("Tanggal pembelian tidak boleh di masa mendatang.");
+    const reference = data.requestKey
+      ? `receipt:${data.requestKey}`
+      : undefined;
+    if (reference) {
+      const prior = await tx.stockMovement.findFirst({
+        where: { productId: id, recordedById: userId, kind: "IN", reference },
+      });
+      if (prior) {
+        if (
+          prior.quantity !== data.quantity ||
+          prior.unitCost !== data.cost ||
+          (data.date !== undefined && prior.purchaseDate !== date) ||
+          prior.note !== `${data.supplier}. ${data.note}` ||
+          prior.supplier !== data.supplier
+        ) {
+          throw new AppError(
+            "Penerimaan ini sudah dicatat dengan rincian berbeda. Periksa riwayat barang.",
+            409,
+          );
+        }
+        return tx.product.findUniqueOrThrow({ where: { id } });
+      }
+    }
     await openCashDay(tx, date);
     const existing = await tx.product.findUnique({ where: { id } });
     if (!existing?.active) throw new AppError("Barang tidak ditemukan.", 404);
@@ -180,6 +238,10 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
       );
     if (existing.stock + data.quantity > 1_000_000)
       throw new AppError("Jumlah stok melewati batas.");
+    requirePriceConfirmation(
+      receiptPriceReview(existing, data.cost),
+      data.priceConfirmation,
+    );
     // Weighted average cost; sale lines retain immutable cost snapshots.
     const cost = Math.round(
       (existing.stock * existing.buyPrice + amount) /
@@ -193,6 +255,7 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
       data: {
         productId: id,
         kind: "IN",
+        reference,
         supplier: data.supplier,
         purchaseDate: date,
         recordedById: userId,

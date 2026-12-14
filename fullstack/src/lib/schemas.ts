@@ -40,6 +40,7 @@ export function normalizeProductSku(value: string) {
 }
 
 const cleanText = (value: string) => value.trim().replace(/\s+/gu, " ");
+export const catalogTextKey = (value: string) => cleanText(value).toLowerCase();
 const catalogText = (max: number) =>
   z.string().transform(cleanText).pipe(text(max));
 
@@ -52,7 +53,7 @@ type ProductIdentity = {
 export function productIdentityKey(product: ProductIdentity) {
   return JSON.stringify(
     [product.name, product.category, product.unit, product.location].map(
-      (value) => cleanText(value).toLowerCase(),
+      catalogTextKey,
     ),
   );
 }
@@ -77,6 +78,7 @@ export const productLimits = {
   minimum: 100_000,
 };
 export const productSchema = z.object({
+  priceConfirmation: z.string().max(2000).optional(),
   sku: z
     .string()
     .transform(normalizeProductSku)
@@ -100,6 +102,8 @@ export const editProductSchema = productSchema.extend({
   stock: productInteger("Stok saat ini", 2_147_483_647),
 });
 export const movementSchema = z.object({
+  priceConfirmation: z.string().max(2000).optional(),
+  requestKey: z.uuid().optional(),
   date: dateSchema.optional(),
   quantity: productInteger("Jumlah yang diterima", 100_000, 1),
   cost: productInteger(

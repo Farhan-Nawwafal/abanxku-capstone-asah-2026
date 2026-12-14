@@ -11,10 +11,13 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
+from dashboard_theme import theme_picker
 from report_charts import apply_brand, rupiah, sales_panels
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
 apply_brand()
+with st.sidebar:
+    theme_picker()
 st.title("Kinerja Bengkel Terus Jaya")
 login_status = getattr(st.user, "is_logged_in", None)
 
@@ -217,7 +220,7 @@ def archive_report(combined=False):
     last_day = max(today, ARCHIVE_END) if combined else ARCHIVE_END
     period = st.sidebar.date_input("Periode gabungan (WIB)" if combined else "Periode arsip (WIB)",
                                    (ARCHIVE_START, last_day), min_value=ARCHIVE_START, max_value=last_day,
-                                   key="combined_period" if combined else "archive_period")
+                                   key="combined_period" if combined else "archive_period", bind="query-params")
     if len(period) != 2:
         st.info("Pilih tanggal awal dan akhir.")
         return
@@ -239,9 +242,9 @@ def archive_report(combined=False):
         st.caption("Data sintetis bengkel tahun 2024 dan 2025. Nilai penjualan berasal dari rincian nota "
                    "yang sesuai dengan pilihan periode, kategori, barang, dan status.")
     status_labels = {"Semua status": None, "Lunas": "lunas", "Selesai": "selesai", "Menunggu": "pending"}
-    status = status_labels[st.sidebar.selectbox("Status nota", list(status_labels))]
+    status = status_labels[st.sidebar.selectbox("Status nota", list(status_labels), key="status", bind="query-params")]
     categories = sorted(sales.category.unique(), key=str.casefold)
-    category = st.sidebar.selectbox("Kategori", ["Semua kategori", *categories])
+    category = st.sidebar.selectbox("Kategori", ["Semua kategori", *categories], key="kategori", bind="query-params")
     if category != "Semua kategori":
         sales = sales.loc[sales.category.eq(category)]
         if not combined:
@@ -251,7 +254,7 @@ def archive_report(combined=False):
     repeated = options.item.duplicated(keep=False)
     labels = options.item.where(~repeated, options.item + " (" + options.item_id + ")")
     lookup = dict(zip(labels, options.item_id))
-    choice = st.sidebar.selectbox("Barang atau jasa", ["Semua barang dan jasa", *lookup])
+    choice = st.sidebar.selectbox("Barang atau jasa", ["Semua barang dan jasa", *lookup], key="barang", bind="query-params")
     if choice in lookup:
         sales = sales.loc[sales.item_id.eq(lookup[choice])]
         if not combined:
@@ -288,7 +291,7 @@ def archive_report(combined=False):
 
 st.sidebar.markdown("### Filter dasbor")
 report = st.sidebar.radio("Laporan", ["Arsip penjualan", "Kinerja penjualan", "Arsip dan penjualan baru", "Persediaan saat ini"],
-                          index=1 if login_status else 0)
+                          index=1 if login_status else 0, key="laporan", bind="query-params")
 if report == "Arsip penjualan":
     archive_report()
     st.stop()
@@ -301,7 +304,7 @@ elif report == "Arsip dan penjualan baru":
 else:
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
     period = st.sidebar.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
-                           min_value=date(2000, 1, 1), max_value=today)
+                           min_value=date(2000, 1, 1), max_value=today, key="sales_period", bind="query-params")
     if len(period) != 2:
         st.info("Pilih tanggal awal dan akhir.")
     elif (period[1] - period[0]) > timedelta(days=3660):

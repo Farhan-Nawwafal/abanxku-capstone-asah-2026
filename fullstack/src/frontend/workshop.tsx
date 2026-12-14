@@ -535,6 +535,9 @@ export function Workshop({
               src={(() => {
                 const url = new URL(data.settings.streamlitUrl);
                 url.searchParams.set("embed", "true");
+                if (!url.searchParams.getAll("embed_options").includes("show_toolbar")) {
+                  url.searchParams.append("embed_options", "show_toolbar");
+                }
                 return url.href;
               })()}
             />

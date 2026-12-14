@@ -22,6 +22,11 @@ import { modelOutputSchema } from "../src/lib/model-contract";
 import { withRowActor } from "../src/backend/row-access";
 import { resolve } from "node:path";
 import { localDate } from "../src/lib/format";
+import {
+  catalogPriceReview,
+  PriceReviewRequired,
+  receiptPriceReview,
+} from "../src/lib/catalog-price-review";
 
 if (
   process.env.INTEGRATION_TEST_DATABASE !== "true" ||
@@ -204,10 +209,33 @@ test("retry requestKey mengembalikan nota yang sama", async () => {
   );
 });
 test("penerimaan stok menghitung biaya rata-rata dan mencatat pengeluaran", async () => {
-  const result = await service.receiveStock(
-    product,
-    { quantity: 2, cost: 40000, supplier: "Supplier uji", note: "" },
-    owner,
+  const before = await db.product.findUniqueOrThrow({ where: { id: product } });
+  const input = {
+    quantity: 2,
+    cost: 40000,
+    supplier: "Supplier uji",
+    note: "",
+    requestKey: randomUUID(),
+  };
+  await assert.rejects(
+    service.receiveStock(product, input, owner),
+    PriceReviewRequired,
+  );
+  assert.equal(
+    (await db.product.findUniqueOrThrow({ where: { id: product } })).stock,
+    before.stock,
+  );
+  const confirmed = {
+    ...input,
+    priceConfirmation: receiptPriceReview(before, input.cost)!.key,
+  };
+  const [result, retried] = await Promise.all(
+    [1, 2].map(() => service.receiveStock(product, confirmed, owner)),
+  );
+  assert.equal(result.stock, retried.stock);
+  await assert.rejects(
+    service.receiveStock(product, { ...confirmed, quantity: 1 }, owner),
+    /rincian berbeda/,
   );
   assert.equal(result.stock, 4);
   assert.equal(result.buyPrice, 30000);
@@ -1182,13 +1210,18 @@ test("harga katalog, identitas barang, dan persediaan Streamlit tetap konsisten 
     buyPrice: 3000,
     sellPrice: 35000000,
   };
-  const results = await Promise.allSettled([
-    service.createProduct({ ...input, sku: "QA-CLEAN-A" }, owner),
-    service.createProduct(
-      { ...input, sku: "QA-CLEAN-B", name: "baut roda", location: "RAK UJI" },
-      owner,
+  const entries = [
+    { ...input, sku: "QA-CLEAN-A" },
+    { ...input, sku: "QA-CLEAN-B", name: "baut roda", location: "RAK UJI" },
+  ];
+  const results = await Promise.allSettled(
+    entries.map((entry) =>
+      service.createProduct(
+        { ...entry, priceConfirmation: catalogPriceReview(entry)!.key },
+        owner,
+      ),
     ),
-  ]);
+  );
   const created = results.filter((result) => result.status === "fulfilled");
   assert.equal(created.length, 1);
   const item = created[0].value;
@@ -1209,6 +1242,77 @@ test("harga katalog, identitas barang, dan persediaan Streamlit tetap konsisten 
     SELECT buy_price, sell_price FROM workshop_reporting.inventory WHERE sku = ${item.sku}
   `;
   assert.deepEqual(rows, [{ buy_price: 3000, sell_price: 35000000 }]);
+});
+
+test("server menahan harga salah digit, memeriksa median dan menolak konfirmasi lama", async () => {
+  const base = {
+    sku: "QA-ZERO",
+    name: "Barang QA harga",
+    category: "QA Harga",
+    unit: "pcs",
+    location: "Rak QA",
+    buyPrice: 40000,
+    sellPrice: 50000,
+    stock: 2,
+    minStock: 1,
+  };
+  for (let i = 0; i < 5; i++) {
+    await service.createProduct(
+      { ...base, sku: `QA-PEER-${i}`, name: `Pembanding ${i}` },
+      owner,
+    );
+  }
+  const entered = { ...base, buyPrice: 400000, sellPrice: 500000 };
+  await assert.rejects(
+    service.createProduct(entered, owner),
+    (error) =>
+      error instanceof PriceReviewRequired &&
+      error.review.messages.some((message) =>
+        message.includes("median kategori"),
+      ),
+  );
+  assert.equal(await db.product.count({ where: { sku: base.sku } }), 0);
+  const created = await service.createProduct(
+    {
+      ...entered,
+      priceConfirmation: catalogPriceReview(entered, undefined, base)!.key,
+    },
+    owner,
+  );
+  assert.equal(created.sellPrice, 500000);
+  const lower = { ...entered, sellPrice: 50000 };
+  const oldConfirmation = catalogPriceReview(lower, created)!.key;
+  const adjusted = await service.updateProduct(
+    created.id,
+    { ...entered, sellPrice: 480000 },
+    owner,
+  );
+  await assert.rejects(
+    service.updateProduct(
+      created.id,
+      { ...lower, priceConfirmation: oldConfirmation },
+      owner,
+    ),
+    PriceReviewRequired,
+  );
+  assert.equal(
+    (await db.product.findUniqueOrThrow({ where: { id: created.id } }))
+      .sellPrice,
+    480000,
+  );
+  const discounted = await service.updateProduct(
+    created.id,
+    { ...lower, priceConfirmation: catalogPriceReview(lower, adjusted)!.key },
+    owner,
+  );
+  assert.equal(discounted.sellPrice, 50000);
+  await assert.rejects(
+    service.createProduct(
+      { ...entered, priceConfirmation: oldConfirmation },
+      owner,
+    ),
+    /Kode barang sudah digunakan/,
+  );
 });
 
 test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan target", async (t) => {
