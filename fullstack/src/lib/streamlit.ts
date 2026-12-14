@@ -1,8 +1,8 @@
 const localDashboard = "http://127.0.0.1:8501";
 
-function configuredOrigin(value: string | undefined) {
+export function configuredOrigin(value: string | undefined) {
   const development = process.env.NODE_ENV === "development";
-  if (!value?.trim()) return development ? localDashboard : "";
+  if (!value?.trim()) return "https://dashboard-yonk-jaya-terus.streamlit.app";
   const url = new URL(value.trim());
   const local = development && url.origin === localDashboard;
   if (

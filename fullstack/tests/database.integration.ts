@@ -108,6 +108,10 @@ test("pemilik dapat mewarisi, mengganti, dan mengosongkan alamat dasbor", async 
       create: { ...where, streamlitUrl: null },
       update: { streamlitUrl: null },
     });
+    assert.equal(
+      (await getSettings()).streamlitUrl,
+      settingsDefaults.streamlitUrl,
+    );
     await saveSettings(
       { ...settings, streamlitUrl: settingsDefaults.streamlitUrl },
       owner,

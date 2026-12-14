@@ -9,7 +9,7 @@ export const settingsDefaults = {
   announcement: "",
   invoiceFooter: "Terima kasih telah mempercayakan kendaraan Anda kepada kami.",
   closingTime: "17:00",
-  streamlitUrl: streamlitOrigin ? `${streamlitOrigin}/` : "",
+  streamlitUrl: `${streamlitOrigin}/`,
 };
 export const settingsSchema = z
   .object({

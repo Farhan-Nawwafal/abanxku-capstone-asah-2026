@@ -35,15 +35,6 @@ export async function saveSettings(input: unknown, userId: string) {
           ? null
           : data.streamlitUrl,
     };
-    // An empty form is ambiguous when no deployment origin has been configured.
-    // Keep an inherited URL null, but allow the owner to clear a saved custom URL.
-    if (!settingsDefaults.streamlitUrl && !data.streamlitUrl) {
-      const existing = await tx.workshopSettings.findUnique({
-        where: { id: "workshop" },
-        select: { streamlitUrl: true },
-      });
-      stored.streamlitUrl = existing?.streamlitUrl == null ? null : "";
-    }
     const result = await tx.workshopSettings.upsert({
       where: { id: "workshop" },
       create: { id: "workshop", ...stored },

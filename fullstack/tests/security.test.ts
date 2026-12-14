@@ -7,6 +7,24 @@ import {
   validateRuntimeEnvironment,
 } from "../src/backend/environment";
 import { acquireRequest } from "../src/backend/capacity";
+import { configuredOrigin } from "../src/lib/streamlit";
+
+test("dasbor memakai origin tim atau satu origin HTTPS pilihan deployment", () => {
+  const hosted = "https://dashboard-yonk-jaya-terus.streamlit.app";
+  assert.equal(configuredOrigin(undefined), hosted);
+  assert.equal(configuredOrigin("  "), hosted);
+  assert.equal(
+    configuredOrigin("https://dashboard.example.test/"),
+    "https://dashboard.example.test",
+  );
+  for (const invalid of [
+    "http://dashboard.example.test",
+    "https://user@dashboard.example.test",
+    "https://dashboard.example.test/path",
+    "https://dashboard.example.test/?query=1",
+  ])
+    assert.throws(() => configuredOrigin(invalid));
+});
 
 test("password comparison rejects single characters, prefixes and modified credentials", async () => {
   const password = "A long private passphrase";
