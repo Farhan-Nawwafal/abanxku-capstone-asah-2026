@@ -7,6 +7,7 @@ DO $$ BEGIN
 END $$;
 GRANT USAGE ON SCHEMA workshop_reporting TO yonk_reporting;
 GRANT SELECT ON workshop_reporting.sales_hourly,
+                workshop_reporting.paid_item_lines,
                 workshop_reporting.item_daily,
                 workshop_reporting.basket_pairs,
                 workshop_reporting.basket_pair_ids,

@@ -13,10 +13,14 @@ for (const [command, ...flags] of commands) {
     },
   );
   if (probe.status !== 0) continue;
-  const run = spawnSync(command, [...flags, "scripts/package.py"], {
-    stdio: "inherit",
-    windowsHide: true,
-  });
+  const run = spawnSync(
+    command,
+    [...flags, "scripts/package.py", ...process.argv.slice(2)],
+    {
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
   process.exit(run.status ?? 1);
 }
 console.error("Pengemasan memerlukan Python 3.9 atau lebih baru.");

@@ -7,6 +7,8 @@ import { Client } from "pg";
 import { db } from "../src/backend/db";
 import * as service from "../src/backend/services";
 import { analytics } from "../src/backend/analytics";
+import { getSettings, saveSettings } from "../src/backend/settings";
+import { settingsDefaults } from "../src/lib/settings-contract";
 import {
   saleHistory,
   financeHistory,
@@ -94,6 +96,45 @@ before(async () => {
 });
 after(async () => {
   await db.$disconnect();
+});
+
+test("pemilik dapat mewarisi, mengganti, dan mengosongkan alamat dasbor", async () => {
+  const where = { id: "workshop" };
+  const settings = await getSettings();
+  const row = await db.workshopSettings.findUnique({ where });
+  try {
+    await db.workshopSettings.upsert({
+      where,
+      create: { ...where, streamlitUrl: null },
+      update: { streamlitUrl: null },
+    });
+    await saveSettings(
+      { ...settings, streamlitUrl: settingsDefaults.streamlitUrl },
+      owner,
+    );
+    assert.equal(
+      (await db.workshopSettings.findUniqueOrThrow({ where })).streamlitUrl,
+      null,
+    );
+    const custom = "https://dasbor-tim.example.test/";
+    await saveSettings({ ...settings, streamlitUrl: custom }, owner);
+    assert.equal((await getSettings()).streamlitUrl, custom);
+    await saveSettings({ ...settings, streamlitUrl: "" }, owner);
+    assert.equal((await getSettings()).streamlitUrl, "");
+    assert.equal(
+      (await db.workshopSettings.findUniqueOrThrow({ where })).streamlitUrl,
+      "",
+    );
+  } finally {
+    if (row) {
+      await db.workshopSettings.update({
+        where,
+        data: { streamlitUrl: row.streamlitUrl },
+      });
+    } else {
+      await db.workshopSettings.delete({ where });
+    }
+  }
 });
 
 test("draf dan pekerjaan selesai tidak mencatat kas; harga berasal dari server", async () => {
@@ -672,6 +713,18 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
       [today],
     );
     assert.equal(restrictedTotals.rows[0].receipts, live.transactions);
+    const detailTotals = await client.query(
+      `SELECT count(DISTINCT sale_id)::int AS receipts, sum(units)::int AS units,
+              round(sum(revenue))::text AS revenue, round(sum(revenue - cogs))::text AS profit
+       FROM workshop_reporting.paid_item_lines WHERE day = $1`,
+      [today],
+    );
+    assert.deepEqual(detailTotals.rows[0], {
+      receipts: live.transactions,
+      units: live.units,
+      revenue: String(Math.round(live.revenue)),
+      profit: String(Math.round(live.grossProfit)),
+    });
   } finally {
     await client.query("ROLLBACK");
     await client.end();
@@ -944,6 +997,7 @@ test(
     const draft = await service.createSale(
       {
         ...sale(1, "DRAFT"),
+        discount: 600,
         lines: [
           {
             kind: "product",
@@ -958,6 +1012,7 @@ test(
     );
     const before = report();
     assert.deepEqual(before.sales, initial.sales);
+    assert.deepEqual(before.combined, initial.combined);
     assert.deepEqual(before.rows, [
       {
         SKU: sku,
@@ -982,14 +1037,14 @@ test(
         Number(initial.inventory["Jenis barang aktif"]),
       1,
     );
-    await service.paySale(draft.id, { method: "QRIS", tendered: 6000 }, owner);
+    await service.paySale(draft.id, { method: "QRIS", tendered: 5400 }, owner);
     const after = report();
     assert.equal(inventoryValue(after) - inventoryValue(before), -2000);
     assert.equal(after.rows[0].Stok, 3);
     assert.equal(after.rows[0]["Nilai stok"], "Rp3.000");
     assert.equal(
       value(after.sales.Pendapatan) - value(before.sales.Pendapatan),
-      6000,
+      5400,
     );
     assert.equal(
       Number(after.sales["Transaksi lunas"]) -
@@ -1001,6 +1056,38 @@ test(
         Number(before.sales["Unit terjual"]),
       2,
     );
+    assert.equal(
+      value(after.combined.Pendapatan) - value(before.combined.Pendapatan),
+      5400,
+    );
+    assert.equal(
+      value(after.combined["Jumlah nota"]) -
+        value(before.combined["Jumlah nota"]),
+      1,
+    );
+    assert.equal(value(after.filtered.Pendapatan), 5400);
+    assert.equal(value(after.filtered["Laba kotor"]), 3400);
+    assert.equal(value(after.filtered["Jumlah nota"]), 1);
+    assert.equal(value(after.filtered["Unit terjual"]), 2);
+
+    // Move this test receipt to the final second of the archive in Jakarta.
+    // It remains paid in PostgreSQL, but the combined dashboard now covers that date from the archive.
+    const paid = await db.sale.findUniqueOrThrow({
+      where: { id: draft.id },
+      select: { paidAt: true },
+    });
+    try {
+      await db.sale.update({
+        where: { id: draft.id },
+        data: { paidAt: new Date("2025-12-31T16:59:59Z") },
+      });
+      assert.deepEqual(report().combined, before.combined);
+    } finally {
+      await db.sale.update({
+        where: { id: draft.id },
+        data: { paidAt: paid.paidAt },
+      });
+    }
   },
 );
 test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async () => {

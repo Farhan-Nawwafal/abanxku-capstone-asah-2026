@@ -1,5 +1,8 @@
-"""Dashboard operasional untuk akun bengkel yang aktif."""
+"""Dasbor penjualan dan persediaan Bengkel Terus Jaya Motor."""
+from collections import Counter
 from datetime import date, datetime, timedelta
+from itertools import combinations
+from time import monotonic
 from zoneinfo import ZoneInfo
 
 import pandas as pd
@@ -8,42 +11,54 @@ from sqlalchemy import text
 from sqlalchemy.exc import SQLAlchemyError
 from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
+from report_charts import apply_brand, rupiah, sales_panels
 
-st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", layout="wide")
+st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
+apply_brand()
 st.title("Kinerja Bengkel Terus Jaya")
 login_status = getattr(st.user, "is_logged_in", None)
-if login_status is None:
-    st.error("Konfigurasi masuk Google belum tersedia. Hubungi pengelola dasbor.")
-    st.stop()
-if not login_status:
-    st.write("Masuk dengan akun Google yang terdaftar di bengkel.")
-    if st.button("Masuk dengan Google"):
-        st.login()
-    st.stop()
 
-if not st.user.get("email") or st.user.get("email_verified") is not True:
-    st.error("Alamat email akun harus terverifikasi.")
-    st.stop()
-
-def rupiah(amount):
-    return "Rp" + f"{round(amount):,}".replace(",", ".")
-
-
-def magnitude(field):
-    return {"field": field, "type": "quantitative", "scale": {"zero": True, "range": [0.32, 1]}, "legend": None}
-
+def require_workshop_login():
+    if login_status is None:
+        st.error("Konfigurasi masuk Google belum tersedia. Hubungi pengelola dasbor.")
+        st.stop()
+    if not login_status:
+        st.write("Masuk dengan akun Google yang terdaftar di bengkel.")
+        if st.button("Masuk dengan Google"):
+            st.login()
+        st.stop()
+    if not st.user.get("email") or st.user.get("email_verified") is not True:
+        st.error("Alamat email akun harus terverifikasi.")
+        st.stop()
 
 def item_catalog(items):
     """Keep one label and unit total per stable item ID, even across renames."""
     catalog = (items.sort_values(["last_day", "name"])
                .drop_duplicates("item_id", keep="last")
-               .set_index("item_id")[["name"]])
+               .set_index("item_id")[["name", "category"]])
     catalog["units"] = items.groupby("item_id")["units"].sum()
     catalog["label"] = catalog["name"]
     twins = catalog["name"].duplicated(keep=False)
     for item_id in catalog.index[twins]:
         catalog.at[item_id, "label"] = f"{catalog.at[item_id, 'name']} ({item_id})"
     return catalog.sort_index().sort_values("units", ascending=False, kind="stable")
+
+
+def matrix_items(catalog, strongest_pairs):
+    candidates = [item for pair in strongest_pairs for item in pair]
+    selected = list(dict.fromkeys(candidates + catalog.index.tolist()))[:12]
+    return sorted(selected, key=lambda item: (catalog.at[item, "label"].casefold(), item))
+
+
+def make_matrix(catalog, selected, pairs):
+    labels = catalog.loc[selected, "label"].tolist()
+    matrix = pd.DataFrame(0, index=labels, columns=labels, dtype="Int64")
+    for label in labels:
+        matrix.at[label, label] = pd.NA
+    for first, second, count in pairs:
+        a, b = catalog.at[first, "label"], catalog.at[second, "label"]
+        matrix.at[a, b] = matrix.at[b, a] = int(count)
+    return matrix
 
 
 def basket_matrix(db, params, catalog):
@@ -56,34 +71,17 @@ def basket_matrix(db, params, catalog):
         GROUP BY first_id, second_id
         ORDER BY receipts DESC, first_id, second_id LIMIT 12
     """), db, params=params)
-    candidates = [item for pair in strongest[["first_id", "second_id"]].itertuples(index=False, name=None)
-                  for item in pair]
-    selected = list(dict.fromkeys(candidates + catalog.index.tolist()))[:12]
-    selected.sort(key=lambda item: (catalog.at[item, "label"].casefold(), item))
-    labels = catalog.loc[selected, "label"].tolist()
-    matrix = pd.DataFrame(0, index=labels, columns=labels, dtype="Int64")
-    for label in labels:
-        matrix.at[label, label] = pd.NA
+    selected = matrix_items(catalog, strongest[["first_id", "second_id"]].itertuples(index=False, name=None))
+    pairs = []
     if len(selected) > 1:
         # Include weaker pairs between these items too; there are at most 66 pairs.
-        pairs = pd.read_sql_query(text(query + """
+        pair_totals = pd.read_sql_query(text(query + """
             AND first_id = ANY(CAST(:ids AS text[]))
             AND second_id = ANY(CAST(:ids AS text[]))
             GROUP BY first_id, second_id
         """), db, params={**params, "ids": selected})
-        for row in pairs.itertuples(index=False):
-            a, b = catalog.at[row.first_id, "label"], catalog.at[row.second_id, "label"]
-            matrix.at[a, b] = matrix.at[b, a] = int(row.receipts)
-    return matrix
-
-
-def bars(series, label, measure, horizontal=False, sort=None):
-    frame = series.rename_axis(label).reset_index(name=measure)
-    category = {"field": label, "type": "ordinal", "sort": sort}
-    amount = {"field": measure, "type": "quantitative"}
-    st.vega_lite_chart(frame, {"mark": {"type": "bar", "color": "#515ebd"},
-        "encoding": {"x": amount if horizontal else category, "y": category if horizontal else amount,
-                     "opacity": magnitude(measure), "tooltip": [category, amount]}})
+        pairs = pair_totals[["first_id", "second_id", "receipts"]].itertuples(index=False, name=None)
+    return make_matrix(catalog, selected, pairs)
 
 
 def read_report(load):
@@ -153,116 +151,156 @@ def dashboard(period):
         return hourly, items, catalog, matrix, stock, expense
 
     result = read_report(load)
-    if result is None:
+    if result is not None:
+        sales_panels(result, "live")
+        st.caption("Diperbarui pukul " + datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB"))
+
+
+@st.cache_data(show_spinner=False)
+def history_tables():
+    from historical_data import load_history
+
+    return load_history()
+
+
+ARCHIVE_START = date(2024, 1, 1)
+ARCHIVE_END = date(2025, 12, 31)
+
+
+def revision(db, params):
+    # Committed sales and expense records are immutable. Stock changes also
+    # carry an update timestamp, even when total quantities stay the same.
+    return tuple(db.execute(text("""
+        SELECT (SELECT ROW(count(*), sum(receipts), sum(units), sum(revenue), sum(cogs))::text
+                FROM workshop_reporting.sales_hourly WHERE day BETWEEN :start AND :end),
+               (SELECT ROW(count(*), sum(expense))::text FROM workshop_reporting.expense_daily
+                WHERE day BETWEEN :start AND :end),
+               (SELECT ROW(count(*), max(updated_at))::text FROM workshop_reporting.inventory)
+    """), params).one())
+
+
+def load_fresh(db, params):
+    def query(sql):
+        return pd.read_sql_query(text(sql), db, params=params)
+
+    lines = query("""
+        SELECT sale_id, day AS date, hour, 'lunas' AS status, item_id, name AS item,
+               category, units AS quantity, revenue, cogs
+        FROM workshop_reporting.paid_item_lines WHERE day BETWEEN :start AND :end
+    """)
+    expense = query("SELECT day AS date, expense FROM workshop_reporting.expense_daily WHERE day BETWEEN :start AND :end")
+    stock = query("SELECT category, stock, minimum, sku FROM workshop_reporting.inventory")
+    lines["date"] = pd.to_datetime(lines.date)
+    expense["date"] = pd.to_datetime(expense.date)
+    return lines, expense, stock, revision(db, params)
+
+
+@st.fragment(run_every="15s")
+def watch_combined(params, rendered_revision, loaded_at):
+    if monotonic() - loaded_at < 1:
         return
-    hourly, items, catalog, matrix, stock, expense = result
-
-    revenue = hourly.revenue.sum()
-    receipts = hourly.receipts.sum()
-    profit = revenue - hourly.cogs.sum()
-    metrics = [
-        ("Pendapatan", rupiah(revenue)), ("Transaksi lunas", int(receipts)),
-        ("Unit terjual", int(hourly.units.sum())), ("Laba kotor", rupiah(profit)),
-        ("Margin kotor", f"{100 * profit / revenue if revenue else 0:.2f}%".replace(".", ",")),
-        ("Rata-rata per nota", rupiah(revenue / receipts if receipts else 0)),
-    ]
-    for row in (metrics[:3], metrics[3:]):
-        for column, (label, value) in zip(st.columns(3), row):
-            column.metric(label, value)
-    left, right = st.columns(2)
-    with left:
-        st.subheader("Pendapatan per kategori")
-        if items.empty:
-            st.caption("Belum ada penjualan pada periode ini.")
-        else:
-            bars(items.groupby("category")["revenue"].sum(), "Kategori", "Pendapatan", horizontal=True, sort="-x")
-        st.subheader("Proporsi status stok saat ini")
-        st.vega_lite_chart(stock, {"mark": {"type": "arc", "innerRadius": 46},
-                            "encoding": {"theta": {"field": "products", "type": "quantitative"},
-                                         "opacity": magnitude("products"),
-                                         "color": {"field": "status", "type": "nominal", "title": "Status stok"},
-                                         "tooltip": [{"field": "status", "title": "Status stok"},
-                                                     {"field": "products", "title": "Jumlah barang"}]}})
-        st.subheader("Transaksi per hari")
-        day_names = ["Senin", "Selasa", "Rabu", "Kamis", "Jumat", "Sabtu", "Minggu"]
-        weekdays = hourly.groupby(pd.to_datetime(hourly.day).dt.weekday)["receipts"].sum().reindex(range(7), fill_value=0)
-        weekdays.index = day_names
-        if not weekdays.iloc[-1]:
-            weekdays = weekdays.iloc[:-1]
-        bars(weekdays, "Hari", "Nota", sort=weekdays.index.tolist())
-        st.subheader("Barang yang dibeli bersama")
-        if matrix.empty:
-            st.caption("Belum ada barang atau jasa terjual pada periode ini.")
-        else:
-            labels = matrix.index.tolist()
-            cells = pd.DataFrame(
-                [(a, b, matrix.at[a, b]) for a in labels for b in labels if a != b],
-                columns=["Barang pertama", "Barang kedua", "Nota bersama"],
-            )
-            if not cells.empty:
-                st.vega_lite_chart(cells, {"mark": "rect", "encoding": {
-                    "x": {"field": "Barang pertama", "type": "nominal", "sort": labels},
-                    "y": {"field": "Barang kedua", "type": "nominal", "sort": labels},
-                    "color": {"field": "Nota bersama", "type": "quantitative", "scale": {"scheme": "blues", "zero": True}},
-                    "tooltip": [{"field": field} for field in cells.columns]}})
-            else:
-                st.caption("Hanya satu barang atau jasa terjual pada periode ini.")
-            with st.expander("Lihat tabel keterkaitan"):
-                st.table(matrix.astype("string").fillna(""))
-    with right:
-        st.subheader("10 barang dan jasa terlaris")
-        ranking = catalog.head(10).set_index("label")["units"]
-        if ranking.empty:
-            st.caption("Belum ada barang atau jasa terjual.")
-        else:
-            bars(ranking, "Barang atau jasa", "Unit", horizontal=True, sort="-x")
-        st.subheader("Pemasukan dan pengeluaran bulanan")
-        def monthly(frame, column):
-            return frame.groupby(pd.to_datetime(frame.day).dt.strftime("%Y-%m"))[column].sum()
-        trend = pd.concat([monthly(hourly, "revenue"), monthly(expense, "expense")], axis=1).fillna(0)
-        if trend.empty:
-            st.caption("Belum ada pemasukan atau pengeluaran.")
-        else:
-            series = trend.rename(columns={"revenue": "Pemasukan", "expense": "Pengeluaran"}).rename_axis("Bulan").reset_index().melt("Bulan", var_name="Jenis", value_name="Rupiah")
-            st.vega_lite_chart(series, {"encoding": {"x": {"field": "Bulan", "type": "ordinal"}, "y": {"field": "Rupiah", "type": "quantitative"},
-                "color": {"field": "Jenis", "type": "nominal"}, "tooltip": [{"field": f} for f in ("Bulan", "Jenis", "Rupiah")]},
-                "layer": [{"mark": "line"}, {"mark": {"type": "point", "filled": True, "size": 60}, "encoding": {"opacity": magnitude("Rupiah")}}]})
-        st.subheader("Transaksi per jam (WIB)")
-        bars(hourly.groupby("hour")["receipts"].sum().reindex(range(24), fill_value=0), "Jam", "Nota")
-        st.subheader("Key Insight")
-        if receipts:
-            summary = (f"Pada periode yang dipilih, {int(receipts):,} nota lunas".replace(",", ".")
-                       + f" mencakup {int(hourly.units.sum()):,} unit barang dan jasa. ".replace(",", ".")
-                       + f"Pendapatan mencapai {rupiah(revenue)}, dengan rata-rata {rupiah(revenue / receipts)} per nota. "
-                       + f"Harga pokok tercatat sebesar {rupiah(hourly.cogs.sum())}, sehingga "
-                       + f"{'rugi' if profit < 0 else 'laba'} kotor mencapai {rupiah(abs(profit))}")
-            if revenue > 0:
-                summary += f" (margin {100 * profit / revenue:.2f}%)".replace(".", ",")
-            summary += ". Angka tersebut belum memperhitungkan ongkos montir dan biaya operasional."
-            if not ranking.empty:
-                categories = items.groupby("category")["revenue"].sum()
-                summary += (f" Kategori {categories.idxmax()} menyumbang pendapatan terbesar, yaitu {rupiah(categories.max())}, "
-                            f"sedangkan {ranking.index[0]} mencatat penjualan terbanyak dengan {int(ranking.iloc[0])} unit.")
-            by_hour = hourly.groupby("hour")["receipts"].sum()
-            peak_hour = int(by_hour.idxmax())
-            summary += (f" Pukul {peak_hour:02d}.00 hingga {peak_hour:02d}.59 WIB termasuk jam tersibuk "
-                        f"dengan {int(by_hour.max())} nota.")
-            critical = int(stock.loc[stock.status.eq("Perlu restok"), "products"].sum())
-            if critical:
-                summary += f" Saat ini, stok {critical} jenis barang berada pada atau di bawah batas minimum. Periksa jumlah fisiknya sebelum memesan kembali."
-            st.write(summary)
-        else:
-            st.write("Belum ada nota lunas pada periode ini.")
-    st.caption("Warna yang lebih pekat menunjukkan nilai yang lebih tinggi pada grafik yang sama.")
-    st.caption("Diperbarui pukul " + datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB"))
+    current = read_report(lambda db: revision(db, params))
+    if current is None or current != rendered_revision:
+        # Rerun the whole app to refresh both the sidebar options and the graphs,
+        # or to clear previously rendered data if the session lost its access.
+        st.rerun()
 
 
-report = st.radio("Laporan", ["Kinerja penjualan", "Persediaan saat ini"], horizontal=True)
+def archive_report(combined=False):
+    try:
+        sales, expenses, stock = history_tables()
+    except (OSError, ValueError, KeyError):
+        st.error("Arsip penjualan belum dapat dibaca. Periksa berkas data/historical-analytics.json pada paket dasbor.")
+        return
+
+    today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
+    last_day = max(today, ARCHIVE_END) if combined else ARCHIVE_END
+    period = st.sidebar.date_input("Periode gabungan (WIB)" if combined else "Periode arsip (WIB)",
+                                   (ARCHIVE_START, last_day), min_value=ARCHIVE_START, max_value=last_day,
+                                   key="combined_period" if combined else "archive_period")
+    if len(period) != 2:
+        st.info("Pilih tanggal awal dan akhir.")
+        return
+    start, end = (pd.Timestamp(value) for value in period)
+    if combined:
+        params = {"start": max(period[0], ARCHIVE_END + timedelta(days=1)), "end": period[1]}
+        fresh = read_report(lambda db: load_fresh(db, params))
+        if fresh is None:
+            return
+        live_sales, live_expenses, stock, fingerprint = fresh
+        if not live_sales.empty:
+            sales = pd.concat([sales, live_sales], ignore_index=True)
+        if not live_expenses.empty:
+            expenses = pd.concat([expenses, live_expenses], ignore_index=True)
+        watch_combined(params, fingerprint, monotonic())
+        st.caption("Arsip sintetis berakhir pada 31 Desember 2025. Penjualan sesudahnya berasal dari nota "
+                   "yang telah lunas di PostgreSQL. Waktu transaksi mengikuti WIB. Perubahan diperiksa setiap 15 detik.")
+    else:
+        st.caption("Data sintetis bengkel tahun 2024 dan 2025. Nilai penjualan berasal dari rincian nota "
+                   "yang sesuai dengan pilihan periode, kategori, barang, dan status.")
+    status_labels = {"Semua status": None, "Lunas": "lunas", "Selesai": "selesai", "Menunggu": "pending"}
+    status = status_labels[st.sidebar.selectbox("Status nota", list(status_labels))]
+    categories = sorted(sales.category.unique(), key=str.casefold)
+    category = st.sidebar.selectbox("Kategori", ["Semua kategori", *categories])
+    if category != "Semua kategori":
+        sales = sales.loc[sales.category.eq(category)]
+        if not combined:
+            stock = stock.loc[stock.category.eq(category)]
+
+    options = sales[["item_id", "item"]].drop_duplicates().sort_values(["item", "item_id"])
+    repeated = options.item.duplicated(keep=False)
+    labels = options.item.where(~repeated, options.item + " (" + options.item_id + ")")
+    lookup = dict(zip(labels, options.item_id))
+    choice = st.sidebar.selectbox("Barang atau jasa", ["Semua barang dan jasa", *lookup])
+    if choice in lookup:
+        sales = sales.loc[sales.item_id.eq(lookup[choice])]
+        if not combined:
+            stock = stock.loc[stock.item_id.eq(lookup[choice])]
+    sales = sales.loc[sales.date.between(start, end)]
+    if status:
+        sales = sales.loc[sales.status.eq(status)]
+
+    hourly = sales.groupby(["date", "hour"], as_index=False).agg(
+        revenue=("revenue", "sum"), receipts=("sale_id", "nunique"),
+        units=("quantity", "sum"), cogs=("cogs", "sum"),
+    ).rename(columns={"date": "day"})
+    items = sales.groupby(["item_id", "item", "category"], as_index=False).agg(
+        units=("quantity", "sum"), revenue=("revenue", "sum"), last_day=("date", "max"),
+        receipts=("sale_id", "nunique"), cogs=("cogs", "sum"),
+    ).rename(columns={"item": "name"})
+    catalog = item_catalog(items)
+    counts = Counter()
+    for basket in sales.groupby("sale_id")["item_id"].unique():
+        counts.update(combinations(sorted(basket), 2))
+    strongest = sorted(counts, key=lambda pair: (-counts[pair], pair))[:12]
+    selected = matrix_items(catalog, strongest)
+    matrix = make_matrix(catalog, selected, ((a, b, counts[tuple(sorted((a, b)))])
+                                              for a, b in combinations(selected, 2)))
+    status_counts = pd.Series("Aman", index=stock.index, name="status")
+    status_counts.loc[stock.stock.le(stock.minimum)] = "Perlu restok"
+    status_counts.loc[stock.stock.lt(0)] = "Saldo arsip negatif"
+    counts_frame = status_counts.value_counts().rename_axis("status").reset_index(name="products")
+    expenses = expenses.loc[expenses.date.between(start, end)].rename(columns={"date": "day"})
+    source = "combined" if combined else "archive"
+    st.caption(f"Periode {period[0]:%d/%m/%Y} sampai {period[1]:%d/%m/%Y} · {category} · {choice}")
+    sales_panels((hourly, items, catalog, matrix, counts_frame, expenses), source, details=items)
+
+
+st.sidebar.markdown("### Filter dasbor")
+report = st.sidebar.radio("Laporan", ["Arsip penjualan", "Kinerja penjualan", "Arsip dan penjualan baru", "Persediaan saat ini"],
+                          index=1 if login_status else 0)
+if report == "Arsip penjualan":
+    archive_report()
+    st.stop()
+
+require_workshop_login()
 if report == "Persediaan saat ini":
     inventory()
+elif report == "Arsip dan penjualan baru":
+    archive_report(combined=True)
 else:
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
-    period = st.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
+    period = st.sidebar.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
                            min_value=date(2000, 1, 1), max_value=today)
     if len(period) != 2:
         st.info("Pilih tanggal awal dan akhir.")

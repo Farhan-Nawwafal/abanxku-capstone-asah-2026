@@ -86,7 +86,7 @@ Aplikasi tersedia di **http://localhost:3000**. Panduan konfigurasi Windows/Linu
 
 ## Integrasi analisis dan model stok
 
-Ketua tim mengisi URL layanan model setelah menerima API dari tim AI Engineer (AE). Worker stok mendukung layanan FastAPI internal. Ketua tim juga mengoordinasikan pemasangan paket dari tim Data Science (DS). Setelah terpasang, dasbor Streamlit membaca ringkasan PostgreSQL melalui akun khusus baca. [Kontrak integrasi model](docs/INTEGRATIONS.md) · [Panduan pemasangan Streamlit](docs/SERAH-TERIMA-STREAMLIT.md)
+Worker stok menggunakan layanan FastAPI tim AI Engineer. Dasbor Streamlit mengikuti susunan laporan tim Data Science dan menggunakan tema terang YONK JAYA. Pengunjung dapat membuka arsip sintetis 2024–2025. Pemilik aktif dapat membaca nota lunas dan persediaan terbaru setelah koneksi PostgreSQL serta login Google dipasang. [Kontrak integrasi model](docs/INTEGRATIONS.md) · [Menjalankan dasbor milik tim](docs/SERAH-TERIMA-STREAMLIT.md)
 
 ## Pengembangan
 
