@@ -30,7 +30,8 @@ export async function publishOperationalEvent(
       where: { id: event.entity },
     });
     if (!product) return;
-    if (product.active) stockProductId = product.id;
+    if (product.needsReview) roles = ["OWNER"];
+    if (product.active && !product.needsReview) stockProductId = product.id;
     title =
       event.action === "ARCHIVE_PRODUCT"
         ? "Barang diarsipkan"
@@ -124,6 +125,7 @@ export async function publishOperationalEvent(
     if (sale.status === "PAID") {
       const low = await tx.product.findMany({
         where: {
+          needsReview: false,
           id: {
             in: sale.lines.flatMap((l) => (l.productId ? [l.productId] : [])),
           },

@@ -78,7 +78,7 @@ export async function analytics(filters: AnalyticsFilters) {
           },
           include: { lines: true },
         }),
-        db.product.findMany({ where: { active: true } }),
+        db.product.findMany({ where: { active: true, needsReview: false } }),
         db.cashEntry.findMany({
           where: {
             kind: "EXPENSE",

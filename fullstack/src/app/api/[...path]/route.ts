@@ -291,6 +291,7 @@ async function handle(req: NextRequest, context: Context) {
         await stockHistory(
           path[1],
           Object.fromEntries(req.nextUrl.searchParams),
+          user.role === "OWNER",
         ),
       );
     }
@@ -476,7 +477,7 @@ async function handle(req: NextRequest, context: Context) {
     }
     if (path[0] === "products") {
       if (method === "GET" && route === "products/codes")
-        return json(await service.productCodes());
+        return json(await service.productCodes(user.role === "OWNER"));
       if (method === "POST" && path.length === 1)
         return json(await service.createProduct(body, user.id), 201);
       if (method === "PATCH" && path.length === 2)
@@ -542,7 +543,7 @@ async function handle(req: NextRequest, context: Context) {
         {
           error:
             e.meta?.modelName === "Product"
-              ? "Kode barang sudah digunakan. Pilih kode lain."
+              ? "Kode barang atau kombinasi nama, kategori, satuan, dan lokasi sudah digunakan. Muat ulang katalog."
               : "Data sudah tersimpan. Periksa kode unik atau muat ulang halaman.",
         },
         409,

@@ -163,11 +163,28 @@ try {
   await page.keyboard.press("End");
   await page.keyboard.press("Tab");
   assert.ok(await dialog.evaluate((el) => el.contains(document.activeElement)));
-  await page.screenshot({
-    path: "docs/previews/modal-barang-320.png",
-    fullPage: true,
-    caret: "initial",
-  });
+  // Use a valid synthetic item for the input and review previews.
+  await dialog.getByLabel("Kode barang", { exact: true }).selectOption(":suggested");
+  await dialog.getByLabel("Nama barang").fill("Oli mesin 10W-40 (800 ml)");
+  await dialog.getByLabel("Kategori", { exact: true }).selectOption("Oli");
+  await dialog.getByLabel("Satuan").selectOption("botol");
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("48000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("60000");
+  await dialog.getByLabel("Stok awal").fill("12");
+  await dialog.getByLabel("Batas minimum").fill("4");
+  await dialog.getByLabel("Lokasi penyimpanan").fill("Rak A-2");
+  await page.evaluate(() => document.fonts.ready);
+  const formHeight = await dialog.evaluate(el => el.scrollHeight + el.querySelector(".modal-body").scrollHeight - el.querySelector(".modal-body").clientHeight);
+  await page.setViewportSize({ width: 320, height: Math.max(850, Math.ceil(formHeight * 1.13)) });
+  await body.evaluate(el => { el.scrollTop = 0; });
+  await expect(dialog.getByRole("button", { name: "Periksa barang" })).toBeInViewport();
+  await page.screenshot({ path: "docs/previews/modal-barang-320.png" });
+  await page.setViewportSize({ width: 390, height: 844 });
+  await dialog.getByRole("button", { name: "Periksa barang" }).click();
+  await expect(dialog.getByRole("heading", { name: "Periksa data barang" })).toBeVisible();
+  await expect(dialog.getByText("Rp60.000", { exact: true })).toBeVisible();
+  await expect(dialog.getByRole("button", { name: "Simpan barang" })).toBeInViewport();
+  await page.screenshot({ path: "docs/previews/modal-tinjau-barang-390.png" });
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   pass(

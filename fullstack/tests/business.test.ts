@@ -5,6 +5,8 @@ import {
   dateSchema,
   editProductSchema,
   productSchema,
+  movementSchema,
+  productIdentityKey,
   registerSchema,
 } from "../src/lib/schemas";
 import { hashPassword, verifyPassword } from "../src/backend/password";
@@ -50,11 +52,75 @@ test("harga dan jumlah barang memerlukan bilangan bulat nonnegatif", () => {
       undefined,
     ])
       assert.equal(schema.safeParse(invalid).success, false, field);
-    assert.equal(schema.parse("0"), 0);
-    assert.equal(schema.parse(12), 12);
+    if (field === "stock" || field === "minStock") {
+      assert.equal(schema.parse("0"), 0);
+      assert.equal(schema.parse(12), 12);
+    }
   }
   assert.equal(productSchema.shape.stock.safeParse(1_000_001).success, false);
   assert.equal(editProductSchema.shape.stock.parse(1_000_001), 1_000_001);
+});
+test("harga barang dan penerimaan membatasi rupiah utuh pada kedua ambang", () => {
+  for (const schema of [
+    productSchema.shape.buyPrice,
+    productSchema.shape.sellPrice,
+    editProductSchema.shape.buyPrice,
+    movementSchema.shape.cost,
+  ]) {
+    for (const value of [3000, "3000", 35000000, "35000000"])
+      assert.equal(schema.parse(value), Number(value));
+    for (const value of [
+      0,
+      2999,
+      35000001,
+      "35000000.1",
+      "3e3",
+      "",
+      null,
+      false,
+    ])
+      assert.equal(schema.safeParse(value).success, false);
+  }
+  for (const value of [0, -1, null, "", true, "1.2"])
+    assert.equal(movementSchema.shape.quantity.safeParse(value).success, false);
+});
+test("identitas katalog mengabaikan kapital dan variasi spasi serta membedakan rak atau satuan", () => {
+  const entry = {
+    sku: " ab- 12 ",
+    name: "Oli  Matic",
+    category: " Oli ",
+    location: " rak A ",
+    unit: "Botol",
+    buyPrice: 3000,
+    sellPrice: 3000,
+    stock: 0,
+    minStock: 0,
+  };
+  const clean = productSchema.parse(entry);
+  assert.equal(clean.sku, "AB-12");
+  assert.equal(clean.name, "Oli Matic");
+  assert.equal(
+    productIdentityKey(entry),
+    productIdentityKey({ ...entry, name: "oli matic", location: "RAK A" }),
+  );
+  assert.notEqual(
+    productIdentityKey(entry),
+    productIdentityKey({ ...entry, location: "Rak B" }),
+  );
+  assert.notEqual(
+    productIdentityKey(entry),
+    productIdentityKey({ ...entry, unit: "liter" }),
+  );
+  for (const field of ["name", "category", "location", "unit", "sku"]) {
+    assert.equal(
+      productSchema.safeParse({ ...entry, [field]: " \t " }).success,
+      false,
+    );
+    assert.equal(
+      productSchema.safeParse({ ...entry, [field]: null }).success,
+      false,
+    );
+  }
 });
 test("CSV melindungi formula injection dan kutipan", () => {
   assert.equal(csvCell("=SUM(1,1)"), '"\'=SUM(1,1)"');

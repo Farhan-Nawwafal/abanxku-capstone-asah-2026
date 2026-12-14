@@ -872,8 +872,8 @@ test("ringkasan stok memeriksa identitas hasil dan memisahkan SKU di luar cakupa
     name: "Kategori lokal",
     category: "Kategori baru",
     location: "Uji",
-    buyPrice: 0,
-    sellPrice: 0,
+    buyPrice: 3000,
+    sellPrice: 5000,
     stock: 0,
     minStock: 5,
     unit: "pcs",
@@ -988,8 +988,8 @@ test(
         location: "Rak C",
         stock: 5,
         minStock: 1,
-        buyPrice: 1000,
-        sellPrice: 3000,
+        buyPrice: 3000,
+        sellPrice: 5000,
         unit: "buah",
       },
       owner,
@@ -1023,28 +1023,28 @@ test(
         Satuan: item.unit,
         "Batas minimum": 1,
         Status: "Aman",
-        "Harga beli": "Rp1.000",
-        "Harga jual": "Rp3.000",
-        "Nilai stok": "Rp5.000",
+        "Harga beli": "Rp3.000",
+        "Harga jual": "Rp5.000",
+        "Nilai stok": "Rp15.000",
       },
     ]);
     const value = (display: string) => Number(display.replace(/[^0-9]/g, ""));
     const inventoryValue = (snapshot: typeof before) =>
       value(snapshot.inventory["Nilai stok (harga beli)"]);
-    assert.equal(inventoryValue(before) - inventoryValue(initial), 5000);
+    assert.equal(inventoryValue(before) - inventoryValue(initial), 15000);
     assert.equal(
       Number(before.inventory["Jenis barang aktif"]) -
         Number(initial.inventory["Jenis barang aktif"]),
       1,
     );
-    await service.paySale(draft.id, { method: "QRIS", tendered: 5400 }, owner);
+    await service.paySale(draft.id, { method: "QRIS", tendered: 9400 }, owner);
     const after = report();
-    assert.equal(inventoryValue(after) - inventoryValue(before), -2000);
+    assert.equal(inventoryValue(after) - inventoryValue(before), -6000);
     assert.equal(after.rows[0].Stok, 3);
-    assert.equal(after.rows[0]["Nilai stok"], "Rp3.000");
+    assert.equal(after.rows[0]["Nilai stok"], "Rp9.000");
     assert.equal(
       value(after.sales.Pendapatan) - value(before.sales.Pendapatan),
-      5400,
+      9400,
     );
     assert.equal(
       Number(after.sales["Transaksi lunas"]) -
@@ -1058,14 +1058,14 @@ test(
     );
     assert.equal(
       value(after.combined.Pendapatan) - value(before.combined.Pendapatan),
-      5400,
+      9400,
     );
     assert.equal(
       value(after.combined["Jumlah nota"]) -
         value(before.combined["Jumlah nota"]),
       1,
     );
-    assert.equal(value(after.filtered.Pendapatan), 5400);
+    assert.equal(value(after.filtered.Pendapatan), 9400);
     assert.equal(value(after.filtered["Laba kotor"]), 3400);
     assert.equal(value(after.filtered["Jumlah nota"]), 1);
     assert.equal(value(after.filtered["Unit terjual"]), 2);
@@ -1101,7 +1101,7 @@ test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async ()
   await assert.rejects(
     service.receiveStock(
       product,
-      { quantity: 1, cost: 1000, supplier: "Uji" },
+      { quantity: 1, cost: 3000, supplier: "Uji" },
       owner,
     ),
     /ditutup/,
@@ -1130,13 +1130,14 @@ test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async ()
 test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan", async () => {
   const input = {
     sku: "KODE_ARSiP",
+    unit: "pcs",
     name: "Barang uji kode",
     category: "Uji",
     location: "Rak C",
     stock: 0,
     minStock: 0,
-    buyPrice: 0,
-    sellPrice: 0,
+    buyPrice: 3000,
+    sellPrice: 5000,
   };
   const attempts = await Promise.allSettled([
     service.createProduct(input, owner),
@@ -1166,6 +1167,46 @@ test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan"
   assert.equal(distinct.sku, "KODE-ARSIP");
 });
 
+test("harga katalog, identitas barang, dan persediaan Streamlit tetap konsisten saat simpan bersamaan", async () => {
+  const input = {
+    name: "  Baut   roda ",
+    category: "Roda",
+    unit: "pcs",
+    location: "Rak Uji",
+    stock: 0,
+    minStock: 0,
+    buyPrice: 3000,
+    sellPrice: 35000000,
+  };
+  const results = await Promise.allSettled([
+    service.createProduct({ ...input, sku: "QA-CLEAN-A" }, owner),
+    service.createProduct(
+      { ...input, sku: "QA-CLEAN-B", name: "baut roda", location: "RAK UJI" },
+      owner,
+    ),
+  ]);
+  const created = results.filter((result) => result.status === "fulfilled");
+  assert.equal(created.length, 1);
+  const item = created[0].value;
+  assert.equal(item.needsReview, false);
+  for (const change of [
+    { buyPrice: 1 },
+    { sellPrice: 35000001 },
+    { name: "  " },
+    { needsReview: true },
+  ]) {
+    await assert.rejects(
+      db.product.update({ where: { id: item.id }, data: change }),
+    );
+  }
+  const rows = await db.$queryRaw<
+    Array<{ buy_price: number; sell_price: number }>
+  >`
+    SELECT buy_price, sell_price FROM workshop_reporting.inventory WHERE sku = ${item.sku}
+  `;
+  assert.deepEqual(rows, [{ buy_price: 3000, sell_price: 35000000 }]);
+});
+
 test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan target", async (t) => {
   const insert = (sku: string, name: string, stock: number) =>
     service.createProduct(
@@ -1176,8 +1217,8 @@ test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan targe
         unit: "pcs",
         stock,
         minStock: 0,
-        buyPrice: 100,
-        sellPrice: 300,
+        buyPrice: 3000,
+        sellPrice: 5000,
         location: "Uji",
       },
       owner,

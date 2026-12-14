@@ -5,7 +5,11 @@ import { db } from "../src/backend/db";
 import { hashPassword } from "../src/backend/password";
 import { createSale } from "../src/backend/services";
 import { localDate } from "../src/lib/format";
-import { loginSchema, newPasswordSchema } from "../src/lib/schemas";
+import {
+  loginSchema,
+  newPasswordSchema,
+  productSchema,
+} from "../src/lib/schemas";
 
 async function main() {
   const email = loginSchema.shape.email.safeParse(process.env.SEED_ADMIN_EMAIL);
@@ -39,27 +43,34 @@ async function main() {
     );
     return;
   }
-  await db.$transaction(async (tx) => {
-    await tx.product.createMany({
-      data: products.map((p) => ({
-        id: p.id,
-        sku: p.kode_barang,
-        name: p.nama,
-        category: p.kategori,
-        location: p.lokasi,
-        buyPrice: Number(p.harga_beli),
-        sellPrice: Number(p.harga_jual),
-        stock: Number(p.stok_awal),
-        minStock: Number(p.stok_minimum),
-        unit: p.kategori === "Oli" ? "botol" : "pcs",
-      })),
+  const catalog = products.flatMap((p) => {
+    const parsed = productSchema.safeParse({
+      sku: p.kode_barang,
+      name: p.nama,
+      category: p.kategori,
+      location: p.lokasi,
+      buyPrice: p.harga_beli,
+      sellPrice: p.harga_jual,
+      stock: p.stok_awal,
+      minStock: p.stok_minimum,
+      unit: p.kategori === "Oli" ? "botol" : "pcs",
     });
+    if (!parsed.success) {
+      console.warn(
+        `Katalog demo melewati ${p.kode_barang}: ${parsed.error.issues[0].message}`,
+      );
+      return [];
+    }
+    return [{ id: p.id, ...parsed.data }];
+  });
+  await db.$transaction(async (tx) => {
+    await tx.product.createMany({ data: catalog });
     await tx.stockMovement.createMany({
-      data: products.map((p) => ({
+      data: catalog.map((p) => ({
         productId: p.id,
         kind: "INITIAL",
-        quantity: Number(p.stok_awal),
-        stockAfter: Number(p.stok_awal),
+        quantity: p.stock,
+        stockAfter: p.stock,
         note: "Saldo awal demo dari stok_awal dataset sintetis; bukan rekonstruksi saldo historis",
       })),
     });
@@ -141,7 +152,7 @@ async function main() {
     console.log(`Nota demo ${i + 1}: ${sale.status}`);
   }
   console.log(
-    `Seed selesai: ${products.length} produk sintetis, 6 montir, 6 nota simulasi. Kredensial tidak dicetak.`,
+    `Seed selesai: ${catalog.length} produk sintetis, 6 montir, 6 nota simulasi. Kredensial tidak dicetak.`,
   );
 }
 main()

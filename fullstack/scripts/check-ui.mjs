@@ -22,11 +22,6 @@ await fs.mkdir("docs/previews", { recursive: true });
 await fs.mkdir(".work/qa", { recursive: true });
 try {
   await page.goto(base + "/login");
-  await page.screenshot({
-    path: "docs/previews/login-desktop.png",
-    fullPage: true,
-    caret: "initial",
-  });
   await page.locator('input[type="email"]').fill(process.env.SEED_ADMIN_EMAIL);
   await page
     .locator('input[type="password"]')

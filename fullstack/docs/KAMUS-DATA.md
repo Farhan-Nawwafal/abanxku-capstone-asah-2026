@@ -45,4 +45,4 @@ Satu baris mewakili satu rincian nota.
 
 ## Data terdahulu dan akses
 
-Penerimaan lama mempertahankan catatan yang sudah ada. Supplier, harga per unit, dan akun pencatat yang tidak dapat ditentukan secara pasti dari catatan lama tetap kosong. Riwayat sintetis di arsip tim dan transaksi PostgreSQL memiliki ID masing-masing. Dasbor Streamlit memakai ringkasan penjualan, tanpa hak baca atas nama pelanggan, akun pengguna, atau tabel gaji. [Definisi metrik](DATA.md) · [Koneksi Streamlit](STREAMLIT.md)
+Penerimaan lama mempertahankan catatan yang sudah ada. Supplier, harga per unit, dan akun pencatat yang tidak dapat ditentukan secara pasti dari catatan lama tetap kosong. Riwayat sintetis di arsip tim dan transaksi PostgreSQL memiliki ID masing-masing. Dasbor Streamlit memakai ringkasan penjualan, tanpa hak baca atas nama pelanggan, akun pengguna, atau tabel gaji. [Definisi metrik](DATA.md) · [Koneksi Streamlit](SERAH-TERIMA-STREAMLIT.md)

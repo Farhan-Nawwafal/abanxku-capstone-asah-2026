@@ -3,71 +3,40 @@
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { api } from "@/lib/client";
 import { money, number } from "@/lib/format";
-import { editProductSchema, productLimits, productSchema } from "@/lib/schemas";
+import {
+  editProductSchema,
+  MAX_PRODUCT_PRICE,
+  MIN_PRODUCT_PRICE,
+  normalizeProductSku,
+  productIdentityKey,
+  productLimits,
+  productSchema,
+} from "@/lib/schemas";
 import type { Product } from "@/lib/types";
 import { Button, Field, FormError, Modal } from "./ui";
+import { ProductNumberField } from "./product-number-field";
 import { useQuery } from "./use-query";
 import { useWorkshop } from "./workshop";
 
 type ProductDetails = ReturnType<typeof productSchema.parse>;
 const units = ["pcs", "botol", "set", "liter", "pasang"];
 
-function QuantityField({
-  name,
-  label,
-  value,
-  onChange,
-  max,
-  readOnly = false,
-  hint,
-}: {
-  name: string;
-  label: string;
-  value: string;
-  onChange: (value: string) => void;
-  max: number;
-  readOnly?: boolean;
-  hint?: string;
-}) {
-  const invalid =
-    !readOnly && value !== "" && (!/^\d+$/.test(value) || Number(value) > max);
-  return (
-    <Field
-      label={label}
-      hint={hint}
-      error={
-        invalid
-          ? `Masukkan bilangan bulat dari 0 sampai ${number(max)}.`
-          : undefined
-      }
-    >
-      <input
-        name={name}
-        type="number"
-        inputMode="numeric"
-        required
-        min={0}
-        max={max}
-        step={1}
-        value={value}
-        readOnly={readOnly}
-        onChange={(event) => onChange(event.target.value)}
-      />
-    </Field>
-  );
-}
-
 export function ProductModal({ product }: { product?: Product }) {
-  const { data, revision, open, close, notify, refresh } = useWorkshop();
+  const { data, reviewProducts, revision, open, close, notify, refresh } =
+    useWorkshop();
   const [attempt, setAttempt] = useState(0);
   const catalog = useQuery<{ codes: string[] }>(
     "products/codes",
     revision + attempt,
   );
-  const used = useMemo(
-    () => new Set(catalog.data?.codes.map((c) => c.toUpperCase())),
-    [catalog.data],
-  );
+  const used = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const code of catalog.data?.codes ?? []) {
+      const key = normalizeProductSku(code);
+      counts.set(key, (counts.get(key) ?? 0) + 1);
+    }
+    return counts;
+  }, [catalog.data]);
   const suggested = useMemo(() => {
     let serial = 1;
     while (used.has(`BRG-${String(serial).padStart(3, "0")}`)) serial++;
@@ -75,14 +44,17 @@ export function ProductModal({ product }: { product?: Product }) {
   }, [used]);
   const [choice, setChoice] = useState(product?.sku ?? ":suggested");
   const [manual, setManual] = useState("");
-  const sku = (
-    choice === ":suggested" ? suggested : choice === ":custom" ? manual : choice
-  ).trim();
-  const taken =
-    used.has(sku.toUpperCase()) &&
-    sku.toUpperCase() !== product?.sku.toUpperCase();
+  const sku = normalizeProductSku(
+    choice === ":suggested"
+      ? suggested
+      : choice === ":custom"
+        ? manual
+        : choice,
+  );
+  const ownCode = product && sku === normalizeProductSku(product.sku);
+  const taken = (used.get(sku) ?? 0) > (ownCode ? 1 : 0);
   const existing = taken
-    ? data.products.find((item) => item.sku.toUpperCase() === sku.toUpperCase())
+    ? data.products.find((item) => normalizeProductSku(item.sku) === sku)
     : undefined;
   const categories = [
     ...new Set(
@@ -117,6 +89,19 @@ export function ProductModal({ product }: { product?: Product }) {
     const result = schema.safeParse({ ...form, sku });
     if (!result.success) {
       setError(result.error.issues[0].message);
+      return;
+    }
+    const identity = productIdentityKey(result.data);
+    const duplicate = data.products
+      .concat(reviewProducts)
+      .find(
+        (item) =>
+          item.id !== product?.id && productIdentityKey(item) === identity,
+      );
+    if (duplicate) {
+      setError(
+        `Nama, kategori, satuan, dan lokasi sudah terdaftar dengan kode ${duplicate.sku}. ${duplicate.needsReview ? "Periksa data barang tersebut di halaman Stok & Lokasi." : "Untuk menambah stoknya, gunakan Barang masuk."}`,
+      );
       return;
     }
     setError("");
@@ -231,7 +216,9 @@ export function ProductModal({ product }: { product?: Product }) {
                   maxLength={40}
                   pattern={"[a-zA-Z0-9_\\-]+"}
                   title="Gunakan huruf, angka, tanda hubung, atau garis bawah."
-                  onChange={(e) => setManual(e.target.value)}
+                  onChange={(e) =>
+                    setManual(normalizeProductSku(e.target.value))
+                  }
                 />
               </Field>
             )}
@@ -253,6 +240,17 @@ export function ProductModal({ product }: { product?: Product }) {
                 </Button>
               </div>
             )}
+            {taken &&
+              !existing &&
+              !product &&
+              reviewProducts.some(
+                (item) => normalizeProductSku(item.sku) === sku,
+              ) && (
+                <p className="small muted field-full">
+                  Periksa kode ini pada daftar barang yang perlu dikoreksi di
+                  halaman Stok &amp; Lokasi.
+                </p>
+              )}
             <Field label="Kategori">
               <select
                 required
@@ -292,26 +290,37 @@ export function ProductModal({ product }: { product?: Product }) {
         </fieldset>
         <fieldset className="form-section">
           <legend>02 · Harga</legend>
+          <p className="small muted mb-3">
+            Harga per satuan dapat diisi mulai {money(MIN_PRODUCT_PRICE)} hingga {money(MAX_PRODUCT_PRICE)}.
+          </p>
           <div className="form-grid">
-            <QuantityField
+            <ProductNumberField
               name="buyPrice"
               label="Harga beli / modal (Rp)"
               value={buy}
               onChange={setBuy}
-              max={productLimits.price}
+              currency
+              min={MIN_PRODUCT_PRICE}
+              max={MAX_PRODUCT_PRICE}
             />
-            <QuantityField
+            <ProductNumberField
               name="sellPrice"
               label="Harga jual (Rp)"
               value={sell}
               onChange={setSell}
-              max={productLimits.price}
+              currency
+              min={MIN_PRODUCT_PRICE}
+              max={MAX_PRODUCT_PRICE}
             />
           </div>
           {buy !== "" &&
             sell !== "" &&
-            Number(buy) >= 0 &&
-            Number(sell) >= 0 && (
+            Number.isInteger(Number(buy)) &&
+            Number(buy) >= MIN_PRODUCT_PRICE &&
+            Number(buy) <= MAX_PRODUCT_PRICE &&
+            Number.isInteger(Number(sell)) &&
+            Number(sell) >= MIN_PRODUCT_PRICE &&
+            Number(sell) <= MAX_PRODUCT_PRICE && (
               <p className="small muted mt-3">
                 Margin kotor per unit: {money(margin)}
                 {Number(sell) > 0 &&
@@ -323,7 +332,7 @@ export function ProductModal({ product }: { product?: Product }) {
         <fieldset className="form-section">
           <legend>03 · Stok dan lokasi</legend>
           <div className="form-grid">
-            <QuantityField
+            <ProductNumberField
               name="stock"
               label={product ? "Stok saat ini" : "Stok awal"}
               value={stock}
@@ -336,7 +345,7 @@ export function ProductModal({ product }: { product?: Product }) {
                   : undefined
               }
             />
-            <QuantityField
+            <ProductNumberField
               name="minStock"
               label="Batas minimum"
               value={minimum}

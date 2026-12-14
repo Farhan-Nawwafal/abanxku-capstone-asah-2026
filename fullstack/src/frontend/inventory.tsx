@@ -22,7 +22,7 @@ import { NotchedPanel } from "./notched-panel";
 import { money, number } from "@/lib/format";
 import { stockState } from "@/lib/business";
 export function Inventory() {
-  const { data, user, open } = useWorkshop();
+  const { data, reviewProducts, user, open } = useWorkshop();
   const params = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [category, setCategory] = useState("");
@@ -102,6 +102,45 @@ export function Inventory() {
           </Button>
         </Kpi>
       </div>
+      {reviewProducts.length > 0 && (
+        <details className="glass p-4 mb-4">
+          <summary className="cursor-pointer font-semibold">
+            Barang yang perlu dikoreksi ({number(reviewProducts.length)})
+          </summary>
+          <p className="small muted mt-3">
+            Cocokkan identitas dan harga dengan catatan pembelian. Barang dapat
+            digunakan dalam nota, restok, dan laporan setelah koreksi disimpan.
+          </p>
+          <ul className="stack mt-3">
+            {reviewProducts.map((item) => (
+              <li key={item.id} className="form-summary flex-wrap">
+                <span>
+                  <strong>{item.name}</strong>
+                  <small className="block">
+                    {item.sku} · {item.location}
+                  </small>
+                </span>
+                <div className="button-row">
+                  <Button
+                    aria-label={`Koreksi ${item.name} (${item.sku})`}
+                    onClick={() => open({ kind: "product", product: item })}
+                  >
+                    <Pencil size={15} /> Koreksi barang
+                  </Button>
+                  {item.stock === 0 && (
+                    <Button
+                      aria-label={`Arsipkan ${item.name} (${item.sku})`}
+                      onClick={() => open({ kind: "delete-product", product: item })}
+                    >
+                      <Trash2 size={15} /> Arsipkan
+                    </Button>
+                  )}
+                </div>
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
       <div className="filter-bar">
         <div className="filter-label">
           Filter aktif{" "}

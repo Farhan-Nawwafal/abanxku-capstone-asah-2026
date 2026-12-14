@@ -32,8 +32,33 @@ export const registerSchema = loginSchema.extend({
   password: newPasswordSchema,
   role: z.enum(["CASHIER", "MECHANIC"]),
 });
-function productInteger(label: string, maximum: number) {
-  const message = `${label} harus berupa bilangan bulat dari 0 sampai ${maximum.toLocaleString("id-ID")}.`;
+export const MIN_PRODUCT_PRICE = 3_000;
+export const MAX_PRODUCT_PRICE = 35_000_000;
+
+export function normalizeProductSku(value: string) {
+  return value.replace(/\s+/gu, "").toUpperCase();
+}
+
+const cleanText = (value: string) => value.trim().replace(/\s+/gu, " ");
+const catalogText = (max: number) =>
+  z.string().transform(cleanText).pipe(text(max));
+
+type ProductIdentity = {
+  name: string;
+  category: string;
+  unit: string;
+  location: string;
+};
+export function productIdentityKey(product: ProductIdentity) {
+  return JSON.stringify(
+    [product.name, product.category, product.unit, product.location].map(
+      (value) => cleanText(value).toLowerCase(),
+    ),
+  );
+}
+
+function productInteger(label: string, maximum: number, minimum = 0) {
+  const message = `${label} harus berupa bilangan bulat dari ${minimum.toLocaleString("id-ID")} sampai ${maximum.toLocaleString("id-ID")}.`;
   return z
     .union([z.number(), z.string().trim().regex(/^\d+$/, message)], {
       error: message,
@@ -42,28 +67,33 @@ function productInteger(label: string, maximum: number) {
       z.coerce
         .number<string | number>()
         .int(message)
-        .min(0, message)
+        .min(minimum, message)
         .max(maximum, message),
     );
 }
 export const productLimits = {
-  price: 1_000_000_000,
+  price: MAX_PRODUCT_PRICE,
   initialStock: 1_000_000,
   minimum: 100_000,
 };
 export const productSchema = z.object({
-  sku: text(40).regex(
-    /^[a-zA-Z0-9_-]+$/,
-    "Kode hanya huruf, angka, garis bawah, dan tanda hubung.",
-  ),
-  name: text(),
-  category: text(60),
-  location: text(60),
-  buyPrice: productInteger("Harga beli", productLimits.price),
-  sellPrice: productInteger("Harga jual", productLimits.price),
+  sku: z
+    .string()
+    .transform(normalizeProductSku)
+    .pipe(
+      text(40).regex(
+        /^[A-Z0-9_-]+$/,
+        "Kode hanya boleh mengandung huruf, angka, garis bawah, dan tanda hubung.",
+      ),
+    ),
+  name: catalogText(120),
+  category: catalogText(60),
+  location: catalogText(60),
+  buyPrice: productInteger("Harga beli", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
+  sellPrice: productInteger("Harga jual", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
   stock: productInteger("Stok awal", productLimits.initialStock),
   minStock: productInteger("Batas minimum", productLimits.minimum),
-  unit: text(16).default("pcs"),
+  unit: catalogText(16),
 });
 // Receipts can bring existing stock above the limit for a single opening entry.
 export const editProductSchema = productSchema.extend({
@@ -71,9 +101,13 @@ export const editProductSchema = productSchema.extend({
 });
 export const movementSchema = z.object({
   date: dateSchema.optional(),
-  quantity: z.coerce.number().int().min(1).max(100000),
-  cost: amount,
-  supplier: text(),
+  quantity: productInteger("Jumlah yang diterima", 100_000, 1),
+  cost: productInteger(
+    "Harga beli per unit",
+    MAX_PRODUCT_PRICE,
+    MIN_PRODUCT_PRICE,
+  ),
+  supplier: catalogText(120),
   note: z.string().trim().max(300).default(""),
 });
 export const saleSchema = z.object({

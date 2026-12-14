@@ -1,7 +1,7 @@
 {
-  "generated_at": "2026-12-09T18:13:16.873110+00:00",
-  "app_source_sha256": "fad92f9802361919aba8425d7cc32fb7dfcfebd95defe468b946db06dcbd3a66",
-  "image_count": 143,
+  "generated_at": "2026-12-14T12:54:49.720111+00:00",
+  "app_source_sha256": "8ccaeef536bfe4b090b881564237fda59abec46823ad73fef4edf23d54fe1a21",
+  "image_count": 142,
   "images": [
     {
       "file": "analisis-1440.png",
@@ -58,13 +58,6 @@
       "height": 5604,
       "sha256": "338509e309d559c6b25089f5d1317bbf0d8c8da1396897d759731c561eb8bfcb",
       "captured_at": "2026-12-09T18:12:54.682143+00:00"
-    },
-    {
-      "file": "analisis-historis.png",
-      "width": 1440,
-      "height": 2524,
-      "sha256": "700edc5ed07316e76ae8aec27c36faf0ed1f2590bd0e2f07fc217ca7ade3cf69",
-      "captured_at": "2026-12-09T18:12:41.890237+00:00"
     },
     {
       "file": "analisis-tinted-1440.png",
@@ -459,13 +452,6 @@
       "captured_at": "2026-12-09T02:42:07.368637+00:00"
     },
     {
-      "file": "login-desktop.png",
-      "width": 1440,
-      "height": 1000,
-      "sha256": "7882bb6faf0f1973a2190a82b75976c64cc33333356665b5ed5a83d944b53afb",
-      "captured_at": "2026-12-09T02:43:00.150197+00:00"
-    },
-    {
       "file": "message-sidebar-clear-1440.png",
       "width": 1440,
       "height": 844,
@@ -524,9 +510,20 @@
     {
       "file": "modal-barang-320.png",
       "width": 320,
-      "height": 1482,
-      "sha256": "329647496db24d63173092d353f89f1f6dd60695eb78ba1e72bbee60ae06461a",
-      "captured_at": "2026-12-08T11:22:27.747307+00:00"
+      "height": 1342,
+      "sha256": "83ffb51ecd7bf38affbeaf5a98ee998192ca23ab8dfe9f342d4558f83ef5ba49",
+      "captured_at": "2026-12-14T12:54:48.235023+00:00",
+      "next_build_id": "uQz3LldeuyUvZFEdMILs5",
+      "app_version": "1.2.1"
+    },
+    {
+      "file": "modal-tinjau-barang-390.png",
+      "width": 390,
+      "height": 844,
+      "sha256": "ac91fd3bf74fda4092a2e2b1868c7ccf53cf5f4d07a2b83410ed64899d0c0331",
+      "captured_at": "2026-12-14T12:54:48.916718+00:00",
+      "next_build_id": "uQz3LldeuyUvZFEdMILs5",
+      "app_version": "1.2.1"
     },
     {
       "file": "montir-1440.png",

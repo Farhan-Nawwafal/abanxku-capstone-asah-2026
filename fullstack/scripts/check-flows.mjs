@@ -315,6 +315,13 @@ try {
   const codeSelect = dialog.getByRole("combobox", { name: /^Kode barang/ });
   const catalog = (await api("snapshot")).body.products;
   await expect(codeSelect).toBeEnabled();
+  const registeredCodes = (await api("products/codes")).body.codes;
+  assert.deepEqual(
+    await codeSelect
+      .locator("optgroup option")
+      .evaluateAll((list) => list.map((option) => option.value)),
+    registeredCodes,
+  );
   const suggested = (
     await codeSelect.locator("option:checked").innerText()
   ).split(" ")[0];
@@ -355,7 +362,8 @@ try {
   await page.keyboard.press("Enter");
   await expect(codeSelect).toBeEnabled();
   await codeSelect.selectOption(":custom");
-  await dialog.getByLabel("Kode barang baru").fill("QA-001");
+  await dialog.getByLabel("Kode barang baru").fill(" qa- 001 ");
+  await expect(dialog.getByLabel("Kode barang baru")).toHaveValue("QA-001");
   await dialog.getByLabel("Nama barang").fill("Oli pengujian UI");
   await dialog
     .getByLabel("Kategori", { exact: true })
@@ -386,6 +394,32 @@ try {
     );
     await field.fill(value);
   }
+  for (const label of ["Harga beli / modal (Rp)", "Harga jual (Rp)"]) {
+    const field = dialog.getByLabel(label);
+    for (const [invalid, flags] of [
+      ["", "valueMissing"],
+      ["2999", "rangeUnderflow"],
+      ["35000001", "rangeOverflow"],
+      ["35000.5", "stepMismatch"],
+    ]) {
+      await field.fill(invalid);
+      await review.click();
+      await expect(reviewTitle).toHaveCount(0);
+      assert.equal(
+        await field.evaluate((input, flag) => input.validity[flag], flags),
+        true,
+      );
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+    }
+    await field.fill(label.startsWith("Harga beli") ? "3000" : "35000000");
+  }
+  await review.click();
+  await expect(dialog.getByText("Rp3.000", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Rp35.000.000", { exact: true })).toBeVisible();
+  assert.equal(productPosts, 0);
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("35000");
   await review.click();
   await expect(reviewTitle).toBeVisible();
   for (const expected of [
@@ -461,17 +495,59 @@ try {
       .getByLabel("Kategori", { exact: true })
       .getByRole("option", { name: "Perlengkapan uji", exact: true }),
   ).toHaveCount(1);
+  await dialog.getByLabel("Nama barang").fill("  OLI  pengujian UI ");
+  await dialog
+    .getByLabel("Kategori", { exact: true })
+    .selectOption("Perlengkapan uji");
+  await dialog.getByLabel("Lokasi penyimpanan").fill("  rak   QA-1 ");
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await review.click();
+  await expect(
+    dialog.getByText(/sudah terdaftar dengan kode QA-001/),
+  ).toBeVisible();
+  await expect(reviewTitle).toHaveCount(0);
+  assert.equal(productPosts, 1);
   await dialog.getByRole("button", { name: "Batal", exact: true }).click();
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
   await page.locator(".master-row").first().click();
   await page.getByRole("button", { name: "Barang masuk", exact: true }).click();
   await dialog.getByLabel("Jumlah diterima").fill("2");
-  await dialog.getByLabel("Harga beli per unit (Rp)").fill("20000");
   await dialog.getByLabel("Supplier").fill("Supplier uji");
+  let receipts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/receive")
+    )
+      receipts++;
+  });
+  const cost = dialog.getByLabel("Harga beli per unit (Rp)");
+  const inspectReceipt = dialog.getByRole("button", {
+    name: "Periksa penerimaan",
+    exact: true,
+  });
+  for (const invalid of ["", "-1", "2999", "35000001"]) {
+    await cost.fill(invalid);
+    await inspectReceipt.click();
+    await expect(
+      dialog.getByRole("heading", { name: "Periksa penerimaan barang" }),
+    ).toHaveCount(0);
+    await expect(cost).toHaveAttribute("aria-invalid", "true");
+  }
+  await cost.fill("20000");
+  await inspectReceipt.click();
+  await expect(reviewValue("Total pembelian")).toHaveText("Rp40.000");
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await expect(cost).toHaveValue("20000");
+  await expect(dialog.getByLabel("Supplier")).toHaveValue("Supplier uji");
+  await inspectReceipt.click();
+  assert.equal(receipts, 0);
   await dialog
     .getByRole("button", { name: "Catat barang masuk", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
+  assert.equal(receipts, 1);
   const product = (await api("snapshot")).body.products.find(
     (p) => p.sku === "QA-001",
   );
@@ -682,11 +758,6 @@ try {
   await expect(page.locator(".analytics-kpi strong").first()).toContainText(
     "4.637.507.712",
   );
-  await page.screenshot({
-    path: "docs/previews/analisis-historis.png",
-    fullPage: true,
-    caret: "initial",
-  });
   pass("enam KPI historis tetap sesuai populasi DS");
 
   await page
