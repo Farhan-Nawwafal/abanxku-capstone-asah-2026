@@ -17,9 +17,23 @@ class Viewer(dict):
 
 
 class DashboardTests(unittest.TestCase):
+    def test_public_url_excludes_cloud_frame_path_and_embed_flags(self):
+        from report_navigation import public_app_url
+
+        cloud = "https://dashboard-yonk-jaya-terus.streamlit.app"
+        for internal, public in [
+            (cloud + "/~/+", cloud + "/"),
+            (cloud + "/~/+/", cloud + "/"),
+            ("https://example.org/dasbor/", "https://example.org/dasbor/"),
+        ]:
+            with self.subTest(url=internal), patch.object(
+                st, "context", SimpleNamespace(url=internal + "?embed=true&embed_options=show_toolbar")
+            ):
+                self.assertEqual(public, public_app_url())
+
     def test_embedded_live_reports_open_standalone_before_auth_or_sql(self):
         public = "https://dashboard-yonk-jaya-terus.streamlit.app"
-        context = SimpleNamespace(is_embedded=True, url=public + "/~/+/", theme=SimpleNamespace(type="light"))
+        context = SimpleNamespace(is_embedded=True, url=public + "/~/+", theme=SimpleNamespace(type="light"))
         reports = ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru")
         for user in (SimpleNamespace(is_logged_in=False), Viewer(email=Viewer.email, email_verified=True)):
             with patch.object(st, "context", context), patch.object(st, "user", user), \

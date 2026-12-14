@@ -21,9 +21,9 @@ def report_query(report):
 def public_app_url():
     url = urlsplit(st.context.url or "")
     path = url.path
-    # Community Cloud serves the Streamlit runtime in an inner frame at /~/+/.
-    if (url.hostname or "").endswith(".streamlit.app") and path.startswith("/~/+/"):
-        path = path.removeprefix("/~/+")
+    # Cloud can report its internal frame path with or without a trailing slash.
+    if (url.hostname or "").endswith(".streamlit.app") and path.rstrip("/") == "/~/+":
+        path = "/"
     return urlunsplit((url.scheme, url.netloc, path, "", ""))
 
 
