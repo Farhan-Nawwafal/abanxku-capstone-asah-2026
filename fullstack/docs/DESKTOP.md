@@ -75,7 +75,7 @@ git tag "desktop-v$desktopVersion"
 git push origin "refs/tags/desktop-v$desktopVersion"
 ```
 
-Repo privat memerlukan akses GitHub untuk mengunduh rilis. Publikasi untuk pengguna umum memerlukan kanal distribusi yang dapat diakses pengguna tersebut; workflow tidak mengubah visibilitas repositori.
+Installer desktop 1.1.1 tersedia melalui rilis pada repositori publik YONK JAYA. [Unduh installer sesuai sistem operasi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.1)
 
 Paket awal belum memakai sertifikat code signing Windows atau Apple Developer notarization. Karena itu OS dapat menampilkan peringatan penerbit yang belum terverifikasi. Distribusi produksi memerlukan sertifikat, proses signing/notarization, serta pembaruan Electron rutin. Aplikasi tidak mengunduh atau menjalankan pembaruan otomatis; instal versi baru dari kanal rilis yang dipercaya.
 

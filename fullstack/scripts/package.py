@@ -18,7 +18,7 @@ files = {
     "next.config.ts", "postcss.config.mjs", "eslint.config.mjs", "prisma.config.ts",
     ".gitignore", ".gitattributes", ".dockerignore", ".vercelignore", ".env.example",
     ".prettierignore", "Dockerfile", "compose.yml", "compose.production.yml", "vercel.json",
-    ".streamlit/config.toml",
+    ".streamlit/config.toml", ".devcontainer/devcontainer.json",
 }
 ignored_parts = {"node_modules", "generated", "__pycache__", "private", ".work", ".next",
                  ".git", ".vscode", "backups", "dist", "build", ".venv", ".vercel"}

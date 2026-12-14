@@ -194,7 +194,7 @@ export function SystemSettings() {
             </Field>
             <Field
               label="Alamat dasbor Streamlit"
-              hint="Masukkan URL HTTPS saat dasbor tim tersedia. Akses mengikuti pengaturan server Streamlit."
+              hint="Gunakan alamat dasbor tim atau isi URL HTTPS lain. Kosongkan untuk menonaktifkan tautan."
               error={fields.streamlitUrl}
             >
               <input
@@ -202,7 +202,7 @@ export function SystemSettings() {
                 maxLength={500}
                 value={draft.streamlitUrl}
                 onChange={(e) => change("streamlitUrl", e.target.value)}
-                placeholder="https://dashboard.example.com"
+                placeholder={settingsDefaults.streamlitUrl}
                 autoComplete="off"
               />
             </Field>

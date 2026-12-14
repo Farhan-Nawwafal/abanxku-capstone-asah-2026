@@ -6,7 +6,7 @@ Deployment menggunakan monolit Next.js, PostgreSQL, migrasi Prisma, Docker stand
 
 Workflow `.github/workflows/ci.yml` memeriksa typecheck, lint, unit/data tests, PostgreSQL integration, audit dependency, build dan UI E2E. Push ke main yang lulus menghasilkan dua image GHCR ber-tag SHA commit: aplikasi runtime non-root dan `SHA-migrate` untuk migrasi/seed. Action CI dikunci ke SHA commit yang diverifikasi melalui repository resmi; Dependabot mengusulkan pembaruan melalui PR. Rahasia tidak ikut build; `.dockerignore` menolak `.env`, dokumen asli dan database lokal.
 
-Repository private memerlukan izin akses GHCR pada VPS. Login GHCR menggunakan token read:packages yang disimpan server/secret store; jangan masukkan token ke file Git. Gunakan `docker login ghcr.io --password-stdin`, bukan argumen password yang terekam history.
+Jika paket GHCR berstatus privat, login pada VPS dengan `docker login ghcr.io --password-stdin` menggunakan token `read:packages` dari penyimpanan rahasia server. Visibilitas paket diatur melalui GitHub Packages.
 
 ## Menyiapkan VPS Linux
 

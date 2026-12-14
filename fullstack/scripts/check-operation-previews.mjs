@@ -257,36 +257,37 @@ try {
     }
 
     // Validate the real local dialog and destination without loading remote business data.
-    const dashboardOrigin = process.env.NEXT_PUBLIC_STREAMLIT_ORIGIN;
-    if (dashboardOrigin)
-      await page.route(new URL("/**", dashboardOrigin).href, (route) =>
-        route.abort(),
-      );
-    await page.goto(base + "/analisis");
-    if (dashboardOrigin) {
-      await page
-        .getByRole("button", { name: "Dasbor Streamlit", exact: true })
-        .click();
-      const link = dialog.getByRole("link", { name: "Buka di tab baru" });
-      await expect(link).toHaveAttribute(
-        "href",
-        new URL("/", dashboardOrigin).href,
-      );
-      const frame = dialog.locator("iframe");
-      await expect(frame).toHaveAttribute(
-        "src",
-        new URL("/?embed=true", dashboardOrigin).href,
-      );
-      const bounds = await frame.boundingBox();
-      assert.ok(bounds && bounds.y > 0);
-      await capture("navigasi-streamlit", {
-        clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
-      });
-    } else {
-      await expect(
-        page.getByRole("button", { name: "Dasbor Streamlit belum tersedia" }),
-      ).toBeDisabled();
-    }
+    const dashboardOrigin =
+      process.env.NEXT_PUBLIC_STREAMLIT_ORIGIN?.trim() ||
+      "https://dashboard-yonk-jaya-terus.streamlit.app";
+    await page.route(new URL("/**", dashboardOrigin).href, (route) =>
+      route.abort(),
+    );
+    const analysisPage = await page.goto(base + "/analisis");
+    const directives = analysisPage
+      ?.headers()
+      ["content-security-policy"]?.split("; ");
+    assert.ok(
+      directives?.includes("frame-src " + new URL(dashboardOrigin).origin),
+    );
+    await page
+      .getByRole("button", { name: "Dasbor Streamlit", exact: true })
+      .click();
+    const link = dialog.getByRole("link", { name: "Buka di tab baru" });
+    await expect(link).toHaveAttribute(
+      "href",
+      new URL("/", dashboardOrigin).href,
+    );
+    const frame = dialog.locator("iframe");
+    await expect(frame).toHaveAttribute(
+      "src",
+      new URL("/?embed=true", dashboardOrigin).href,
+    );
+    const bounds = await frame.boundingBox();
+    assert.ok(bounds && bounds.y > 0);
+    await capture("navigasi-streamlit", {
+      clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
+    });
     if (width === 390) {
       await page.goto(base + "/pengaturan");
       const personal = page.getByRole("group", {
