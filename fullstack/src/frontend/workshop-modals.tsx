@@ -20,6 +20,12 @@ import {
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { ProductModal } from "./product-modal";
 import { ProductNumberField } from "./product-number-field";
+import { CatalogPriceWarning } from "./catalog-price-warning";
+import {
+  receiptPriceReview,
+  PriceReviewRequired,
+  type PriceReview,
+} from "@/lib/catalog-price-review";
 import { StockAttention } from "./stock-attention";
 import {
   DateInput,
@@ -54,7 +60,7 @@ function ActionForm({
   review,
 }: {
   children: ReactNode;
-  action: (form: FormData) => Promise<unknown>;
+  action: (form: FormData, submission: FormData) => Promise<unknown>;
   label?: string;
   danger?: boolean;
   disabled?: boolean;
@@ -76,7 +82,8 @@ function ActionForm({
       onSubmit={async (e) => {
         e.preventDefault();
         if (submitting.current || disabled) return;
-        const form = reviewed ?? new FormData(e.currentTarget);
+        const submission = new FormData(e.currentTarget);
+        const form = reviewed ?? submission;
         setError("");
         if (review && !reviewed) {
           setReviewed(form);
@@ -85,7 +92,7 @@ function ActionForm({
         submitting.current = true;
         setBusy(true);
         try {
-          await action(form);
+          await action(form, submission);
           notify("Perubahan berhasil disimpan.");
           close();
           await refreshAfterSave();
@@ -482,6 +489,8 @@ function ReceiveForm({ product }: { product: Product }) {
   const { data } = useWorkshop();
   const [qty, setQty] = useState("1");
   const [cost, setCost] = useState(String(product.buyPrice));
+  const receiptKey = useRef<string | undefined>(undefined);
+  const [serverReview, setServerReview] = useState<PriceReview>();
   const quantity = Number(qty);
   const unitCost = Number(cost);
   const valid =
@@ -502,36 +511,49 @@ function ReceiveForm({ product }: { product: Product }) {
     <ActionForm
       label="Catat barang masuk"
       disabled={!!limitError}
-      action={(f) =>
-        api(
-          `products/${product.id}/receive`,
-          "POST",
-          movementSchema.parse(values(f)),
-        )
-      }
+      action={async (form, submission) => {
+        const data = movementSchema.parse(values(form));
+        receiptKey.current ??= crypto.randomUUID();
+        try {
+          return await api(`products/${product.id}/receive`, "POST", {
+            ...data,
+            requestKey: receiptKey.current,
+            priceConfirmation: submission.get("priceConfirmation") ?? undefined,
+          });
+        } catch (error) {
+          if (error instanceof PriceReviewRequired)
+            setServerReview(error.review);
+          throw error;
+        }
+      }}
       review={(form) => (
-        <dl className="product-review">
-          {[
-            ["Barang", `${product.sku} · ${product.name}`],
-            [
-              "Jumlah diterima",
-              `${quantity.toLocaleString("id-ID")} ${product.unit}`,
-            ],
-            ["Harga beli per unit", money(unitCost)],
-            ["Total pembelian", money(purchaseTotal)],
-            ["Supplier", String(form.get("supplier") ?? "").trim()],
-            ["Tanggal pembelian", dateLabel(String(form.get("date")))],
-            [
-              "Catatan penerimaan",
-              String(form.get("note") ?? "").trim() || "Tidak ada",
-            ],
-          ].map(([label, value]) => (
-            <div key={label}>
-              <dt>{label}</dt>
-              <dd>{value}</dd>
-            </div>
-          ))}
-        </dl>
+        <>
+          <dl className="product-review">
+            {[
+              ["Barang", `${product.sku} · ${product.name}`],
+              [
+                "Jumlah diterima",
+                `${quantity.toLocaleString("id-ID")} ${product.unit}`,
+              ],
+              ["Harga beli per unit", money(unitCost)],
+              ["Total pembelian", money(purchaseTotal)],
+              ["Supplier", String(form.get("supplier") ?? "").trim()],
+              ["Tanggal pembelian", dateLabel(String(form.get("date")))],
+              [
+                "Catatan penerimaan",
+                String(form.get("note") ?? "").trim() || "Tidak ada",
+              ],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <CatalogPriceWarning
+            review={serverReview ?? receiptPriceReview(product, unitCost)}
+          />
+        </>
       )}
     >
       <div className="form-grid">
@@ -551,7 +573,10 @@ function ReceiveForm({ product }: { product: Product }) {
           max={MAX_PRODUCT_PRICE}
           hint={`Mulai ${money(MIN_PRODUCT_PRICE)} hingga ${money(MAX_PRODUCT_PRICE)} per unit.`}
           value={cost}
-          onChange={setCost}
+          onChange={(value) => {
+            setServerReview(undefined);
+            setCost(value);
+          }}
         />
         <div className="field-full">
           <Field label="Supplier">

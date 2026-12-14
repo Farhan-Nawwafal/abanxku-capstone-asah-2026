@@ -281,7 +281,7 @@ try {
     const frame = dialog.locator("iframe");
     await expect(frame).toHaveAttribute(
       "src",
-      new URL("/?embed=true", dashboardOrigin).href,
+      new URL("/?embed=true&embed_options=show_toolbar", dashboardOrigin).href,
     );
     const bounds = await frame.boundingBox();
     assert.ok(bounds && bounds.y > 0);

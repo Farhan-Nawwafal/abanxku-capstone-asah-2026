@@ -39,6 +39,7 @@ import * as service from "@/backend/services";
 import { analytics } from "@/backend/analytics";
 import { localDate } from "@/lib/format";
 import { getSettings, saveSettings } from "@/backend/settings";
+import { PriceReviewRequired } from "@/lib/catalog-price-review";
 import { inbox, markNotificationsRead } from "@/backend/notifications";
 import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
@@ -529,6 +530,8 @@ async function handle(req: NextRequest, context: Context) {
     }
     throw new AppError("Halaman API tidak ditemukan.", 404);
   } catch (e) {
+    if (e instanceof PriceReviewRequired)
+      return json({ error: e.message, priceReview: e.review }, e.status);
     if (e instanceof AppError) return json({ error: e.message }, e.status);
     if (e instanceof ZodError)
       return json(
