@@ -2,7 +2,9 @@
 import unittest
 from datetime import date
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
 import streamlit as st
@@ -15,6 +17,61 @@ class Viewer(dict):
 
 
 class DashboardTests(unittest.TestCase):
+    def test_public_url_excludes_cloud_frame_path_and_embed_flags(self):
+        from report_navigation import public_app_url
+
+        cloud = "https://dashboard-yonk-jaya-terus.streamlit.app"
+        for internal, public in [
+            (cloud + "/~/+", cloud + "/"),
+            (cloud + "/~/+/", cloud + "/"),
+            ("https://example.org/dasbor/", "https://example.org/dasbor/"),
+        ]:
+            with self.subTest(url=internal), patch.object(
+                st, "context", SimpleNamespace(url=internal + "?embed=true&embed_options=show_toolbar")
+            ):
+                self.assertEqual(public, public_app_url())
+
+    def test_embedded_live_reports_open_standalone_before_auth_or_sql(self):
+        public = "https://dashboard-yonk-jaya-terus.streamlit.app"
+        context = SimpleNamespace(is_embedded=True, url=public + "/~/+", theme=SimpleNamespace(type="light"))
+        reports = ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru")
+        for user in (SimpleNamespace(is_logged_in=False), Viewer(email=Viewer.email, email_verified=True)):
+            with patch.object(st, "context", context), patch.object(st, "user", user), \
+                 patch.object(st, "connection") as connect, patch.object(st, "login") as login:
+                app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                app.query_params.update({"embed": "true", "embed_options": "show_toolbar"})
+                app.run(timeout=120)
+                self.assertEqual("Arsip penjualan", app.radio[0].value)
+                self.assertEqual(6, len(app.metric))
+                for report in reports:
+                    app.query_params["sales_period"] = ["2026-12-01", "2026-12-10"]
+                    app.radio[0].set_value(report).run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertFalse(list(app.button))
+                    self.assertFalse(list(app.metric))
+                    link = app.get("link_button")[0].proto.url
+                    self.assertEqual(public + "/", link.split("?")[0])
+                    expected = {"laporan": [report]}
+                    if report == "Kinerja penjualan":
+                        expected["sales_period"] = ["2026-12-01", "2026-12-10"]
+                    self.assertEqual(expected, parse_qs(urlsplit(link).query))
+                connect.assert_not_called()
+                login.assert_not_called()
+
+    def test_standalone_report_link_runs_google_login_only_after_click(self):
+        with patch.object(st, "user", SimpleNamespace(is_logged_in=False)), \
+             patch.object(st, "connection") as connect, patch.object(st, "login") as login:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params["laporan"] = "Persediaan saat ini"
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("Persediaan saat ini", app.radio[0].value)
+            self.assertEqual("Masuk dengan Google", app.button[0].label)
+            login.assert_not_called()
+            app.button[0].click().run(timeout=120)
+            login.assert_called_once_with()
+            connect.assert_not_called()
+
     def test_identity_required_before_connecting_to_database(self):
         guests = [
             ({}, "Konfigurasi masuk Google belum tersedia."),

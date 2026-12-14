@@ -13,15 +13,22 @@ from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
 from dashboard_theme import theme_picker
 from report_charts import apply_brand, rupiah, sales_panels
+from report_navigation import login_navigation, public_app_url, report_query
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
 apply_brand()
-with st.sidebar:
-    theme_picker()
-st.title("Kinerja Bengkel Terus Jaya")
 login_status = getattr(st.user, "is_logged_in", None)
+embedded = st.context.is_embedded
+has_report = "laporan" in st.query_params
+theme_slot = st.sidebar.container()
+st.title("Kinerja Bengkel Terus Jaya")
 
-def require_workshop_login():
+def require_workshop_login(report):
+    if embedded:
+        query = report_query(report)
+        st.info("Buka laporan di tab baru untuk menggunakan akun Google Pemilik.")
+        st.link_button("Buka laporan di tab baru", f"{public_app_url()}?{query}")
+        st.stop()
     if login_status is None:
         st.error("Konfigurasi masuk Google belum tersedia. Hubungi pengelola dasbor.")
         st.stop()
@@ -291,12 +298,14 @@ def archive_report(combined=False):
 
 st.sidebar.markdown("### Filter dasbor")
 report = st.sidebar.radio("Laporan", ["Arsip penjualan", "Kinerja penjualan", "Arsip dan penjualan baru", "Persediaan saat ini"],
-                          index=1 if login_status else 0, key="laporan", bind="query-params")
+                          index=1 if login_status and not embedded else 0, key="laporan", bind="query-params")
+with theme_slot:
+    theme_picker(login_navigation(report, login_status, has_report))
 if report == "Arsip penjualan":
     archive_report()
     st.stop()
 
-require_workshop_login()
+require_workshop_login(report)
 if report == "Persediaan saat ini":
     inventory()
 elif report == "Arsip dan penjualan baru":

@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import type { AnalysisSelection } from "@/lib/streamlit";
 import {
   ResponsiveContainer,
   BarChart,
@@ -198,24 +198,17 @@ function subscribeMotion(callback: () => void) {
   query.addEventListener("change", callback);
   return () => query.removeEventListener("change", callback);
 }
-export function Analysis() {
+export function Analysis({ selection, onChange }: {
+  selection: AnalysisSelection;
+  onChange: (next: AnalysisSelection) => void;
+}) {
   const reducedMotion = useSyncExternalStore(
     subscribeMotion,
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     () => true,
   );
   const { data, open, revision, syncStatus } = useWorkshop();
-  const startTab = useSearchParams().get("tab");
-  const [tab, setTab] = useState(
-    startTab === "restock" || startTab === "bundling"
-      ? startTab
-      : "performance",
-  );
-  const [source, setSource] = useState("live");
-  const [from, setFrom] = useState(data.today.slice(0, 7) + "-01");
-  const [to, setTo] = useState(data.today);
-  const [category, setCategory] = useState("");
-  const [status, setStatus] = useState("all");
+  const { tab, source, from, to, category, status } = selection;
   const [analytics, setAnalytics] = useState<Analytics | null>(null);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(true);
@@ -273,7 +266,7 @@ export function Analysis() {
             <button
               key={id}
               className={tab === id ? "active" : ""}
-              onClick={() => setTab(id)}
+              onClick={() => onChange({ ...selection, tab: id })}
             >
               {label}
             </button>
@@ -294,15 +287,14 @@ export function Analysis() {
                 value={source}
                 onChange={(e) => {
                   const next = e.target.value;
-                  setSource(next);
-                  setFrom(
-                    next === "historical"
-                      ? "2024-01-01"
-                      : data.today.slice(0, 7) + "-01",
-                  );
-                  setTo(next === "historical" ? "2025-12-31" : data.today);
-                  setCategory("");
-                  setStatus("all");
+                  onChange({
+                    ...selection,
+                    source: next,
+                    from: next === "historical" ? "2024-01-01" : data.today.slice(0, 7) + "-01",
+                    to: next === "historical" ? "2025-12-31" : data.today,
+                    category: "",
+                    status: "all",
+                  });
                 }}
               >
                 <option value="historical">Sintetis tim DS · 2024–2025</option>
@@ -313,20 +305,20 @@ export function Analysis() {
               <DateInput
                 value={from}
                 max={to}
-                onChange={(e) => setFrom(e.target.value)}
+                onChange={(e) => onChange({ ...selection, from: e.target.value })}
               />
             </Field>
             <Field label="Sampai tanggal">
               <DateInput
                 value={to}
                 min={from}
-                onChange={(e) => setTo(e.target.value)}
+                onChange={(e) => onChange({ ...selection, to: e.target.value })}
               />
             </Field>
             <Field label="Kategori">
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) => onChange({ ...selection, category: e.target.value })}
               >
                 <option value="">Semua kategori</option>
                 {analytics?.categories.map((c) => (
@@ -338,7 +330,7 @@ export function Analysis() {
               <Field label="Status transaksi">
                 <select
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) => onChange({ ...selection, status: e.target.value })}
                 >
                   <option value="all">
                     Semua status · sesuai referensi DS

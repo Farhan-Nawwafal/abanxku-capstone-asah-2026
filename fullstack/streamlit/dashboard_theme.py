@@ -22,7 +22,36 @@ CSS = """
     """
 
 JAVASCRIPT = """
-        export default function({ parentElement }) {
+        // On an OAuth return the app starts again at its home URL. Restore
+        // the selected report before theme setup can issue its own redirect.
+        function resumeReport(data) {
+            if (!data) return false;
+            const key = "yonk-jaya.login-report";
+            try {
+                if (data.pending) {
+                    const expires = Date.now() + 10 * 60 * 1000;
+                    sessionStorage.setItem(key, JSON.stringify({ query: data.pending, expires }));
+                    return false;
+                }
+                const saved = sessionStorage.getItem(key);
+                sessionStorage.removeItem(key);
+                if (!data.resume || !saved) return false;
+                const { query, expires } = JSON.parse(saved);
+                if (!query || !(expires > Date.now())) return false;
+                const url = new URL(data.resume, window.location.href);
+                if (url.origin !== window.location.origin) return false;
+                url.search = query;
+                const page = window.top.location.origin === url.origin ? window.top : window;
+                page.location.replace(url.href);
+                return true;
+            } catch {
+                // Storage can be disabled. The user may still select a report.
+                return false;
+            }
+        }
+
+        export default function({ parentElement, data }) {
+            if (resumeReport(data)) return;
             const select = parentElement.querySelector("select");
             const system = window.matchMedia("(prefers-color-scheme: dark)");
             const storageKey = "yonk-jaya.dashboard.theme";
@@ -69,6 +98,6 @@ JAVASCRIPT = """
     """
 
 
-def theme_picker():
+def theme_picker(navigation=None):
     picker = st.components.v2.component("yonk_jaya_theme", html=HTML, css=CSS, js=JAVASCRIPT)
-    picker(key="dashboard_theme")
+    picker(key="dashboard_theme", data=navigation)
