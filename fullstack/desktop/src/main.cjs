@@ -305,6 +305,17 @@ async function start() {
             },
           },
           { type: "separator" },
+          {
+            label: "Versi aplikasi",
+            click: () => {
+              void dialog.showMessageBox({
+                type: "info",
+                title: "Versi aplikasi",
+                message: `YONK JAYA Desktop ${app.getVersion()}`,
+                buttons: ["Tutup"],
+              });
+            },
+          },
           { role: "quit", label: "Keluar" },
         ],
       },

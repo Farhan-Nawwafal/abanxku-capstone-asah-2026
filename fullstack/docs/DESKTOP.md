@@ -1,6 +1,6 @@
 # YONK JAYA Desktop
 
-YONK JAYA Desktop 1.1.0 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Windows menggunakan `.exe`, macOS Apple Silicon menggunakan `.dmg`, dan Linux x64 menggunakan `.AppImage`.
+YONK JAYA Desktop 1.1.1 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
 
 ## Arsitektur data
 
@@ -18,11 +18,19 @@ Pola ini mempertahankan satu monolith Next.js beserta aturan akses, transaksi da
 
 ## Memasang dan menghubungkan
 
-1. Unduh installer sesuai sistem operasi dari [GitHub Releases](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.0).
-2. Cocokkan SHA-256 file dengan `SHA256SUMS` dari rilis yang sama. Di PowerShell: `Get-FileHash .\YONK-JAYA-1.1.0-win-x64.exe -Algorithm SHA256`.
+| Sistem operasi | Installer | Berkas checksum |
+| --- | --- | --- |
+| Windows x64 | `YONK-JAYA-1.1.1-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
+| macOS Apple Silicon | `YONK-JAYA-1.1.1-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
+| Linux x64 | `YONK-JAYA-1.1.1-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
+
+1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.1) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.1)
+2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.1.1-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
 3. Jalankan installer lalu buka **YONK JAYA**.
 4. Isi origin HTTPS resmi bengkel, misalnya `https://bengkel.example.com`. Alamat ini disediakan pengelola server; jangan memasukkan alamat database atau kredensial.
 5. Masuk menggunakan akun yang telah diaktifkan admin. Hak akses kasir, montir, dan pemilik tetap diperiksa server.
+
+Pilih **Aplikasi > Versi aplikasi** untuk melihat versi desktop yang terpasang. Nomor ini dapat disampaikan kepada pengelola saat meminta bantuan.
 
 Menu **Aplikasi > Alamat server bengkel** membuka pengaturan koneksi. Pergantian server membersihkan penyimpanan sesi server sebelumnya pada perangkat tersebut. URL server tersimpan di direktori data aplikasi milik pengguna; kata sandi tidak disimpan pada file konfigurasi desktop.
 
