@@ -19,6 +19,7 @@ import {
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { ProductModal } from "./product-modal";
+import { ProductNumberField } from "./product-number-field";
 import { StockAttention } from "./stock-attention";
 import {
   DateInput,
@@ -31,6 +32,12 @@ import {
 } from "./ui";
 import { assistantPrompts, type ModelOutput } from "@/lib/model-contract";
 import { api } from "@/lib/client";
+import {
+  MAX_PRODUCT_PRICE,
+  MIN_PRODUCT_PRICE,
+  movementSchema,
+  productLimits,
+} from "@/lib/schemas";
 import { money, dateLabel, timeLabel } from "@/lib/format";
 import { useQuery } from "./use-query";
 import { cycleLabels, type PayCycle } from "@/lib/payroll";
@@ -44,23 +51,39 @@ function ActionForm({
   label = "Simpan",
   danger = false,
   disabled = false,
+  review,
 }: {
   children: ReactNode;
   action: (form: FormData) => Promise<unknown>;
   label?: string;
   danger?: boolean;
   disabled?: boolean;
+  review?: (form: FormData) => ReactNode;
 }) {
   const { close, refreshAfterSave, notify } = useWorkshop();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [reviewed, setReviewed] = useState<FormData | null>(null);
+  const submitting = useRef(false);
+  const formElement = useRef<HTMLFormElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (reviewed) reviewHeading.current?.focus();
+  }, [reviewed]);
   return (
     <form
+      ref={formElement}
       onSubmit={async (e) => {
         e.preventDefault();
-        const form = new FormData(e.currentTarget);
-        setBusy(true);
+        if (submitting.current || disabled) return;
+        const form = reviewed ?? new FormData(e.currentTarget);
         setError("");
+        if (review && !reviewed) {
+          setReviewed(form);
+          return;
+        }
+        submitting.current = true;
+        setBusy(true);
         try {
           await action(form);
           notify("Perubahan berhasil disimpan.");
@@ -69,15 +92,44 @@ function ActionForm({
         } catch (e) {
           setError((e as Error).message);
         } finally {
+          submitting.current = false;
           setBusy(false);
         }
       }}
     >
-      {children}
+      {review ? <div hidden={!!reviewed}>{children}</div> : children}
+      {reviewed && review && (
+        <>
+          <h3
+            tabIndex={-1}
+            ref={reviewHeading}
+            className="product-review-heading"
+          >
+            Periksa penerimaan barang
+          </h3>
+          {review(reviewed)}
+        </>
+      )}
       <FormError error={error} />
       <div className="modal-footer">
-        <Button type="button" disabled={busy} onClick={close}>
-          Batal
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (!reviewed) {
+              close();
+              return;
+            }
+            setReviewed(null);
+            setError("");
+            requestAnimationFrame(() =>
+              formElement.current
+                ?.querySelector<HTMLButtonElement>('button[type="submit"]')
+                ?.focus(),
+            );
+          }}
+        >
+          {reviewed ? "Kembali mengubah" : "Batal"}
         </Button>
         <Button
           type="submit"
@@ -85,7 +137,7 @@ function ActionForm({
           disabled={disabled}
           variant={danger ? "danger" : "primary"}
         >
-          {label}
+          {review && !reviewed ? "Periksa penerimaan" : label}
         </Button>
       </div>
     </form>
@@ -428,41 +480,86 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
 }
 function ReceiveForm({ product }: { product: Product }) {
   const { data } = useWorkshop();
-  const [qty, setQty] = useState(1);
-  const [cost, setCost] = useState(product.buyPrice);
+  const [qty, setQty] = useState("1");
+  const [cost, setCost] = useState(String(product.buyPrice));
+  const quantity = Number(qty);
+  const unitCost = Number(cost);
+  const valid =
+    /^\d+$/.test(qty) &&
+    quantity >= 1 &&
+    quantity <= 100_000 &&
+    /^\d+$/.test(cost) &&
+    unitCost >= MIN_PRODUCT_PRICE &&
+    unitCost <= MAX_PRODUCT_PRICE;
+  const purchaseTotal = quantity * unitCost;
+  const limitError =
+    valid && purchaseTotal > 1_000_000_000
+      ? "Total pembelian dalam satu penerimaan paling banyak Rp1.000.000.000."
+      : valid && product.stock + quantity > productLimits.initialStock
+        ? "Stok setelah penerimaan melebihi batas 1.000.000 unit."
+        : "";
   return (
     <ActionForm
       label="Catat barang masuk"
-      action={(f) => api(`products/${product.id}/receive`, "POST", values(f))}
+      disabled={!!limitError}
+      action={(f) =>
+        api(
+          `products/${product.id}/receive`,
+          "POST",
+          movementSchema.parse(values(f)),
+        )
+      }
+      review={(form) => (
+        <dl className="product-review">
+          {[
+            ["Barang", `${product.sku} · ${product.name}`],
+            [
+              "Jumlah diterima",
+              `${quantity.toLocaleString("id-ID")} ${product.unit}`,
+            ],
+            ["Harga beli per unit", money(unitCost)],
+            ["Total pembelian", money(purchaseTotal)],
+            ["Supplier", String(form.get("supplier") ?? "").trim()],
+            ["Tanggal pembelian", dateLabel(String(form.get("date")))],
+            [
+              "Catatan penerimaan",
+              String(form.get("note") ?? "").trim() || "Tidak ada",
+            ],
+          ].map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
     >
       <div className="form-grid">
-        <Field label="Jumlah diterima">
-          <input
-            name="quantity"
-            type="number"
-            min="1"
-            max="100000"
-            required
-            value={qty}
-            onChange={(e) => setQty(Number(e.target.value))}
-          />
-        </Field>
-        <Field label="Harga beli per unit (Rp)">
-          <input
-            name="cost"
-            type="number"
-            min="0"
-            max="1000000000"
-            required
-            value={cost}
-            onChange={(e) => setCost(Number(e.target.value))}
-          />
-        </Field>
+        <ProductNumberField
+          name="quantity"
+          label="Jumlah diterima"
+          min={1}
+          max={100000}
+          value={qty}
+          onChange={setQty}
+        />
+        <ProductNumberField
+          name="cost"
+          label="Harga beli per unit (Rp)"
+          currency
+          min={MIN_PRODUCT_PRICE}
+          max={MAX_PRODUCT_PRICE}
+          hint={`Mulai ${money(MIN_PRODUCT_PRICE)} hingga ${money(MAX_PRODUCT_PRICE)} per unit.`}
+          value={cost}
+          onChange={setCost}
+        />
         <div className="field-full">
           <Field label="Supplier">
             <input
               name="supplier"
               required
+              pattern={".*\\S.*"}
+              title="Masukkan nama supplier."
               maxLength={120}
               placeholder="Nama supplier"
             />
@@ -486,14 +583,18 @@ function ReceiveForm({ product }: { product: Product }) {
           </Field>
         </div>
       </div>
-      <div className="form-summary">
-        <span>
-          Stok: {product.stock} <ArrowRight className="inline mx-2" size={13} />
-          {product.stock + qty}
-          <small className="block">Biaya otomatis masuk buku kas</small>
-        </span>
-        <strong>{money(qty * cost)}</strong>
-      </div>
+      {valid && (
+        <div className="form-summary">
+          <span>
+            Stok: {product.stock}{" "}
+            <ArrowRight className="inline mx-2" size={13} />
+            {product.stock + quantity}
+            <small className="block">Biaya otomatis masuk buku kas</small>
+          </span>
+          <strong>{money(purchaseTotal)}</strong>
+        </div>
+      )}
+      <FormError error={limitError} />
     </ActionForm>
   );
 }

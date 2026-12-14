@@ -81,7 +81,11 @@ export async function assistantRequest(user: User, prompt: string) {
     };
   const products = showStock
     ? await db.product.findMany({
-        where: { active: true, stock: { lte: db.product.fields.minStock } },
+        where: {
+          active: true,
+          needsReview: false,
+          stock: { lte: db.product.fields.minStock },
+        },
         select: { name: true, stock: true, minStock: true, location: true },
         orderBy: { stock: "asc" },
         take: 50,

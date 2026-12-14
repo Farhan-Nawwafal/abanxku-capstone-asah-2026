@@ -225,8 +225,8 @@ try {
           location: "Rak uji",
           stock: 0,
           minStock: 1,
-          buyPrice: 1000,
-          sellPrice: 2000,
+          buyPrice: 3000,
+          sellPrice: 5000,
           unit: "pcs",
         },
       });
@@ -243,7 +243,7 @@ try {
       const receive = () =>
         context.request.post(base + "/api/products/" + id + "/receive", {
           headers: { Origin: base },
-          data: { quantity: 1, cost: 1000, supplier: "Supplier uji" },
+          data: { quantity: 1, cost: 3000, supplier: "Supplier uji" },
         });
       assert.ok((await receive()).ok());
       await attention.getByRole("combobox").selectOption("Menipis");

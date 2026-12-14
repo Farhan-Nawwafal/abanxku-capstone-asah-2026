@@ -58,26 +58,43 @@ async function audit(
   });
   await publishOperationalEvent(tx, event);
 }
-export async function productCodes() {
+export async function productCodes(includeReview = false) {
   const products = await db.product.findMany({
+    where: includeReview ? {} : { needsReview: false },
     select: { sku: true },
     orderBy: { sku: "asc" },
   });
   return { codes: products.map((product) => product.sku) };
 }
-async function checkProductCode(tx: Tx, sku: string, currentId?: string) {
-  const matches = await tx.$queryRaw<{ id: string }[]>`
-    SELECT id FROM "Product" WHERE lower(sku) = lower(${sku})
+async function checkCatalogEntry(
+  tx: Tx,
+  entry: z.infer<typeof productSchema>,
+  currentId?: string,
+) {
+  const matches = await tx.$queryRaw<{ sameCode: boolean }[]>`
+    SELECT catalog_sku_key(sku) = catalog_sku_key(${entry.sku}) AS "sameCode"
+    FROM "Product" WHERE (
+      catalog_sku_key(sku) = catalog_sku_key(${entry.sku}) OR
+      (active AND catalog_text_key(name) = catalog_text_key(${entry.name})
+              AND catalog_text_key(category) = catalog_text_key(${entry.category})
+              AND catalog_text_key(unit) = catalog_text_key(${entry.unit})
+              AND catalog_text_key(location) = catalog_text_key(${entry.location})))
     ${currentId ? Prisma.sql`AND id <> ${currentId}` : Prisma.empty}
+    ORDER BY "sameCode" DESC
     LIMIT 1
   `;
   if (matches.length)
-    throw new AppError("Kode barang sudah digunakan. Pilih kode lain.", 409);
+    throw new AppError(
+      matches[0].sameCode
+        ? "Kode barang sudah digunakan. Pilih kode lain."
+        : "Barang dengan nama, kategori, satuan, dan lokasi ini sudah ada. Gunakan penerimaan stok untuk menambah jumlahnya.",
+      409,
+    );
 }
 export async function createProduct(input: unknown, userId: string) {
   const data = productSchema.parse(input);
   return transaction(async (tx) => {
-    await checkProductCode(tx, data.sku);
+    await checkCatalogEntry(tx, data);
     const product = await tx.product.create({ data });
     await tx.stockMovement.create({
       data: {
@@ -97,13 +114,28 @@ export async function updateProduct(
   input: unknown,
   userId: string,
 ) {
-  const { stock: _stock, ...data } = editProductSchema.parse(input);
+  const entry = editProductSchema.parse(input);
+  const { stock: _stock, ...data } = entry;
   void _stock;
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old || !old.active) throw new AppError("Barang tidak ditemukan.", 404);
-    if (old.sku !== data.sku) await checkProductCode(tx, data.sku, id);
-    const product = await tx.product.update({ where: { id }, data });
+    if (
+      old.needsReview &&
+      !(await tx.user.findFirst({
+        where: { id: userId, role: "OWNER", status: "ACTIVE" },
+        select: { id: true },
+      }))
+    )
+      throw new AppError(
+        "Hanya pemilik aktif yang dapat mengoreksi barang ini.",
+        403,
+      );
+    await checkCatalogEntry(tx, entry, id);
+    const product = await tx.product.update({
+      where: { id },
+      data: { ...data, needsReview: false },
+    });
     if (old.location !== data.location)
       await tx.stockMovement.create({
         data: {
@@ -141,6 +173,11 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
     await openCashDay(tx, date);
     const existing = await tx.product.findUnique({ where: { id } });
     if (!existing?.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (existing.needsReview)
+      throw new AppError(
+        "Pemilik perlu memperbaiki data katalog barang ini sebelum menerima stok.",
+        409,
+      );
     if (existing.stock + data.quantity > 1_000_000)
       throw new AppError("Jumlah stok melewati batas.");
     // Weighted average cost; sale lines retain immutable cost snapshots.
@@ -186,10 +223,15 @@ export async function moveProduct(
   location: string,
   userId: string,
 ) {
-  const destination = z.string().trim().min(1).max(60).parse(location);
+  const destination = productSchema.shape.location.parse(location);
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old?.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (old.needsReview)
+      throw new AppError(
+        "Periksa data barang melalui Ubah barang sebelum memindahkan lokasinya.",
+        409,
+      );
     if (old.location === destination)
       throw new AppError("Pilih lokasi yang berbeda.");
     const product = await tx.product.update({
@@ -289,6 +331,11 @@ export async function createSale(
           where: { id: line.productId },
         });
         if (!product?.active) throw new AppError("Barang tidak tersedia.");
+        if (product.needsReview)
+          throw new AppError(
+            "Barang perlu diperiksa oleh pemilik sebelum ditambahkan ke nota.",
+            409,
+          );
         lines.push({
           productId: product.id,
           name: product.name,
@@ -823,7 +870,7 @@ export async function snapshot(
   ] = await db.$transaction(
     [
       db.product.findMany({
-        where: { active: true },
+        where: { active: true, ...(owner ? {} : { needsReview: false }) },
         orderBy: { sku: "asc" },
         include: {
           movements:

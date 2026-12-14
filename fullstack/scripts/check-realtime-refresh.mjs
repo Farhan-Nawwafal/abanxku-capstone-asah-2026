@@ -222,12 +222,13 @@ export async function checkStockReceiptRefresh(context, base) {
     const form = page.getByRole("dialog", { name: "Catat barang masuk" });
     await form.getByLabel("Supplier", { exact: true }).fill("Supplier uji");
     await form
+      .getByRole("button", { name: "Periksa penerimaan", exact: true })
+      .click();
+    await form
       .getByRole("button", { name: "Catat barang masuk", exact: true })
       .click();
     await expect(form.getByText("Penerimaan belum disimpan.")).toBeVisible();
-    await expect(form.getByLabel("Supplier", { exact: true })).toHaveValue(
-      "Supplier uji",
-    );
+    await expect(form.getByText("Supplier uji", { exact: true })).toBeVisible();
     await form
       .getByRole("button", { name: "Catat barang masuk", exact: true })
       .click();

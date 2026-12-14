@@ -196,13 +196,18 @@ export async function saleHistory(query: Record<string, string>) {
 export async function stockHistory(
   productId: string,
   query: Record<string, string>,
+  includeReview = false,
 ) {
   const page = pageSchema.parse(query.page);
   const kind = z
     .enum(["all", "IN", "OUT", "MOVE", "INITIAL"])
     .default("all")
     .parse(query.kind);
-  const where = { productId, ...(kind === "all" ? {} : { kind }) };
+  const where = {
+    productId,
+    ...(includeReview ? {} : { product: { needsReview: false } }),
+    ...(kind === "all" ? {} : { kind }),
+  };
   const count = await db.stockMovement.count({ where });
   const pages = Math.max(1, Math.ceil(count / 20));
   const current = Math.min(page, pages);

@@ -108,7 +108,11 @@ async function findStockProducts(
 ) {
   if (productId || !subject.text)
     return db.product.findMany({
-      where: { active: true, ...(productId && { id: productId }) },
+      where: {
+        active: true,
+        needsReview: false,
+        ...(productId && { id: productId }),
+      },
       orderBy: [{ stock: "asc" }, { sku: "asc" }],
       take: 5,
       select: productFields,
@@ -121,7 +125,7 @@ async function findStockProducts(
     SELECT id, sku, name, category, stock, "minStock", "buyPrice", "sellPrice",
            CASE WHEN lower(sku) = lower(${subject.text}) THEN 1
                 WHEN lower(name) = lower(${subject.text}) THEN 2 ELSE 3 END AS priority
-      FROM "Product" WHERE active AND (lower(sku) = lower(${subject.text})
+      FROM "Product" WHERE active AND NOT "needsReview" AND (lower(sku) = lower(${subject.text})
         ${subject.skuOnly ? Prisma.empty : Prisma.sql`OR strpos(lower(name), lower(${subject.text})) > 0`})
      ORDER BY priority, name, sku LIMIT 5`;
   return matches.filter((p) => p.priority === matches[0].priority);

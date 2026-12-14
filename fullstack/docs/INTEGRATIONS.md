@@ -75,7 +75,7 @@ SMTP mengirim tautan pemulihan kata sandi. Konfigurasi dan perbedaan mode pengem
 
 ## Dashboard eksternal
 
-Pada halaman Analisis, tombol Dashboard Streamlit membuka dashboard tim di dalam dialog. Tautan tab baru tersedia untuk login terpisah atau browser yang membatasi cookie lintas situs. Pemilik dapat mengganti tujuan melalui Pengaturan sistem. Domain eksternal lain dibuka di tab baru. Koneksi PostgreSQL, izin pembaca dan konfigurasi OIDC ada pada [panduan Streamlit](STREAMLIT.md).
+Pada halaman Analisis, tombol Dashboard Streamlit membuka dashboard tim di dalam dialog. Tautan tab baru tersedia untuk login terpisah atau browser yang membatasi cookie lintas situs. Pemilik dapat mengganti tujuan melalui Pengaturan sistem. Domain eksternal lain dibuka di tab baru. Koneksi PostgreSQL, izin pembaca dan konfigurasi OIDC ada pada [panduan Streamlit](SERAH-TERIMA-STREAMLIT.md).
 
 ## Pembayaran
 

@@ -59,13 +59,33 @@ try {
   });
   await dialog.getByRole("button", { name: "Tutup dialog" }).click();
   await page.getByRole("button", { name: "Ubah barang", exact: true }).click();
+  let productUpdates = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "PATCH" &&
+      new URL(request.url()).pathname.startsWith("/api/products/")
+    )
+      productUpdates++;
+  });
   await dialog.getByLabel("Batas minimum").fill("6");
   await dialog.getByRole("button", { name: "Periksa barang" }).click();
   await expect(
     dialog.getByRole("heading", { name: "Periksa data barang" }),
   ).toBeVisible();
+  await expect(dialog.getByText("Rp30.000", { exact: true })).toBeVisible();
+  await expect(
+    dialog
+      .locator("dl > div")
+      .filter({ hasText: "Batas minimum" })
+      .locator("dd"),
+  ).toHaveText("6 pcs");
+  assert.equal(productUpdates, 0);
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await expect(dialog.getByLabel("Batas minimum")).toHaveValue("6");
+  await dialog.getByRole("button", { name: "Periksa barang" }).click();
   await dialog.getByRole("button", { name: "Simpan perubahan" }).click();
   await expect(dialog).toHaveCount(0);
+  assert.equal(productUpdates, 1);
   assert.equal(
     (await api("snapshot")).body.products.find((p) => p.sku === "QA-001")
       .minStock,

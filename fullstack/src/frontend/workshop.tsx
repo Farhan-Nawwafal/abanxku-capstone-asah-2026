@@ -6,6 +6,7 @@ import {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
@@ -76,6 +77,7 @@ export type ModalRequest = {
 };
 type WorkshopContext = {
   data: Snapshot;
+  reviewProducts: Product[];
   revision: number;
   syncStatus: string;
   user: User;
@@ -144,6 +146,20 @@ export function Workshop({
 }) {
   const { data, revision, syncStatus, refresh, refreshing, inboxRevision } =
     useWorkshopSync(initialData);
+  const operationalData = useMemo(
+    () => ({
+      ...data,
+      products: data.products.filter((item) => !item.needsReview),
+    }),
+    [data],
+  );
+  const reviewProducts = useMemo(
+    () =>
+      user.role === "OWNER"
+        ? data.products.filter((item) => item.needsReview)
+        : [],
+    [data.products, user.role],
+  );
   const [modal, setModal] = useState<ModalRequest | null>(null);
   const [theme, setTheme] = useState("clear");
   const [toast, setToast] = useState<{
@@ -309,7 +325,8 @@ export function Workshop({
   return (
     <Context.Provider
       value={{
-        data,
+        data: operationalData,
+        reviewProducts,
         revision,
         syncStatus,
         user,
