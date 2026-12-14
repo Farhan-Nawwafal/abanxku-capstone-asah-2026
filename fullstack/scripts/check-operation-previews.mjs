@@ -16,7 +16,9 @@ const browser = await chromium.launch({
 });
 const captures = [];
 try {
-  const firstVisit = await browser.newContext({ reducedMotion: "no-preference" });
+  const firstVisit = await browser.newContext({
+    reducedMotion: "no-preference",
+  });
   try {
     const page = await firstVisit.newPage();
     await page.goto(base + "/login");
@@ -255,27 +257,36 @@ try {
     }
 
     // Validate the real local dialog and destination without loading remote business data.
-    await page.route(
-      "https://dashboard-bengkel-terus-jaya-motor.streamlit.app/**",
-      (route) => route.abort(),
-    );
+    const dashboardOrigin = process.env.NEXT_PUBLIC_STREAMLIT_ORIGIN;
+    if (dashboardOrigin)
+      await page.route(new URL("/**", dashboardOrigin).href, (route) =>
+        route.abort(),
+      );
     await page.goto(base + "/analisis");
-    await page
-      .getByRole("button", { name: "Dasbor Streamlit", exact: true })
-      .click();
-    const link = dialog.getByRole("link", { name: "Buka di tab baru" });
-    await expect(link).toHaveAttribute(
-      "href",
-      /^https:\/\/dashboard-bengkel-terus-jaya-motor\.streamlit\.app\//,
-    );
-    const frame = dialog.locator("iframe");
-    await expect(frame).toHaveAttribute("src", /embed=true/);
-    // Publish only the local header, navigation and surrounding page.
-    const bounds = await frame.boundingBox();
-    assert.ok(bounds && bounds.y > 0);
-    await capture("navigasi-streamlit", {
-      clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
-    });
+    if (dashboardOrigin) {
+      await page
+        .getByRole("button", { name: "Dasbor Streamlit", exact: true })
+        .click();
+      const link = dialog.getByRole("link", { name: "Buka di tab baru" });
+      await expect(link).toHaveAttribute(
+        "href",
+        new URL("/", dashboardOrigin).href,
+      );
+      const frame = dialog.locator("iframe");
+      await expect(frame).toHaveAttribute(
+        "src",
+        new URL("/?embed=true", dashboardOrigin).href,
+      );
+      const bounds = await frame.boundingBox();
+      assert.ok(bounds && bounds.y > 0);
+      await capture("navigasi-streamlit", {
+        clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
+      });
+    } else {
+      await expect(
+        page.getByRole("button", { name: "Dasbor Streamlit belum tersedia" }),
+      ).toBeDisabled();
+    }
     if (width === 390) {
       await page.goto(base + "/pengaturan");
       const personal = page.getByRole("group", {

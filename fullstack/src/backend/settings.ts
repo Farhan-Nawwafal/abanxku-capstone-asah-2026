@@ -17,7 +17,8 @@ export async function getSettings(): Promise<SettingsData> {
         Object.fromEntries(
           Object.keys(settingsDefaults).map((k) => [
             k,
-            stored[k as keyof typeof stored],
+            stored[k as keyof typeof stored] ??
+              settingsDefaults[k as keyof SettingsData],
           ]),
         ),
       )
@@ -27,10 +28,26 @@ export async function getSettings(): Promise<SettingsData> {
 export async function saveSettings(input: unknown, userId: string) {
   const data = settingsSchema.parse(input);
   return transaction(async (tx) => {
+    const stored = {
+      ...data,
+      streamlitUrl:
+        data.streamlitUrl === settingsDefaults.streamlitUrl
+          ? null
+          : data.streamlitUrl,
+    };
+    // An empty form is ambiguous when no deployment origin has been configured.
+    // Keep an inherited URL null, but allow the owner to clear a saved custom URL.
+    if (!settingsDefaults.streamlitUrl && !data.streamlitUrl) {
+      const existing = await tx.workshopSettings.findUnique({
+        where: { id: "workshop" },
+        select: { streamlitUrl: true },
+      });
+      stored.streamlitUrl = existing?.streamlitUrl == null ? null : "";
+    }
     const result = await tx.workshopSettings.upsert({
       where: { id: "workshop" },
-      create: { id: "workshop", ...data },
-      update: data,
+      create: { id: "workshop", ...stored },
+      update: stored,
       omit: { photoData: true },
     });
     await tx.auditLog.create({
@@ -41,6 +58,9 @@ export async function saveSettings(input: unknown, userId: string) {
         detail: "Identitas, konten, dan konfigurasi bengkel diperbarui",
       },
     });
-    return result;
+    return {
+      ...result,
+      streamlitUrl: result.streamlitUrl ?? settingsDefaults.streamlitUrl,
+    };
   });
 }

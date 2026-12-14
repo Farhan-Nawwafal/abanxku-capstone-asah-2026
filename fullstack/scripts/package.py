@@ -1,4 +1,5 @@
 ﻿"""Package the FS project, private originals, and the Streamlit integration."""
+import argparse
 import hashlib
 import json
 import os
@@ -17,6 +18,7 @@ files = {
     "next.config.ts", "postcss.config.mjs", "eslint.config.mjs", "prisma.config.ts",
     ".gitignore", ".gitattributes", ".dockerignore", ".vercelignore", ".env.example",
     ".prettierignore", "Dockerfile", "compose.yml", "compose.production.yml", "vercel.json",
+    ".streamlit/config.toml",
 }
 ignored_parts = {"node_modules", "generated", "__pycache__", "private", ".work", ".next",
                  ".git", ".vscode", "backups", "dist", "build", ".venv", ".vercel"}
@@ -27,9 +29,13 @@ local_only = {
 }
 handoff = {
     "app.py": "streamlit/app.py",
+    "historical_data.py": "streamlit/historical_data.py",
+    "report_charts.py": "streamlit/report_charts.py",
+    "data/historical-analytics.json": "data/historical-analytics.json",
     "requirements.txt": "streamlit/requirements.txt",
     "PANDUAN.md": "docs/STREAMLIT.md",
     "SERAH-TERIMA-STREAMLIT.md": "docs/SERAH-TERIMA-STREAMLIT.md",
+    ".streamlit/config.toml": ".streamlit/config.toml",
     ".streamlit/secrets.example.toml": "streamlit/.streamlit/secrets.example.toml",
     "database-reporting-role.sql": "scripts/database-reporting-role.sql",
 }
@@ -102,6 +108,35 @@ def get_secret_values():
     return values
 
 
+def build_streamlit(target, read_member):
+    secrets = get_secret_values()
+    with zipfile.ZipFile(target, "w", zipfile.ZIP_DEFLATED) as archive:
+        for name, rel in handoff.items():
+            if not shareable(root / rel):
+                raise ValueError("Berkas paket dasbor tidak diizinkan: " + rel)
+            contents = read_member(rel)
+            if any(secret in contents for secret in secrets):
+                raise ValueError("Rahasia terdeteksi pada " + rel)
+            member = zipfile.ZipInfo(name, date_time=(1980, 1, 1, 0, 0, 0))
+            member.create_system = 3
+            member.external_attr = 0o100644 << 16
+            if Path(name).suffix in {".py", ".txt", ".md", ".toml", ".sql", ".json", ".css"}:
+                contents = contents.replace(b"\r\n", b"\n")
+            archive.writestr(member, contents, compress_type=zipfile.ZIP_DEFLATED)
+
+
+def package_streamlit_only(target):
+    if target.suffix.lower() != ".zip":
+        raise ValueError("Gunakan nama berkas keluaran dengan ekstensi .zip.")
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent) as directory:
+        staged = Path(directory) / target.name
+        build_streamlit(staged, lambda rel: (root / rel).read_bytes())
+        report = metadata(staged)
+        os.replace(staged, target)
+    print(json.dumps(report, indent=2))
+
+
 def main():
     output.mkdir(exist_ok=True)
     with TemporaryDirectory(dir=output) as directory:
@@ -120,9 +155,7 @@ def main():
                 contents = archive.read(entry)
                 if any(value in contents for value in secrets):
                     raise ValueError("Rahasia terdeteksi pada " + rel)
-            with zipfile.ZipFile(ds, "w", zipfile.ZIP_DEFLATED) as bundle:
-                for name, rel in handoff.items():
-                    bundle.writestr(name, archive.read(prefix + rel))
+            build_streamlit(ds, lambda rel: archive.read(prefix + rel))
         targets = [source, ds]
         originals = root / "Dokumen Capstone"
         if originals.is_dir():
@@ -156,4 +189,12 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--streamlit-only", nargs="?", type=Path, metavar="ZIP",
+                        const=output / "dashboard-bengkel-integrasi.zip",
+                        help="Kemas hanya dasbor Streamlit ke arsip tujuan.")
+    args = parser.parse_args()
+    if args.streamlit_only is None:
+        main()
+    else:
+        package_streamlit_only(args.streamlit_only)

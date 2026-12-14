@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { streamlitOrigin } from "./streamlit";
+import { isDevelopmentDashboard, streamlitOrigin } from "./streamlit";
 export const settingsDefaults = {
   name: "Terus Jaya Motor",
   address: "",
@@ -9,7 +9,7 @@ export const settingsDefaults = {
   announcement: "",
   invoiceFooter: "Terima kasih telah mempercayakan kendaraan Anda kepada kami.",
   closingTime: "17:00",
-  streamlitUrl: `${streamlitOrigin}/`,
+  streamlitUrl: streamlitOrigin ? `${streamlitOrigin}/` : "",
 };
 export const settingsSchema = z
   .object({
@@ -34,7 +34,10 @@ export const settingsSchema = z
         try {
           const u = new URL(value);
           return (
-            u.protocol === "https:" && !u.username && !u.password && !u.hash
+            (u.protocol === "https:" || isDevelopmentDashboard(u)) &&
+            !u.username &&
+            !u.password &&
+            !u.hash
           );
         } catch {
           return false;

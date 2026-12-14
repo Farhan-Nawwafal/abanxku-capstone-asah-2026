@@ -1,5 +1,6 @@
 """Render the Streamlit application with bounded fixtures in the CI runner."""
 import unittest
+from datetime import date
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -22,9 +23,49 @@ class DashboardTests(unittest.TestCase):
         for guest, message in guests:
             with self.subTest(message=message), patch.object(st, "user", guest), patch.object(st, "connection") as connect:
                 app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
-                self.assertFalse(list(app.exception))
-                self.assertTrue(app.error[0].value.startswith(message))
+                for report in ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru"):
+                    app.radio[0].set_value(report).run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertTrue(app.error[0].value.startswith(message))
+                    self.assertFalse(list(app.metric))
                 connect.assert_not_called()
+
+    def test_guest_archive_reconciles_with_reference_and_filters(self):
+        # Reference totals from the reconciled synthetic archive, independent of the renderer.
+        def metrics(app):
+            self.assertFalse(list(app.exception))
+            self.assertFalse(list(app.error))
+            return {metric.label: metric.value for metric in app.metric}
+
+        def select(app, label, value):
+            selector = next(widget for widget in app.selectbox if widget.label == label)
+            selector.set_value(value)
+
+        with patch.object(st, "user", {}), patch.object(st, "connection") as connect:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
+            self.assertEqual("Arsip penjualan", app.radio[0].value)
+            self.assertEqual({
+                "Pendapatan": "Rp4.637.507.712", "Jumlah nota": "7.770", "Unit terjual": "57.174",
+                "Laba kotor": "Rp1.227.867.712", "Margin kotor": "26,48%", "Rata-rata per nota": "Rp596.848",
+            }, metrics(app))
+            select(app, "Status nota", "Menunggu")
+            app.run(timeout=120)
+            self.assertEqual("836", metrics(app)["Jumlah nota"])
+            self.assertEqual("Rp507.930.532", metrics(app)["Pendapatan"])
+
+            app.date_input[0].set_value((date(2024, 1, 1), date(2024, 1, 31)))
+            select(app, "Kategori", "Oli")
+            app.run(timeout=120)
+            january = metrics(app)
+            self.assertEqual(("21", "69", "Rp3.978.000", "Rp903.000"),
+                             tuple(january[key] for key in ("Jumlah nota", "Unit terjual", "Pendapatan", "Laba kotor")))
+
+            select(app, "Barang atau jasa", "texal matic")
+            app.run(timeout=120)
+            item = metrics(app)
+            self.assertEqual(("2", "4", "Rp256.000"),
+                             tuple(item[key] for key in ("Jumlah nota", "Unit terjual", "Pendapatan")))
+            connect.assert_not_called()
 
     def render(self, allowed, populated=False, multiple=False):
         connection = MagicMock()
