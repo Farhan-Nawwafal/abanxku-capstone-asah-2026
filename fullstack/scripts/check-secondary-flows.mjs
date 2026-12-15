@@ -37,6 +37,13 @@ try {
   });
   const dialog = page.getByRole("dialog");
   await page.goto(base + "/stok");
+  const stale = await context.request.post(base + "/api/auth/logout", {
+    headers: { Origin: base, "X-Workshop-Actor": "old-cashier:CASHIER" },
+    data: {},
+  });
+  assert.equal(stale.status(), 401);
+  assert.equal((await api("session")).status, 200);
+  pass("tab lama tidak dapat menutup sesi operator baru");
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
   await page.locator(".master-row").first().click();
   await page
@@ -57,6 +64,27 @@ try {
     fullPage: true,
     caret: "initial",
   });
+  const qaItem = async () =>
+    (await api("snapshot")).body.products.find((p) => p.sku === "QA-001");
+  const beforeCount = await qaItem();
+  await dialog.getByRole("button", { name: "Hitung stok fisik" }).click();
+  const physical = dialog.getByRole("textbox", {
+    name: "Jumlah fisik QA-001",
+    exact: true,
+  });
+  const copyDiff = dialog.getByRole("button", { name: "Salin selisih" });
+  await physical.fill("-1");
+  await expect(physical).toHaveAttribute("aria-invalid", "true");
+  await physical.fill(String(beforeCount.stock + 1));
+  await expect(dialog).toContainText("Lebih 1 " + beforeCount.unit);
+  await expect(copyDiff).toHaveCount(0);
+  await dialog.getByRole("button", { name: "Periksa stok terbaru" }).click();
+  await expect(copyDiff).toBeVisible({ timeout: 15000 });
+  await physical.fill(String(beforeCount.stock));
+  await expect(copyDiff).toHaveCount(0);
+  await expect(dialog).toContainText("1 jenis dihitung · 0 berselisih");
+  assert.equal((await qaItem()).stock, beforeCount.stock);
+  pass("hitung fisik, validasi dan pemeriksaan selisih tanpa mengubah stok");
   await dialog.getByRole("button", { name: "Tutup dialog" }).click();
   await page.getByRole("button", { name: "Ubah barang", exact: true }).click();
   let productUpdates = 0;
@@ -154,6 +182,19 @@ try {
     .filter((e) => e.method === "CASH")
     .reduce((n, e) => n + (e.kind === "INCOME" ? e.amount : -e.amount), 0);
   const counted = dialog.getByLabel("Jumlah uang fisik (Rp)");
+  const counter = dialog.getByText("Hitung per pecahan", { exact: true });
+  await counter.click();
+  const notes = dialog.getByLabel("Jumlah pecahan Rp100.000", { exact: true });
+  const coins = dialog.getByLabel("Jumlah pecahan Rp500", { exact: true });
+  await notes.fill("2");
+  await coins.fill("3");
+  await expect(counted).toHaveValue("201500");
+  await expect(dialog).toContainText("Total pecahan Rp201.500");
+  await counted.fill("");
+  await expect(notes).toHaveValue("");
+  await expect(coins).toHaveValue("");
+  await counter.click();
+  pass("hitung pecahan uang dan pengosongan rincian setelah input manual");
   await counted.fill(String(expected + 1));
   await expect(dialog).toContainText("Uang fisik lebih Rp1");
   await counted.fill(String(expected));
@@ -237,6 +278,37 @@ try {
       caret: "initial",
     });
   }
+  // A second sign-in as the same operator must not discard a checkout.
+  const other = await context.newPage();
+  await other.goto(base + "/dashboard");
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.goto(base + "/kasir?buat=1");
+  const customer = page.getByLabel("Nama pelanggan", { exact: true });
+  await page.getByLabel("Cari barang untuk nota").waitFor();
+  await customer.fill("Latihan dua tab");
+  const hasDraft = () => page.evaluate(() =>
+    Object.keys(sessionStorage).some((key) => key.startsWith("yonk-checkout:draft:")),
+  );
+  await expect.poll(hasDraft).toBe(true);
+  await other.evaluate(() => {
+    const actor = document.getElementById("main-content").dataset.workshopActor;
+    localStorage.setItem("yonk-session-change", actor);
+    localStorage.removeItem("yonk-session-change");
+  });
+  await other.locator('button[aria-label^="Akun "]').click();
+  await expect(customer).toHaveValue("Latihan dua tab");
+  assert.ok(await hasDraft());
+  const prompts = [];
+  page.on("dialog", async (d) => {
+    prompts.push(d.type());
+    await d.accept();
+  });
+  await other.getByRole("button", { name: "Keluar dari akun" }).click();
+  await page.waitForURL("**/login");
+  assert.deepEqual(prompts, []);
+  assert.equal(await hasDraft(), false);
+  await other.close();
+  pass("draf tetap saat akun sama dan ditutup saat keluar di tab lain");
   assert.equal(errors.length, 0);
 } catch (error) {
   await page

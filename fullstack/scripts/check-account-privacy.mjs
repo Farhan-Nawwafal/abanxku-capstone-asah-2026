@@ -72,7 +72,10 @@ try {
   await teamPage.goto(base + "/pengaturan#tim");
   const search = teamPage.getByLabel("Cari anggota tim");
   await search.fill("Montir Tim Uji");
-  await teamPage.getByRole("button", { name: "Buat akun montir" }).click();
+  const createAccount = teamPage.getByRole("button", { name: "Buat akun montir" });
+  await expect(createAccount).toHaveCount(1);
+  await expect(search).toHaveValue("Montir Tim Uji");
+  await createAccount.click();
   const form = teamPage.getByRole("dialog");
   await expect(form.getByLabel("Profil kerja montir")).toHaveValue(profile.id);
   const memberEmail = "tim-" + randomUUID() + "@example.test";

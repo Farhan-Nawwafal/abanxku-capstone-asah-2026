@@ -1,4 +1,5 @@
 """Presentation adapted from the Capstone team's Data Science dashboard."""
+from datetime import timedelta
 from html import escape
 
 import pandas as pd
@@ -16,6 +17,41 @@ def number(value):
 
 def rupiah(value):
     return ("-" if value < 0 else "") + "Rp" + number(abs(value))
+
+
+def archive_summary(filtered, current, period, archive_start, status, category, item):
+    """Only aggregate synthetic lines that already match the same non-date filters."""
+    def totals(lines):
+        revenue = lines.revenue.sum()
+        return (lines.sale_id.nunique(), lines.quantity.sum(), revenue, revenue - lines.cogs.sum())
+
+    def describe(bounds, values):
+        count, units, revenue, gross = values
+        return (f"{bounds[0]:%d/%m/%Y} sampai {bounds[1]:%d/%m/%Y} WIB\n"
+                f"{number(count)} nota · {number(units)} unit\n"
+                f"Penjualan {rupiah(revenue)} · Laba kotor {rupiah(gross)}")
+
+    days = (period[1] - period[0]).days + 1
+    preceding = (period[0] - timedelta(days=days), period[0] - timedelta(days=1))
+    values = totals(current)
+    lines = ["Arsip sintetis Bengkel Terus Jaya", f"{status} · {category} · {item}", "",
+             "Periode pilihan", describe(period, values)]
+    if preceding[0] < archive_start:
+        lines.append(f"\nPeriode pembanding selama {days} hari tidak tersedia secara lengkap. "
+                     f"Arsip dimulai pada {archive_start:%d/%m/%Y}.")
+    else:
+        previous = filtered.loc[filtered.date.between(*map(pd.Timestamp, preceding))]
+        reference = totals(previous)
+        lines.extend(["", "Periode sebelumnya", describe(preceding, reference), "", "Selisih terhadap periode sebelumnya"])
+        for label, new, old, formatter in zip(("Nota", "Unit", "Penjualan", "Laba kotor"), values, reference,
+                                               (number, number, rupiah, rupiah)):
+            delta = new - old
+            direction = "naik" if delta > 0 else "turun"
+            lines.append(f"{label} {direction} {formatter(abs(delta))}" if delta else f"{label} tetap")
+    lines.append("\nLaba kotor belum dikurangi ongkos montir dan biaya operasional.")
+    if status != "Lunas":
+        lines.append("Nilai nota yang belum lunas tidak menunjukkan kas yang sudah diterima.")
+    return "\n".join(lines)
 
 
 def apply_brand():

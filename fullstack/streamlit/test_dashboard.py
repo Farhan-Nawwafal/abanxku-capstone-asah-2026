@@ -75,6 +75,35 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual("7.770", app.metric[2].value)
             db.assert_not_called()
 
+    def test_archive_comparison_uses_only_matching_lines_and_finds_nearest_day(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"laporan": "Arsip penjualan", "status": "Menunggu", "kategori": "Oli",
+                                     "barang": "texal matic", "archive_period": ["2024-01-01"] * 2})
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertIn("tidak tersedia secara lengkap", app.code[0].value)
+            self.assertNotIn("Selisih terhadap", app.code[0].value)
+            self.assertIn("05/01/2024", app.button(key="matching_day").label)
+            app.button(key="matching_day").click().run(timeout=120)
+            self.assertEqual(["2024-01-05"] * 2, self.embedded_view(app)["archive_period"])
+            self.assertEqual("1", app.metric[2].value)
+            app.date_input[0].set_value((date(2024, 1, 5), date(2024, 1, 6))).run(timeout=120)
+            summary = app.code[0].value
+            self.assertIn("Menunggu · Oli · texal matic", summary)
+            self.assertIn("2 nota · 4 unit", summary)
+            self.assertIn("03/01/2024 sampai 04/01/2024 WIB", summary)
+            self.assertIn("Penjualan naik Rp256.000", summary)
+            self.assertIn("Laba kotor naik Rp56.000", summary)
+            self.assertNotIn("http", summary)
+            self.assertNotIn("%", summary)
+            self.assertEqual("Rp256.000", app.metric[0].value)
+            app.date_input[0].set_value((date(2024, 1, 7),) * 2).run(timeout=120)
+            self.assertIn("06/01/2024", app.button(key="matching_day").label)
+            self.assertIn("Penjualan turun Rp128.000", app.code[0].value)
+            db.assert_not_called()
+
     def test_recent_shortcuts_include_today_and_restore_live_month(self):
         connection = MagicMock()
         db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value

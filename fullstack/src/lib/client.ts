@@ -1,5 +1,6 @@
 import { PriceReviewRequired } from "./catalog-price-review";
 import { AppError } from "./errors";
+import { actorHeader } from "./workspace-actor";
 
 export async function api<T>(
   path: string,
@@ -7,10 +8,15 @@ export async function api<T>(
   data?: unknown,
   signal?: AbortSignal,
 ): Promise<T> {
+  const actor = typeof document === "undefined" ? undefined :
+    document.getElementById("main-content")?.dataset.workshopActor;
   const res = await fetch(`/api/${path}`, {
     method,
     signal,
-    headers: method === "GET" ? {} : { "Content-Type": "application/json" },
+    headers: {
+      ...(actor ? { [actorHeader]: actor } : {}),
+      ...(method === "GET" ? {} : { "Content-Type": "application/json" }),
+    },
     ...(method !== "GET" ? { body: JSON.stringify(data ?? {}) } : {}),
   });
   const result = await res.json();

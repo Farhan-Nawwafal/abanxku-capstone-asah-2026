@@ -9,7 +9,7 @@ import {
   useMemo,
   type ReactNode,
 } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
+import { useSearchParams } from "next/navigation";
 import dynamic from "next/dynamic";
 import {
   LayoutDashboard,
@@ -46,6 +46,7 @@ import type {
 import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { clearCheckoutStorage } from "@/lib/checkout-storage";
+import { announceSessionChange, sessionChanged, sessionChangeKey, workspaceActor } from "@/lib/workspace-actor";
 import { WorkspaceQueries } from "./workspace-queries";
 import { LoadingRows } from "./loading-rows";
 import "./workspace-tools.css";
@@ -58,13 +59,23 @@ import { Overview } from "./overview";
 import { Inventory } from "./inventory";
 import { Cashier } from "./cashier";
 import { Mechanics } from "./mechanics";
-import { Finance } from "./finance";
 import {
   NotificationInbox,
   useInbox,
   type InboxData,
 } from "./notification-inbox";
-import { Settings, Guide } from "./settings";
+const Finance = dynamic(() => import("./finance").then(m => m.Finance), {
+  ssr: false,
+  loading: () => <LoadingRows label="Memuat keuangan" />,
+});
+const Settings = dynamic(() => import("./settings").then(m => m.Settings), {
+  // Do not accept a team search until its filtering handlers are attached.
+  ssr: false,
+  loading: () => <LoadingRows label="Memuat pengaturan" />,
+});
+const Guide = dynamic(() => import("./settings").then(m => m.Guide), {
+  loading: () => <LoadingRows label="Memuat panduan" />,
+});
 
 const StreamlitModal = dynamic(() => import("./streamlit-modal").then(m => m.StreamlitModal));
 const WorkspaceSearch = dynamic(() => import("./workspace-search").then(m => m.WorkspaceSearch), {
@@ -185,7 +196,6 @@ export function Workshop({
     message: string;
     error: boolean;
   } | null>(null);
-  const router = useRouter();
   const params = useSearchParams();
   const [selection, setSelection] = useState<AnalysisSelection>(() => {
     const tab = params.get("tab");
@@ -264,12 +274,35 @@ export function Workshop({
     localStorage.setItem("yonk-theme", next);
     document.documentElement.dataset.theme = next;
   };
+  const actor = workspaceActor(user);
+  const [sessionEnded, setSessionEnded] = useState(false);
+  useEffect(() => {
+    if (!sessionEnded) return;
+    // Unmount the checkout and its unsaved-changes prompt before navigating.
+    clearCheckoutStorage();
+    window.location.replace("/login");
+  }, [sessionEnded]);
+  useEffect(() => {
+    function onAccountChange(event: StorageEvent) {
+      if (event.key !== sessionChangeKey || event.storageArea !== localStorage) return;
+      if (!sessionChanged(actor, event.newValue)) return;
+      setSessionEnded(true);
+    }
+    function restore(event: PageTransitionEvent) {
+      if (event.persisted) window.location.reload();
+    }
+    window.addEventListener("storage", onAccountChange);
+    window.addEventListener("pageshow", restore);
+    return () => {
+      window.removeEventListener("storage", onAccountChange);
+      window.removeEventListener("pageshow", restore);
+    };
+  }, [actor]);
   const logout = async () => {
     try {
       await api("auth/logout", "POST");
-      clearCheckoutStorage();
-      router.replace("/login");
-      router.refresh();
+      announceSessionChange("logout");
+      setSessionEnded(true);
     } catch (e) {
       notify((e as Error).message, true);
     }
@@ -383,6 +416,7 @@ export function Workshop({
       );
     }
   }
+  if (sessionEnded) return <LoadingRows label="Menutup ruang kerja" />;
   const connected = syncStatus === "Pembaruan langsung aktif";
   const lastRead = lastSynced ? timeLabel(lastSynced) + " WIB" : "";
   const syncLabel = refreshing ? "Memperbarui" :
@@ -490,7 +524,7 @@ export function Workshop({
             </button>
           </div>
         </header>
-        <main id="main-content" className="page-enter">
+        <main id="main-content" className="page-enter" data-workshop-actor={actor}>
           <div className="workspace-meta">
             <div className="breadcrumb workspace-trail">
               <span>Ruang kerja</span>

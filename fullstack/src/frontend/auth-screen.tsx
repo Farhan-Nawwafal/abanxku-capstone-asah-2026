@@ -15,6 +15,7 @@ import {
   CheckCircle2,
 } from "lucide-react";
 import { api } from "@/lib/client";
+import { announceSessionChange } from "@/lib/workspace-actor";
 import { Button, Field, FormError, Success } from "./ui";
 type AuthMode = "login" | "register" | "forgot" | "reset";
 const subscribeToHydration = () => () => {};
@@ -77,11 +78,12 @@ export function AuthScreen({
     setBusy(true);
     try {
       if (mode === "login") {
-        await api("auth/login", "POST", {
+        const { actor } = await api<{ actor: string }>("auth/login", "POST", {
           email,
           password,
           remember: fields.has("remember"),
         });
+        if (actor) announceSessionChange(actor);
         router.replace("/dashboard");
         router.refresh();
       } else {

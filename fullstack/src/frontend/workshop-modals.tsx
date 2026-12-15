@@ -24,6 +24,8 @@ import { AssistantHistory } from "./assistant-history";
 import { productSuggestions } from "@/lib/stock-locations";
 import { CashCloseReview } from "./operations-review";
 import { PaymentCheck } from "./checkout-check";
+import { cashLimit, tenderChoices, validCash } from "@/lib/cash-tools";
+import paymentStyles from "./workshop-handoff.module.css";
 import { pendingPayment, rejectedCheckout } from "@/lib/checkout-storage";
 import { AppError } from "@/lib/errors";
 import { ProductNumberField } from "./product-number-field";
@@ -1031,6 +1033,7 @@ export function PaymentFields({
             key={m.id}
             type="button"
             className={`payment-option ${method === m.id ? "active" : ""}`}
+            aria-pressed={method === m.id}
             onClick={() => setMethod(m.id)}
           >
             <m.icon size={21} />
@@ -1045,33 +1048,36 @@ export function PaymentFields({
               autoFocus
               type="number"
               min="0"
-              max="1000000000"
-              value={tendered}
-              onChange={(e) => setTendered(Number(e.target.value))}
+              max={cashLimit}
+              aria-invalid={!validCash(tendered)}
+              value={Number.isFinite(tendered) ? tendered : ""}
+              onChange={(e) => setTendered(e.currentTarget.valueAsNumber)}
             />
           </Field>
-          <div className="button-row">
+          <div className={`button-row ${paymentStyles.tenderChoices}`}>
             <Button type="button" onClick={() => setTendered(total)}>
               Uang pas
             </Button>
-            {[50000, 100000, 200000]
-              .filter((n) => n >= total)
-              .map((n) => (
-                <Button key={n} type="button" onClick={() => setTendered(n)}>
-                  {money(n)}
-                </Button>
-              ))}
+            {tenderChoices(total).map((n) => (
+              <Button key={n} type="button" onClick={() => setTendered(n)}>
+                {money(n)}
+              </Button>
+            ))}
           </div>
-          <div className="row space-between">
-            <span className="small">
-              {tendered < total ? "Kekurangan pembayaran" : "Kembalian"}
-            </span>
-            <strong
-              className={tendered < total ? "error-text" : "amount-positive"}
-            >
-              {money(Math.abs(tendered - total))}
-            </strong>
-          </div>
+          {validCash(tendered) ? (
+            <div className="row space-between" role="status">
+              <span className="small">
+                {tendered < total ? "Kekurangan pembayaran" : "Kembalian"}
+              </span>
+              <strong
+                className={tendered < total ? "error-text" : "amount-positive"}
+              >
+                {money(Math.abs(tendered - total))}
+              </strong>
+            </div>
+          ) : (
+            <FormError error="Masukkan uang tunai dalam rupiah bulat dari nol hingga Rp1 miliar." />
+          )}
         </>
       ) : (
         <div className="info-box">
@@ -1134,7 +1140,10 @@ function ExistingPayment({ sale }: { sale: Sale }) {
         <Button
           variant="primary"
           busy={busy}
-          disabled={method === "CASH" && tendered < sale.total}
+          disabled={
+            method === "CASH" &&
+            (!validCash(tendered) || tendered < sale.total)
+          }
           onClick={async () => {
             if (submitting.current) return;
             submitting.current = true;
@@ -1145,7 +1154,7 @@ function ExistingPayment({ sale }: { sale: Sale }) {
             try {
               const paid = await api<Sale>(`sales/${sale.id}/pay`, "POST", {
                 method,
-                tendered,
+                tendered: method === "CASH" ? tendered : sale.total,
                 expectedUpdatedAt: sale.updatedAt,
               }, AbortSignal.timeout(25000));
               recovery.write(null);

@@ -13,9 +13,10 @@ from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
 from dashboard_theme import theme_picker
 from report_access import request_ticket, verified_email
-from report_charts import apply_brand, number, rupiah, sales_panels
+from report_charts import apply_brand, archive_summary, number, rupiah, sales_panels
 from report_navigation import (
     login_navigation, public_app_url, report_help, report_period, report_query, sales_shortcuts, show_all_in_period,
+    show_matching_day,
 )
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
@@ -329,13 +330,14 @@ def archive_report(combined=False):
     if not period:
         return show_navigation()
     show_navigation({period_key: period, "kategori": category, "status": status_label, "barang": choice})
+    category_lines = sales
     if choice in lookup:
         sales = sales.loc[sales.item_id.eq(lookup[choice])]
         if not combined:
             stock = stock.loc[stock.item_id.eq(lookup[choice])]
-    sales = sales.loc[in_range]
-    if status:
-        sales = sales.loc[sales.status.eq(status)]
+    item_lines = sales
+    filtered = item_lines.loc[item_lines.status.eq(status)] if status else item_lines
+    sales = filtered.loc[in_range]
 
     hourly = sales.groupby(["date", "hour"], as_index=False).agg(
         revenue=("revenue", "sum"), receipts=("sale_id", "nunique"),
@@ -364,15 +366,39 @@ def archive_report(combined=False):
     if not available:
         st.info("Tidak ada nota pada rentang tanggal ini. Perluas periode di panel kiri atau klik Atur ulang filter.")
     elif not selected_count:
-        if combined and period[0] > ARCHIVE_END and status in ("selesai", "pending"):
-            st.info("Periode ini hanya memuat nota lunas. Pilih Lunas atau tampilkan semua nota pada periode ini.")
+        category_count = category_lines.loc[in_range, "sale_id"].nunique()
+        item_count = item_lines.loc[in_range, "sale_id"].nunique()
+        if not category_count:
+            reason = "Belum ada penjualan dalam kategori ini. Pilih Semua kategori."
+        elif not item_count:
+            reason = (f"Sebanyak {number(category_count)} nota memenuhi filter kategori, tetapi tidak ada yang "
+                      "memuat pilihan ini. Pilih Semua barang dan jasa.")
+        elif combined and period[0] > ARCHIVE_END and status in ("selesai", "pending"):
+            reason = "Periode ini hanya memuat nota lunas. Pilih Lunas atau Semua status."
         else:
-            st.info(f"Tersedia {number(available)} nota dalam periode ini. Tidak ada yang cocok dengan filter lainnya.")
+            reason = (f"Sebanyak {number(item_count)} nota memenuhi filter barang dan kategori. "
+                      "Tidak ada yang sesuai dengan status ini. Pilih Semua status.")
+        st.info(f"Tersedia {number(available)} nota dalam periode ini. {reason}")
         show_all_in_period(period_key, period)
     elif selected_count != available:
         st.caption(f"Menampilkan {number(selected_count)} dari {number(available)} nota pada periode ini.")
     if status != "lunas" and period[0] <= ARCHIVE_END:
         st.caption("Nilai nota arsip yang belum lunas tidak menunjukkan uang yang sudah diterima.")
+    if not combined:
+        if not selected_count and not filtered.empty:
+            # All matching dates lie outside the empty interval. For equal
+            # distances prefer the earlier day, preserving every other filter.
+            before = filtered.loc[filtered.date.lt(start), "date"].max()
+            after = filtered.loc[filtered.date.gt(end), "date"].min()
+            closest = before if pd.isna(after) or (pd.notna(before) and start - before <= after - end) else after
+            st.caption("Tanggal terdekat dengan hasil yang cocok tersedia. Filter lainnya akan dipertahankan.")
+            show_matching_day(closest.date())
+        with st.expander("Bandingkan dan salin ringkasan arsip"):
+            # The selector may append internal identifiers to distinguish
+            # names. Keep them out of the plain-text copy.
+            item_label = item_lines.item.iloc[0] if choice in lookup else "Semua barang dan jasa"
+            summary = archive_summary(filtered, sales, period, ARCHIVE_START, status_label, category, item_label)
+            st.code(summary, language=None, wrap_lines=True)
     sales_panels((hourly, items, catalog, matrix, counts_frame, expenses), source, details=items)
 
 

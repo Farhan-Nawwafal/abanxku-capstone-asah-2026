@@ -4,7 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { availability, workLabels, type WorkStage } from "@/lib/service-work";
 import { matchesWorkload, serviceMatch } from "@/lib/workshop-handoff";
 import styles from "./workshop-handoff.module.css";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import {
   Wrench,
   UsersRound,
@@ -319,6 +319,10 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const jobs = result.data?.rows ?? [];
   const filtered = Boolean(search.trim()) || stage !== "all";
   const visible = filtered ? jobs.filter(serviceMatch(search, stage)) : jobs;
+  const pages = Math.max(1, Math.ceil((result.data?.count ?? 0) / 10));
+  // openServiceWork returns newest invoices first, ten jobs per page.
+  const oldestWaiting = visible.findLast((job) => job.progress === "PENDING");
+  const waitingRow = useRef<HTMLDivElement>(null);
   async function advance(id: string, progress: WorkStage) {
     setPending(true);
     setError("");
@@ -398,6 +402,28 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               {result.data.count > 10 && " Pencarian berlaku per halaman."}
             </small>
           )}
+          {oldestWaiting && visible.length > 1 && (
+            <button
+              type="button"
+              className={`text-link ${styles.queueJump}`}
+              onClick={() => {
+                waitingRow.current?.focus({ preventScroll: true });
+                waitingRow.current?.scrollIntoView({ block: "center" });
+              }}
+            >
+              Ke nota tertua yang menunggu di halaman ini
+            </button>
+          )}
+          {pages > 2 && (
+            <button
+              type="button"
+              className={`text-link ${styles.queueJump}`}
+              disabled={result.loading}
+              onClick={() => setPage(page === pages ? 1 : pages)}
+            >
+              {page === pages ? "Ke halaman pertama" : "Ke halaman terakhir"}
+            </button>
+          )}
         </div>
       )}
       {result.data && !result.data.rows.length && (
@@ -411,6 +437,8 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
         <div
           className={`row space-between flex-wrap ${styles.task}`}
           key={job.id}
+          ref={job === oldestWaiting ? waitingRow : undefined}
+          tabIndex={-1}
         >
           <div className="min-w-0 wrap-anywhere">
             <strong>{job.name}</strong>
@@ -468,7 +496,7 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
       {result.data && (page > 1 || result.data.count > 10) && (
         <Pagination
           page={page}
-          pages={Math.max(1, Math.ceil(result.data.count / 10))}
+          pages={pages}
           count={result.data.count}
           onChange={setPage}
         />
