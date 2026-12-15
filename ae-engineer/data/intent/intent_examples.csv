@@ -1,0 +1,231 @@
+text,intent
+berapa stok oli mp x saat ini,inventory_stock
+cek persediaan kampas rem,inventory_stock
+tolong tampilkan jumlah stok aki,inventory_stock
+berapa jumlah barang yang tersedia di gudang,inventory_stock
+stok busi sekarang ada berapa,inventory_stock
+apakah kampas kopling masih tersedia,inventory_stock
+lihat daftar stok sparepart,inventory_stock
+berapa sisa persediaan filter udara,inventory_stock
+tampilkan barang dengan stok paling sedikit,inventory_stock
+berapa stok minimum untuk oli mesin,inventory_stock
+saya ingin melihat kondisi stok barang,inventory_stock
+cek ketersediaan rantai motor,inventory_stock
+berapa banyak ban yang tercatat di gudang,inventory_stock
+apakah persediaan aki masih ada,inventory_stock
+tampilkan jumlah persediaan per kategori,inventory_stock
+berapa stok barang kode BRG 019,inventory_stock
+saya mau mengecek stok lampu depan,inventory_stock
+tolong periksa jumlah persediaan kampas otomatis,inventory_stock
+ada berapa unit filter oli di gudang,inventory_stock
+lihat saldo persediaan sparepart,inventory_stock
+berapa stok awal barang ini di master,inventory_stock
+cari barang yang jumlah stoknya sedikit,inventory_stock
+apakah stok busi sudah habis,inventory_stock
+berapa stok cairan rem yang tersedia,inventory_stock
+periksa data persediaan bengkel,inventory_stock
+tampilkan ringkasan stok barang,inventory_stock
+stok rantai keteng berapa,inventory_stock
+berapa jumlah barang yang masih tercatat tersedia,inventory_stock
+cek stok kategori oli,inventory_stock
+lihat persediaan barang bengkel,inventory_stock
+di mana lokasi penyimpanan oli mp x,product_location
+oli gearbox ada di rak mana,product_location
+cari lokasi kampas rem,product_location
+sparepart busi disimpan di mana,product_location
+tolong tunjukkan rak untuk filter udara,product_location
+dimana saya bisa menemukan aki motor,product_location
+apa lokasi barang kode BRG 019,product_location
+rak berapa untuk ban belakang,product_location
+di bagian mana rantai motor disimpan,product_location
+carikan letak lampu depan,product_location
+lokasi penyimpanan kampas kopling,product_location
+saya ingin mencari barang di gudang,product_location
+oli mesin ada di rak mana ya,product_location
+dimana tempat menyimpan seal shock,product_location
+tunjukkan lokasi sparepart berdasarkan nama,product_location
+cek rak penyimpanan filter oli,product_location
+tempat aki berada di mana,product_location
+di mana saya mengambil busi,product_location
+cari letak barang kategori rem,product_location
+barang dengan kode BRG 002 ada di mana,product_location
+bagaimana cara menemukan sparepart di rak gudang,product_location
+lokasi ban motor di gudang,product_location
+letak kabel gas ada di mana,product_location
+cari lokasi kampas otomatis vario,product_location
+rak penyimpanan oli gardan dimana,product_location
+dimana barang ini diletakkan,product_location
+tampilkan lokasi fisik sparepart,product_location
+barang tersebut tersimpan di rak mana,product_location
+di mana posisi filter udara,product_location
+saya butuh petunjuk lokasi sparepart,product_location
+berapa total transaksi penjualan hari ini,sales_transaction
+tampilkan riwayat penjualan sparepart,sales_transaction
+berapa banyak transaksi yang sudah lunas,sales_transaction
+buat ringkasan transaksi kasir,sales_transaction
+lihat nota penjualan terakhir,sales_transaction
+berapa jumlah barang terjual minggu ini,sales_transaction
+cari transaksi dengan kode nota tertentu,sales_transaction
+berapa nilai penjualan bengkel,sales_transaction
+tampilkan daftar transaksi yang selesai,sales_transaction
+berapa total item pada transaksi terakhir,sales_transaction
+saya ingin memeriksa nota pelanggan,sales_transaction
+lihat data penjualan bulan ini,sales_transaction
+berapa jumlah transaksi yang masuk,sales_transaction
+tampilkan histori transaksi penjualan,sales_transaction
+cek status nota penjualan,sales_transaction
+berapa total penjualan oli,sales_transaction
+ada berapa transaksi hari ini,sales_transaction
+cari riwayat pembelian pelanggan,sales_transaction
+berapa omzet penjualan sparepart,sales_transaction
+tampilkan rincian nota kasir,sales_transaction
+berapa unit kampas rem yang terjual,sales_transaction
+lihat penjualan berdasarkan tanggal,sales_transaction
+cek transaksi yang belum lunas,sales_transaction
+siapa pelanggan pada nota penjualan terakhir,sales_transaction
+berapa total harga pada transaksi kasir,sales_transaction
+tampilkan daftar barang terjual,sales_transaction
+bagaimana tren penjualan sparepart,sales_transaction
+periksa data transaksi bengkel,sales_transaction
+berapa penjualan untuk kategori oli,sales_transaction
+lihat ringkasan transaksi kasir,sales_transaction
+berapa ongkos kerja montir untuk servis motor,service_mechanic
+tampilkan daftar pekerjaan servis,service_mechanic
+berapa biaya jasa servis cvt,service_mechanic
+cek status pekerjaan montir,service_mechanic
+siapa montir yang mengerjakan servis,service_mechanic
+berapa ongkos servis rem,service_mechanic
+lihat pekerjaan servis yang masih proses,service_mechanic
+berapa biaya jasa bubut,service_mechanic
+tampilkan riwayat pekerjaan bengkel,service_mechanic
+apa saja jenis pekerjaan servis yang tersedia,service_mechanic
+cek upah montir untuk pekerjaan ini,service_mechanic
+berapa total ongkos montir,service_mechanic
+pekerjaan servis mana yang sudah selesai,service_mechanic
+lihat status servis pelanggan,service_mechanic
+berapa biaya perbaikan motor,service_mechanic
+cari catatan pekerjaan montir,service_mechanic
+tampilkan servis yang masih pending,service_mechanic
+berapa rata rata ongkos montir,service_mechanic
+apa deskripsi pekerjaan servis terakhir,service_mechanic
+cek data jasa servis bengkel,service_mechanic
+berapa pengeluaran untuk upah montir,service_mechanic
+lihat daftar layanan servis motor,service_mechanic
+berapa ongkos pemasangan kampas rem,service_mechanic
+pekerjaan montir apa yang sedang berjalan,service_mechanic
+berapa biaya servis rutin,service_mechanic
+tampilkan pekerjaan servis berdasarkan status,service_mechanic
+cek pekerjaan mekanik minggu ini,service_mechanic
+berapa ongkos mekanik untuk servis cvt,service_mechanic
+lihat rincian pekerjaan montir,service_mechanic
+berapa biaya jasa di bengkel,service_mechanic
+berapa total pemasukan dan pengeluaran bengkel bulan ini,finance_summary
+tampilkan ringkasan keuangan bengkel,finance_summary
+berapa pengeluaran operasional minggu ini,finance_summary
+berapa pemasukan dari penjualan sparepart,finance_summary
+lihat laporan keuangan sederhana,finance_summary
+berapa total ongkos montir yang dibayar,finance_summary
+bandingkan pemasukan dan pengeluaran,finance_summary
+berapa saldo kas berdasarkan catatan,finance_summary
+tampilkan rekap pemasukan harian,finance_summary
+berapa biaya operasional bengkel,finance_summary
+lihat catatan pengeluaran bulan ini,finance_summary
+berapa keuntungan berdasarkan pemasukan dikurangi pengeluaran,finance_summary
+buat ringkasan arus kas bengkel,finance_summary
+berapa total biaya servis yang diterima,finance_summary
+tampilkan data pemasukan dan biaya,finance_summary
+cek rekap keuangan per bulan,finance_summary
+berapa pengeluaran untuk pembelian barang,finance_summary
+berapa total pendapatan bengkel,finance_summary
+lihat ringkasan laba dan biaya,finance_summary
+berapa jumlah pengeluaran selama minggu ini,finance_summary
+tampilkan laporan kas bengkel,finance_summary
+berapa nilai pemasukan bulan lalu,finance_summary
+berapa biaya yang dikeluarkan untuk montir,finance_summary
+rekap seluruh pemasukan bengkel,finance_summary
+lihat total pengeluaran operasional,finance_summary
+berapa pendapatan dari jasa servis,finance_summary
+tampilkan rekapitulasi keuangan,finance_summary
+cek pemasukan dan pengeluaran berdasarkan periode,finance_summary
+berapa total biaya yang tercatat,finance_summary
+saya mau melihat kondisi keuangan bengkel,finance_summary
+barang apa yang perlu segera direstok,restock_recommendation
+sparepart mana yang harus dibeli lagi,restock_recommendation
+berapa jumlah oli yang perlu dipesan,restock_recommendation
+buat rekomendasi pembelian barang,restock_recommendation
+barang mana yang stoknya kritis dan perlu restok,restock_recommendation
+kapan saya harus memesan kampas rem,restock_recommendation
+berapa jumlah pembelian yang disarankan untuk aki,restock_recommendation
+tampilkan daftar prioritas restock,restock_recommendation
+apa rekomendasi pengadaan sparepart,restock_recommendation
+barang apa saja yang perlu ditambah persediaannya,restock_recommendation
+tolong hitung kebutuhan restok minggu depan,restock_recommendation
+mana barang yang harus segera dibeli dari supplier,restock_recommendation
+berapa kuantitas pembelian ulang untuk oli,restock_recommendation
+buat daftar barang yang perlu dipesan,restock_recommendation
+rekomendasikan restock berdasarkan stok minimum,restock_recommendation
+kapan titik pesan ulang barang ini,restock_recommendation
+berapa stok target setelah pembelian,restock_recommendation
+barang mana yang hampir habis dan perlu dibeli,restock_recommendation
+berapa estimasi kebutuhan pembelian sparepart,restock_recommendation
+tampilkan rekomendasi restock gudang,restock_recommendation
+perlu beli berapa unit filter udara,restock_recommendation
+buat prioritas barang yang harus diadakan,restock_recommendation
+apa barang kritis untuk pengadaan,restock_recommendation
+kapan waktu yang tepat untuk restock,restock_recommendation
+berapa kebutuhan stok untuk empat minggu ke depan,restock_recommendation
+sarankan jumlah beli untuk barang ini,restock_recommendation
+barang mana yang masuk status perlu restock,restock_recommendation
+apa saja barang yang perlu dipesan ulang,restock_recommendation
+berapa unit sparepart yang sebaiknya dibeli,restock_recommendation
+tunjukkan rekomendasi pengadaan berdasarkan permintaan,restock_recommendation
+bagaimana cara membuat kue cokelat,out_of_scope
+siapa presiden indonesia saat ini,out_of_scope
+buatkan puisi tentang persahabatan,out_of_scope
+berapa hasil dua tambah tiga,out_of_scope
+bagaimana cuaca di jakarta besok,out_of_scope
+rekomendasikan film komedi terbaru,out_of_scope
+buatkan program python untuk menghitung luas lingkaran,out_of_scope
+apa resep nasi goreng sederhana,out_of_scope
+berapa kurs dolar ke rupiah hari ini,out_of_scope
+siapa pemenang pertandingan sepak bola kemarin,out_of_scope
+jelaskan teori relativitas einstein,out_of_scope
+bagaimana cara merawat tanaman hias,out_of_scope
+carikan hotel murah di bali,out_of_scope
+apa berita politik terbaru,out_of_scope
+tolong terjemahkan kalimat ini ke bahasa jepang,out_of_scope
+bagaimana cara belajar bahasa inggris,out_of_scope
+buatkan jadwal olahraga untuk pemula,out_of_scope
+apa penyebab gunung meletus,out_of_scope
+jelaskan sejarah kerajaan majapahit,out_of_scope
+saya ingin membeli laptop gaming,out_of_scope
+berapa jarak bumi ke bulan,out_of_scope
+bagaimana cara mengedit video di capcut,out_of_scope
+buatkan caption instagram untuk liburan,out_of_scope
+apa rekomendasi tempat wisata di bandung,out_of_scope
+jelaskan cara kerja panel surya,out_of_scope
+bagaimana cara mengatasi sakit kepala,out_of_scope
+apa itu blockchain dan cryptocurrency,out_of_scope
+tolong buatkan desain logo kafe,out_of_scope
+berapa populasi penduduk jepang,out_of_scope
+bagaimana cara menanam cabai di rumah,out_of_scope
+buatkan surat lamaran pekerjaan,out_of_scope
+siapa aktor utama film avatar,out_of_scope
+bagaimana cara memperbaiki printer,out_of_scope
+jelaskan rumus luas segitiga,out_of_scope
+apa rekomendasi musik untuk belajar,out_of_scope
+bagaimana cara membuat website portofolio,out_of_scope
+carikan tempat makan enak di pekanbaru,out_of_scope
+apa jadwal kereta api ke jakarta,out_of_scope
+bagaimana cara mengurus paspor,out_of_scope
+berapa suhu mendidih air,out_of_scope
+apa manfaat meditasi setiap pagi,out_of_scope
+buat cerita pendek tentang naga,out_of_scope
+bagaimana cara investasi saham,out_of_scope
+jelaskan proses fotosintesis,out_of_scope
+apa penyebab hujan asam,out_of_scope
+tolong buatkan soal matematika,out_of_scope
+bagaimana cara menggunakan photoshop,out_of_scope
+siapa pemain terbaik di liga inggris,out_of_scope
+beri rekomendasi ponsel android,out_of_scope
+cara membuat roti tawar sendiri,out_of_scope

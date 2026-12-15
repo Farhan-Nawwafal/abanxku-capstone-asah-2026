@@ -18,7 +18,7 @@ from typing import Any, Optional
 
 log = logging.getLogger("genai")
 
-DEFAULT_MODEL = "gemini-3.8-flash"   # sesuai contoh dokumentasi Gemini API; ganti lewat GEMINI_MODEL
+DEFAULT_MODEL = "gemini-3.1-flash-lite"   # sesuai contoh dokumentasi Gemini API; ganti lewat GEMINI_MODEL
 
 SYSTEM_PROMPT = (
     "Kamu adalah asisten pemilik Bengkel Terus Jaya Motor (bengkel & toko sparepart motor). "
@@ -202,12 +202,16 @@ class StockSummaryGenerator:
         return self._client
 
     def _call(self, prompt: str, system: str = SYSTEM_PROMPT, max_tokens: int = 700) -> str:
-        from google.genai import types
+        try:
+            from google.genai import types
+            config = types.GenerateContentConfig(system_instruction=system, temperature=0.3,
+                                                max_output_tokens=max_tokens)
+        except ImportError:
+            if self._client is None:
+                raise  # SDK memang dibutuhkan bila tidak ada client injeksi
+            config = {"system_instruction": system, "temperature": 0.3, "max_output_tokens": max_tokens}
         resp = self._get_client().models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(system_instruction=system, temperature=0.3,
-                                               max_output_tokens=max_tokens),
+            model=self.model, contents=prompt, config=config,
         )
         text = (getattr(resp, "text", None) or "").strip()
         if not text:
