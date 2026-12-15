@@ -110,7 +110,11 @@ export function Inventory() {
         <Kpi
           label="Lokasi penyimpanan"
           value={locations.length}
-          caption="Rak, etalase, dan laci terdata"
+          caption={
+            canWrite
+              ? "Peta rak dan hitung stok fisik"
+              : "Rak, etalase, dan laci terdata"
+          }
           icon={<MapPin size={16} />}
           onClick={() => open({ kind: "rack-map" })}
         >

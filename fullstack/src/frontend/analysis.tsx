@@ -1,6 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import { PeriodComparison } from "./period-comparison";
+import { DiscountImpact } from "./discount-impact";
 import { reportingRanges } from "@/lib/comparison";
 import { LoadingRows } from "./loading-rows";
 import { useReadPool } from "./workspace-queries";
@@ -477,6 +478,9 @@ export function Analysis({ selection, onChange }: {
                     </span>
                   </div>
                   {!busy && <PeriodComparison current={analytics} query={query} revision={liveRevision} />}
+                  {analytics.transactions > 0 && (
+                    <DiscountImpact key={query} revenue={analytics.revenue} cost={analytics.cogs} />
+                  )}
                   {!analytics.transactions && (
                     <Empty
                       title="Tidak ada transaksi pada periode ini"

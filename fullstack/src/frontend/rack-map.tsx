@@ -1,12 +1,14 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Copy, MapPin } from "lucide-react";
+import { ClipboardCheck, Copy, MapPin } from "lucide-react";
 import { countSheet, groupRacks } from "@/lib/stock-locations";
+import { enterCount, type Counts } from "@/lib/stocktake";
 import { rackRestock } from "@/lib/workshop-handoff";
 import { number } from "@/lib/format";
 import { useWorkshop } from "./workshop";
 import { Button, Field } from "./ui";
+import { CountField, CountReview } from "./rack-count";
 import styles from "./rack-map.module.css";
 
 export function RackMap({
@@ -21,6 +23,8 @@ export function RackMap({
   const [query, setQuery] = useState("");
   const [condition, setCondition] = useState("all");
   const [limit, setLimit] = useState(20);
+  const [counting, setCounting] = useState(false);
+  const [counts, setCounts] = useState<Counts>(() => new Map());
   const racks = useMemo(
     () => groupRacks(data.products, query, condition),
     [data.products, query, condition],
@@ -98,7 +102,24 @@ export function RackMap({
               : "Tidak ada barang yang sesuai dengan filter ini."}
         </p>
         {filtered && <Button onClick={reset}>Atur ulang filter</Button>}
+        {writable && (data.products.length > 0 || counting) && (
+          <Button
+            aria-pressed={counting}
+            variant={counting ? "primary" : "secondary"}
+            onClick={() => setCounting(!counting)}
+          >
+            <ClipboardCheck size={16} aria-hidden />
+            {counting
+              ? "Tutup hitungan"
+              : counts.size
+                ? "Lanjutkan hitungan"
+                : "Hitung stok fisik"}
+          </Button>
+        )}
       </div>
+      {writable && counting && (
+        <CountReview counts={counts} setCounts={setCounts} />
+      )}
       {current && (
         <>
           <div
@@ -137,13 +158,13 @@ export function RackMap({
                   {filtered && " sesuai filter"}
                 </small>
               </div>
-              {writable && (
+              {writable && !counting && (
                 <Button variant="ghost" onClick={() => copyList()}>
                   <Copy size={15} aria-hidden /> Salin daftar cek
                 </Button>
               )}
             </div>
-            {writable && current.attention > 0 && (
+            {writable && !counting && current.attention > 0 && (
               <div className={`${styles.row} mt-3`}>
                 <div>
                   <small>
@@ -174,11 +195,23 @@ export function RackMap({
                           ? " · Menipis"
                           : ""}
                       {writable &&
+                        !counting &&
                         item.stock <= item.minStock &&
                         ` · Tambah ${number(item.minStock - item.stock + 1)} ${item.unit}`}
                     </small>
                   </div>
-                  {writable && (
+                  {writable && counting && (
+                    <CountField
+                      item={item}
+                      count={counts.get(item.id)}
+                      change={(value) =>
+                        setCounts((previous) =>
+                          enterCount(previous, item, value),
+                        )
+                      }
+                    />
+                  )}
+                  {writable && !counting && (
                     <Button
                       variant="ghost"
                       aria-label={`Pindahkan ${item.name} (${item.sku})`}

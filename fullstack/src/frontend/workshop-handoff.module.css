@@ -7,6 +7,30 @@
   border-block-start: 1px solid var(--line);
 }
 
+.task:focus {
+  outline: 2px solid var(--accent);
+  outline-offset: 4px;
+  border-radius: var(--radius-sm);
+}
+
+.queueJump {
+  min-height: 44px;
+  font-size: 0.8125rem;
+  text-align: start;
+}
+
+.tenderChoices > button {
+  flex: 1 1 auto;
+  padding-inline: 0.625rem;
+  font-variant-numeric: tabular-nums;
+}
+
+@media (max-width: 550px) {
+  .tenderChoices > button {
+    flex-basis: calc(50% - 5px);
+  }
+}
+
 .queueTools {
   display: flex;
   flex-wrap: wrap;

@@ -1,10 +1,11 @@
 "use client";
 
 import Link from "next/link";
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { ArrowUpRight, ChevronDown, ListChecks } from "lucide-react";
 import type { DailyReview } from "@/backend/operations";
 import { dateLabel, money, number } from "@/lib/format";
+import { cashLimit, denominations, drawerTotal } from "@/lib/cash-tools";
 import { movementDays, reorderDays, type StockSignal } from "@/lib/operations";
 import { useWorkshop } from "./workshop";
 import { Field, Pagination } from "./ui";
@@ -334,6 +335,72 @@ export function OperationsReview() {
   );
 }
 
+function CashCount({ onCount }: { onCount: (value: number | null) => void }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [counts, setCounts] = useState<Record<number, string>>({});
+  const sum = drawerTotal(counts);
+  function tally(unit: number, quantity: string) {
+    const next = { ...counts, [unit]: quantity };
+    const value = drawerTotal(next);
+    setCounts(next);
+    if (input.current) input.current.value = value == null ? "" : String(value);
+    onCount(value ?? null);
+  }
+  return (
+    <>
+      <Field label="Jumlah uang fisik (Rp)">
+        <input
+          ref={input}
+          required
+          name="counted"
+          type="number"
+          min="0"
+          max={cashLimit}
+          placeholder="Hasil hitung uang fisik"
+          onChange={(e) => {
+            const field = e.currentTarget;
+            setCounts({});
+            onCount(field.validity.valid ? field.valueAsNumber : null);
+          }}
+        />
+      </Field>
+      <details className={styles.counter}>
+        <summary>Hitung per pecahan</summary>
+        <p className="small muted">
+          Isi jumlah lembar atau keping. Total otomatis mengisi kolom di atas.
+          Jika Anda mengetik total sendiri, rincian pecahan akan dikosongkan.
+        </p>
+        <div className={styles.denominations}>
+          {denominations.map((unit) => (
+            <label key={unit}>
+              {money(unit)}
+              <input
+                type="text"
+                inputMode="numeric"
+                autoComplete="off"
+                placeholder="0"
+                aria-label={`Jumlah pecahan ${money(unit)}`}
+                value={counts[unit] ?? ""}
+                onChange={(e) => tally(unit, e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") e.preventDefault();
+                }}
+              />
+            </label>
+          ))}
+        </div>
+        {sum === null ? (
+          <p role="alert" className="error-text">
+            Gunakan angka bulat tanpa tanda baca. Total maksimal Rp1 miliar.
+          </p>
+        ) : sum !== undefined ? (
+          <strong>Total pecahan {money(sum)}</strong>
+        ) : null}
+      </details>
+    </>
+  );
+}
+
 export function CashCloseReview({
   date,
   balance,
@@ -358,25 +425,12 @@ export function CashCloseReview({
         name="expectedCash"
         value={count?.balance ?? balance}
       />
-      <Field label="Jumlah uang fisik (Rp)">
-        <input
-          key={date + ":" + balance}
-          required
-          name="counted"
-          type="number"
-          min="0"
-          max="1000000000"
-          placeholder="Hasil hitung uang fisik"
-          onChange={(e) => {
-            const input = e.currentTarget;
-            setCount(
-              input.validity.valid
-                ? { value: input.valueAsNumber, balance, date }
-                : null,
-            );
-          }}
-        />
-      </Field>
+      <CashCount
+        key={date + ":" + balance}
+        onCount={(value) =>
+          setCount(value === null ? null : { value, balance, date })
+        }
+      />
       <div className={styles.check}>
         <strong aria-live="polite">
           {stale

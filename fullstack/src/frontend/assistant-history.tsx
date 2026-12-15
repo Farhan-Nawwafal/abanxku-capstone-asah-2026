@@ -4,24 +4,19 @@ import { useEffect, useRef, useState } from "react";
 import { ArrowLeft } from "lucide-react";
 import type { AnswerHistory } from "@/backend/assistant-history";
 import { dateLabel, timeLabel } from "@/lib/format";
+import { answerSources, searchAnswers } from "@/lib/answer-search";
 import { useQuery } from "./use-query";
-import { Button, FormError } from "./ui";
-
-const labels = {
-  gemini: "Gemini",
-  fallback: "Ringkasan otomatis",
-  gemini_rag: "Panduan dengan Gemini",
-  rag_fallback: "Panduan bengkel",
-  adapter: "Model lokal",
-  prediction: "Model prediksi",
-};
+import { Button, Field, FormError } from "./ui";
 
 export function AssistantHistory({ back }: { back: () => void }) {
   const [retry, setRetry] = useState(0);
+  const [query, setQuery] = useState("");
+  const [source, setSource] = useState("");
   const { data, loading, error } = useQuery<AnswerHistory>(
     "assistant/history",
     retry,
   );
+  const results = searchAnswers(data ?? [], query, source);
   const title = useRef<HTMLHeadingElement>(null);
   useEffect(() => title.current?.focus(), []);
   return (
@@ -40,11 +35,54 @@ export function AssistantHistory({ back }: { back: () => void }) {
         tabIndex={0}
         aria-label="Jawaban tersimpan"
       >
-        <p className="small muted mb-4">
-          Maksimal 20 jawaban dari 7 hari terakhir, khusus untuk akun dan peran
-          Anda. Angka mengikuti waktu jawaban dibuat. Periksa kembali stok
-          sebelum memesan.
+        <p className="small muted">
+          Hingga 20 jawaban dari 7 hari terakhir untuk akun dan peran Anda.
+          Angka mengikuti waktu jawaban dibuat.
         </p>
+        {data && data.length > 0 && (
+          <div className="grid shrink-0 gap-3">
+            <Field label="Cari di riwayat">
+              <input
+                type="search"
+                value={query}
+                maxLength={120}
+                autoComplete="off"
+                placeholder="Topik, isi, atau bulan laporan"
+                onChange={(event) => setQuery(event.target.value)}
+              />
+            </Field>
+            <Field label="Sumber jawaban">
+              <select
+                value={source}
+                onChange={(event) => setSource(event.target.value)}
+              >
+                <option value="">Semua sumber</option>
+                {[...new Set(data.map((row) => row.mode))].map((mode) => (
+                  <option key={mode} value={mode}>
+                    {answerSources[mode]}
+                  </option>
+                ))}
+              </select>
+            </Field>
+            {(query || source) && (
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="small" role="status">
+                  {results.length
+                    ? `${results.length} dari ${data.length} jawaban`
+                    : "Tidak ada jawaban yang cocok."}
+                </p>
+                <Button
+                  onClick={() => {
+                    setQuery("");
+                    setSource("");
+                  }}
+                >
+                  Atur ulang filter
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
         {loading && <p role="status">Memuat riwayat…</p>}
         {error && (
           <>
@@ -59,13 +97,16 @@ export function AssistantHistory({ back }: { back: () => void }) {
             Belum ada jawaban layanan model yang tersimpan.
           </p>
         )}
-        {data?.map((row) => (
-          <details key={row.id} className="border-b border-current/15 py-2">
+        {results.map((row) => (
+          <details
+            key={row.id}
+            className="shrink-0 wrap-anywhere border-b border-current/15 py-2"
+          >
             <summary className="cursor-pointer py-2 text-sm font-semibold">
               {row.topic}
               <small className="muted mt-1 block font-normal">
                 {dateLabel(row.finishedAt)}, {timeLabel(row.finishedAt)} WIB ·{" "}
-                {labels[row.mode]}
+                {answerSources[row.mode]}
               </small>
               {row.period && (
                 <small className="muted block font-normal">

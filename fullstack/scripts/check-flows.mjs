@@ -826,6 +826,16 @@ try {
     "4.637.507.712",
   );
   pass("enam KPI historis tetap sesuai populasi DS");
+  const simulation = page.locator(".discount-impact");
+  await simulation.locator("summary").click();
+  const discount = simulation.getByLabel("Total diskon tambahan (Rp)");
+  await discount.fill("-1");
+  await expect(simulation).toContainText("Masukkan angka bulat");
+  await discount.fill("10000");
+  await expect(simulation).toContainText("Rp4.637.497.712");
+  await expect(page.locator(".analytics-kpi strong").first()).toContainText("4.637.507.712");
+  await simulation.locator("summary").click();
+  pass("diskon simulasi hanya mengubah proyeksi, KPI tetap");
 
   await page
     .getByRole("button", { name: "Asisten bengkel", exact: true })

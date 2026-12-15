@@ -30,6 +30,7 @@ import { money } from "@/lib/format";
 import { api } from "@/lib/client";
 import type { CartLine, Sale } from "@/lib/types";
 import { PaymentFields } from "./workshop-modals";
+import { validCash } from "@/lib/cash-tools";
 import {
   checkoutDraft,
   matchesCheckout,
@@ -252,9 +253,7 @@ function Checkout() {
   }, [pending, busy]);
   const subtotal = cart.reduce((n, l) => n + l.price * l.quantity, 0);
   const total = Math.max(0, subtotal - discount);
-  const invalidCash =
-    method === "CASH" &&
-    (!Number.isInteger(tendered) || tendered < 0 || tendered > 1_000_000_000);
+  const invalidCash = method === "CASH" && !validCash(tendered);
   const inventory = useMemo(
     () => new Map(data.products.map((item) => [item.id, item])),
     [data.products],
@@ -1054,13 +1053,7 @@ function Checkout() {
               setTendered={setTendered}
             />
           </div>
-          <FormError
-            error={
-              invalidCash
-                ? "Masukkan uang tunai dalam rupiah bulat dari nol hingga Rp1 miliar."
-                : conflict || error
-            }
-          />
+          <FormError error={conflict || error} />
           <div className="modal-footer">
             <Button disabled={busy} onClick={() => setPay(false)}>
               Periksa kembali

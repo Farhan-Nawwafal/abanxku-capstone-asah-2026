@@ -189,7 +189,7 @@
 }
 .workspace-lookup:focus-visible,
 .workspace-hits a:focus-visible,
-.workspace-compare summary:focus-visible,
+:is(.workspace-compare, .discount-impact) summary:focus-visible,
 .master-row:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -3px;
@@ -268,18 +268,18 @@
     margin: 0;
   }
 }
-.workspace-compare {
+:is(.workspace-compare, .discount-impact) {
   color: var(--text);
   padding: 10px 0;
   margin-block: 6px;
 }
-.workspace-compare summary {
+:is(.workspace-compare, .discount-impact) summary {
   font-weight: 650;
   cursor: pointer;
   font-size: 13px;
   padding: 5px 0;
 }
-.workspace-compare dl,
+:is(.workspace-compare, .discount-impact) dl,
 .workspace-audit {
   display: grid;
   gap: 12px;
@@ -290,20 +290,20 @@
   min-width: 0;
   width: 100%;
 }
-.workspace-compare dl > div {
+:is(.workspace-compare, .discount-impact) dl > div {
   border-inline-start: 2px solid var(--line);
   padding-inline: 14px;
   overflow-wrap: anywhere;
 }
-.workspace-compare dt {
+:is(.workspace-compare, .discount-impact) dt {
   font-weight: 700;
   font-size: 13px;
 }
-.workspace-compare dd {
+:is(.workspace-compare, .discount-impact) dd {
   color: var(--muted);
   font-size: 12px;
 }
-.workspace-compare dd:last-child {
+:is(.workspace-compare, .discount-impact) dd:last-child {
   color: var(--text);
   font-weight: 650;
 }

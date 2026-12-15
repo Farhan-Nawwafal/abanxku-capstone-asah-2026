@@ -46,6 +46,9 @@ def report_help(report):
                             "Dengan semua barang dan jasa, hasilnya **21 nota** dari arsip sintetis.")
                 st.button("Coba contoh filter oli", key="example_oil", on_click=_set_sales,
                           args=("archive_period", (date(2024, 1, 1), date(2024, 1, 31)), "Menunggu", "Oli"))
+                st.markdown("Buka **Bandingkan dan salin ringkasan arsip** untuk melihat selisih terhadap "
+                            "periode sebelumnya dengan jumlah hari dan filter yang sama. Gunakan ikon salin "
+                            "di pojok ringkasan untuk menyalin hasilnya.")
             else:
                 st.markdown("Arsip sintetis berakhir pada **31 Desember 2025**. Mulai **1 Januari 2026**, "
                             "hanya nota lunas bengkel yang masuk. Pilih **Lunas** saat membandingkan "
@@ -85,6 +88,11 @@ def sales_shortcuts(period_key, default):
 def show_all_in_period(period_key, period):
     st.button("Lihat semua nota pada periode ini", key="clear_sales_filters",
               on_click=_set_sales, args=(period_key, period))
+
+
+def show_matching_day(day):
+    st.button(f"Lihat nota pada {day:%d/%m/%Y}", key="matching_day", on_click=_set_period,
+              args=("archive_period", (day, day)))
 
 
 def _linked_period(values, default, minimum, maximum):
