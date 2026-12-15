@@ -2,6 +2,8 @@
 
 **Sistem manajemen operasional Bengkel Terus Jaya Motor.**
 
+[Web V1.0.2](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/V1.0.2) · [Rilis tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/V1.0.2) · [Desktop V1.0.0 (prarilis)](docs/DESKTOP.md)
+
 YONK JAYA menyatukan pencatatan stok dan lokasi sparepart, transaksi barang dan jasa, pekerjaan montir, buku kas, serta analisis penjualan dalam satu aplikasi web. Perubahan transaksi terhubung langsung dengan stok, keuangan, dan laporan kinerja bengkel.
 
 Capstone Project **Asah Led 2026 by Dicoding Supported by Goto**, tim **AbanXku**, ID **A26-CS049**.
@@ -38,7 +40,7 @@ Antarmuka mendukung desktop, tablet, dan ponsel dengan tema **Clear** dan **Tint
 
 [Dasbor kasir](docs/previews/dasbor-kasir-1440.png) · [Dasbor montir](docs/previews/dasbor-montir-1440.png)
 
-Aplikasi desktop 1.1.2 untuk Windows x64, macOS Apple Silicon, dan Linux x64 mengakses server bengkel melalui HTTPS. Transaksi dari semua perangkat tersimpan di basis data PostgreSQL yang sama. [Panduan desktop](docs/DESKTOP.md) · [Unduh dari repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.2) · [Unduh dari repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
+Aplikasi desktop 1.0.0 untuk Windows x64, macOS Apple Silicon, dan Linux x64 mengakses server bengkel melalui HTTPS. Transaksi dari semua perangkat tersimpan di basis data PostgreSQL yang sama. [Panduan desktop](docs/DESKTOP.md) · [Unduh dari repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.0.0) · [Unduh dari repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.0.0)
 
 Saat menambahkan barang, pilih kode dari daftar dan periksa harga, stok, serta lokasi pada ringkasan. Jika nominal jauh berbeda dari harga pembanding, formulir menampilkan nominal yang perlu diperiksa sebelum stok tercatat. [Aturan katalog](docs/DATA.md#aturan-katalog-operasional)
 

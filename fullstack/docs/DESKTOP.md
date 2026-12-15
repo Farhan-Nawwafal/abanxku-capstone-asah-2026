@@ -1,6 +1,6 @@
 # YONK JAYA Desktop
 
-YONK JAYA Desktop 1.1.2 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
+YONK JAYA Desktop V1.0.0 (prarilis) menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
 
 ## Arsitektur data
 
@@ -20,12 +20,12 @@ Pola ini mempertahankan satu monolith Next.js beserta aturan akses, transaksi da
 
 | Sistem operasi | Installer | Berkas checksum |
 | --- | --- | --- |
-| Windows x64 | `YONK-JAYA-1.1.2-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
-| macOS Apple Silicon | `YONK-JAYA-1.1.2-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
-| Linux x64 | `YONK-JAYA-1.1.2-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
+| Windows x64 | `YONK-JAYA-1.0.0-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
+| macOS Apple Silicon | `YONK-JAYA-1.0.0-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
+| Linux x64 | `YONK-JAYA-1.0.0-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
 
-1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.2) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
-2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.1.2-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
+1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.0.0) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.0.0)
+2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.0.0-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
 3. Jalankan installer lalu buka **YONK JAYA**.
 4. Isi origin HTTPS resmi bengkel, misalnya `https://bengkel.example.com`. Alamat ini disediakan pengelola server; jangan memasukkan alamat database atau kredensial.
 5. Masuk menggunakan akun yang telah diaktifkan admin. Hak akses kasir, montir, dan pemilik tetap diperiksa server.
@@ -74,8 +74,6 @@ $desktopVersion = (Get-Content desktop/package.json -Raw | ConvertFrom-Json).ver
 git tag "desktop-v$desktopVersion"
 git push origin "refs/tags/desktop-v$desktopVersion"
 ```
-
-Installer desktop 1.1.2 tersedia melalui rilis pada repositori publik YONK JAYA. [Unduh installer sesuai sistem operasi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
 
 Paket awal belum memakai sertifikat code signing Windows atau Apple Developer notarization. Karena itu OS dapat menampilkan peringatan penerbit yang belum terverifikasi. Distribusi produksi memerlukan sertifikat, proses signing/notarization, serta pembaruan Electron rutin. Aplikasi tidak mengunduh atau menjalankan pembaruan otomatis; instal versi baru dari kanal rilis yang dipercaya.
 

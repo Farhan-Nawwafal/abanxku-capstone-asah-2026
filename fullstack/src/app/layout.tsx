@@ -11,6 +11,10 @@ export const metadata: Metadata = {
   description:
     "Sistem manajemen Bengkel Terus Jaya Motor. Stok, lokasi, kasir, ongkos montir, dan analisis dalam satu tempat.",
   manifest: "/manifest.webmanifest",
+  icons: {
+    icon: { url: "/icon.svg", type: "image/svg+xml", sizes: "any" },
+    shortcut: "/favicon.ico",
+  },
   robots: { index: false, follow: false },
 };
 export const viewport: Viewport = {
