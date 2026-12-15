@@ -2030,6 +2030,25 @@ label {
   font-size: 11px;
   min-height: 41px;
 }
+.analytics-filters .field:first-child {
+  flex-basis: 196px;
+}
+.archive-suggestion {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  padding: 14px 18px;
+  margin-bottom: 20px;
+  font-size: 13px;
+  line-height: 1.55;
+}
+.archive-suggestion p {
+  flex: 1 1 300px;
+}
+.archive-suggestion .button {
+  flex: 1 0 auto;
+}
 .analytics-kpis {
   display: grid;
   grid-template-columns: repeat(6, minmax(0, 1fr));

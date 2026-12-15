@@ -38,9 +38,11 @@ Antarmuka mendukung desktop, tablet, dan ponsel dengan tema **Clear** dan **Tint
 
 [Dasbor kasir](docs/previews/dasbor-kasir-1440.png) · [Dasbor montir](docs/previews/dasbor-montir-1440.png)
 
-Aplikasi desktop 1.1.1 untuk Windows x64, macOS Apple Silicon, dan Linux x64 mengakses server bengkel melalui HTTPS. Transaksi dari semua perangkat tersimpan di basis data PostgreSQL yang sama. [Panduan desktop](docs/DESKTOP.md) · [Unduh dari repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.1) · [Unduh dari repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.1)
+Aplikasi desktop 1.1.2 untuk Windows x64, macOS Apple Silicon, dan Linux x64 mengakses server bengkel melalui HTTPS. Transaksi dari semua perangkat tersimpan di basis data PostgreSQL yang sama. [Panduan desktop](docs/DESKTOP.md) · [Unduh dari repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.2) · [Unduh dari repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
 
 Saat menambahkan barang, pilih kode dari daftar dan periksa harga, stok, serta lokasi pada ringkasan. Jika nominal jauh berbeda dari harga pembanding, formulir menampilkan nominal yang perlu diperiksa sebelum stok tercatat. [Aturan katalog](docs/DATA.md#aturan-katalog-operasional)
+
+Di **Analisis → Kinerja bengkel**, pilih **Operasional aplikasi** untuk nota lunas atau **Arsip penjualan · 2024–2025** untuk data sintetis. Setelah membuka **Dasbor Streamlit**, Pemilik dapat memilih tanggal, kategori, dan status arsip. Saat jendela ditutup, grafik Analisis mengikuti filter tersebut. [Panduan laporan](docs/SERAH-TERIMA-STREAMLIT.md)
 
 Melalui Pengaturan, pemilik mengelola identitas bengkel, konten dasbor, nota, akses tim, dan URL Streamlit. Lonceng menampilkan pemberitahuan sesuai peran, termasuk stok yang menipis atau habis. Ikon percakapan membuka **Asisten bengkel** untuk pertanyaan tentang restok atau pekerjaan.
 

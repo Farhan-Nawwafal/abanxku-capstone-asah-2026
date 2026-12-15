@@ -4,7 +4,9 @@ Masuk sebagai **Pemilik** di [Analisis YONK JAYA](https://yonk-jaya.vercel.app/a
 
 - Untuk nota lunas, pilih **Kinerja bengkel → Operasional aplikasi** dan tentukan periode. [Kinerja penjualan](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Kinerja+penjualan)
 - Untuk stok, pilih **Rekomendasi stok**. [Persediaan saat ini](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Persediaan+saat+ini)
-- Untuk demo, pilih **Kinerja bengkel → Sintetis tim DS · 2024–2025**. [Arsip penjualan](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Arsip+penjualan)
+- Untuk demo, pilih **Kinerja bengkel → Arsip penjualan · 2024–2025**. [Arsip penjualan](https://dashboard-yonk-jaya-terus.streamlit.app/?laporan=Arsip+penjualan)
+
+Jika tanggal operasional beririsan dengan arsip, klik **Lihat arsip penjualan** untuk menampilkan periode yang tersedia. Data sintetis tetap terpisah dari buku kas. Saat modal ditutup, Analisis mengikuti tanggal, kategori, dan status pada laporan arsip atau tanggal pada laporan operasional. Pemilihan satu barang, laporan gabungan, dan persediaan hanya berlaku di Streamlit. Perubahan di tab terpisah tidak memengaruhi Analisis.
 
 Di dalam modal, laporan operasional memakai sesi Pemilik yang aktif di YONK JAYA. Jika laporan belum muncul, klik ikon panah melingkar **Muat ulang dasbor**. Untuk layar yang lebih luas, klik **Buka di tab baru**. Hanya saat membuka Streamlit secara terpisah, Anda mungkin perlu mengeklik **Masuk dengan Google** dan memilih email Pemilik. [Autentikasi Streamlit](https://docs.streamlit.io/develop/api-reference/user/st.login)
 

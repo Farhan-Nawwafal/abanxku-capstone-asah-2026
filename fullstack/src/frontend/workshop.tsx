@@ -44,7 +44,7 @@ import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
-import { streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
+import { archiveEnd, archiveStart, streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
 import { StreamlitModal } from "./streamlit-modal";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
@@ -313,7 +313,8 @@ export function Workshop({
     const address = data.settings.streamlitUrl;
     const teamDashboard = address && new URL(address).origin === streamlitOrigin;
     const inventory = selection.tab === "restock";
-    const invalidRange = !selection.from || !selection.to || selection.from > selection.to;
+    const invalidRange = !selection.from || !selection.to || selection.from > selection.to ||
+      (selection.source === "historical" && (selection.from < archiveStart || selection.to > archiveEnd));
     if (!address) {
       action = <Button disabled>Dasbor Streamlit belum tersedia</Button>;
     } else if (teamDashboard && !inventory && invalidRange) {
@@ -528,7 +529,10 @@ export function Workshop({
             key={data.settings.streamlitUrl}
             address={data.settings.streamlitUrl}
             selection={selection}
-            onClose={() => setModal(null)}
+            onClose={(next) => {
+              if (next) setSelection(next);
+              setModal(null);
+            }}
           />
         )}
       {(modal?.kind === "notifications" || modal?.kind === "assistant") && (

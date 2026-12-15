@@ -33,7 +33,7 @@ export function ProductModal({ product }: { product?: Product }) {
   const { data, reviewProducts, revision, open, close, notify, refresh } =
     useWorkshop();
   const [attempt, setAttempt] = useState(0);
-  const catalog = useQuery<{ codes: string[] }>(
+  const catalog = useQuery<{ codes: string[]; suggested: string }>(
     "products/codes",
     revision + attempt,
   );
@@ -45,11 +45,7 @@ export function ProductModal({ product }: { product?: Product }) {
     }
     return counts;
   }, [catalog.data]);
-  const suggested = useMemo(() => {
-    let serial = 1;
-    while (used.has(`BRG-${String(serial).padStart(3, "0")}`)) serial++;
-    return `BRG-${String(serial).padStart(3, "0")}`;
-  }, [used]);
+  const suggested = catalog.data?.suggested ?? "";
   const [choice, setChoice] = useState(product?.sku ?? ":suggested");
   const [manual, setManual] = useState("");
   const sku = normalizeProductSku(

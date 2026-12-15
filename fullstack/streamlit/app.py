@@ -14,7 +14,7 @@ from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 from dashboard_theme import theme_picker
 from report_access import request_ticket, verified_email
 from report_charts import apply_brand, rupiah, sales_panels
-from report_navigation import login_navigation, public_app_url, report_query
+from report_navigation import login_navigation, public_app_url, report_period, report_query
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
 apply_brand()
@@ -23,6 +23,13 @@ embedded = st.context.is_embedded
 has_report = "laporan" in st.query_params
 theme_slot = st.sidebar.container()
 st.title("Kinerja Bengkel Terus Jaya")
+
+
+def show_navigation(selected=None):
+    """Notify the parent as soon as filters are known, before rendering charts."""
+    with theme_slot:
+        theme_picker(login_navigation(report, login_status, has_report, selected))
+
 
 def require_workshop_login(report):
     if embedded:
@@ -34,18 +41,18 @@ def require_workshop_login(report):
         else:
             st.info("Sesi Pemilik belum terhubung. Buka kembali dasbor dari Analisis atau masuk di tab baru.")
             st.link_button("Buka laporan di tab baru", f"{public_app_url()}?{report_query(report)}")
-        st.stop()
-    if login_status is None:
+    elif login_status is None:
         st.error("Konfigurasi masuk Google belum tersedia. Hubungi pengelola dasbor.")
-        st.stop()
-    if not login_status:
+    elif not login_status:
         st.write("Masuk dengan akun Google yang terdaftar di bengkel.")
         if st.button("Masuk dengan Google"):
             st.login()
-        st.stop()
-    if not st.user.get("email") or st.user.get("email_verified") is not True:
+    elif not st.user.get("email") or st.user.get("email_verified") is not True:
         st.error("Alamat email akun harus terverifikasi.")
-        st.stop()
+    else:
+        return None
+    show_navigation()
+    st.stop()
 
 def item_catalog(items):
     """Keep one label and unit total per stable item ID, even across renames."""
@@ -231,22 +238,20 @@ def archive_report(combined=False):
         sales, expenses, stock = history_tables()
     except (OSError, ValueError, KeyError):
         st.error("Arsip penjualan belum dapat dibaca. Periksa berkas data/historical-analytics.json pada paket dasbor.")
-        return
+        return show_navigation()
 
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
     last_day = max(today, ARCHIVE_END) if combined else ARCHIVE_END
-    period = st.sidebar.date_input("Periode gabungan (WIB)" if combined else "Periode arsip (WIB)",
-                                   (ARCHIVE_START, last_day), min_value=ARCHIVE_START, max_value=last_day,
-                                   key="combined_period" if combined else "archive_period", bind="query-params")
-    if len(period) != 2:
-        st.info("Pilih tanggal awal dan akhir.")
-        return
-    start, end = (pd.Timestamp(value) for value in period)
+    period_key = "combined_period" if combined else "archive_period"
+    period = report_period("Periode gabungan (WIB)" if combined else "Periode arsip (WIB)",
+                           period_key, (ARCHIVE_START, last_day), ARCHIVE_START, last_day)
     if combined:
+        if not period:
+            return show_navigation()
         params = {"start": max(period[0], ARCHIVE_END + timedelta(days=1)), "end": period[1]}
         fresh = read_report(lambda db: load_fresh(db, params))
         if fresh is None:
-            return
+            return show_navigation({period_key: period})
         live_sales, live_expenses, stock, fingerprint = fresh
         if not live_sales.empty:
             sales = pd.concat([sales, live_sales], ignore_index=True)
@@ -259,7 +264,8 @@ def archive_report(combined=False):
         st.caption("Data sintetis bengkel tahun 2024 dan 2025. Nilai penjualan berasal dari rincian nota "
                    "yang sesuai dengan pilihan periode, kategori, barang, dan status.")
     status_labels = {"Semua status": None, "Lunas": "lunas", "Selesai": "selesai", "Menunggu": "pending"}
-    status = status_labels[st.sidebar.selectbox("Status nota", list(status_labels), key="status", bind="query-params")]
+    status_label = st.sidebar.selectbox("Status nota", list(status_labels), key="status", bind="query-params")
+    status = status_labels[status_label]
     categories = sorted(sales.category.unique(), key=str.casefold)
     category = st.sidebar.selectbox("Kategori", ["Semua kategori", *categories], key="kategori", bind="query-params")
     if category != "Semua kategori":
@@ -272,6 +278,10 @@ def archive_report(combined=False):
     labels = options.item.where(~repeated, options.item + " (" + options.item_id + ")")
     lookup = dict(zip(labels, options.item_id))
     choice = st.sidebar.selectbox("Barang atau jasa", ["Semua barang dan jasa", *lookup], key="barang", bind="query-params")
+    if not period:
+        return show_navigation()
+    show_navigation({period_key: period, "kategori": category, "status": status_label, "barang": choice})
+    start, end = (pd.Timestamp(value) for value in period)
     if choice in lookup:
         sales = sales.loc[sales.item_id.eq(lookup[choice])]
         if not combined:
@@ -309,24 +319,23 @@ def archive_report(combined=False):
 st.sidebar.markdown("### Filter dasbor")
 report = st.sidebar.radio("Laporan", ["Arsip penjualan", "Kinerja penjualan", "Arsip dan penjualan baru", "Persediaan saat ini"],
                           index=1 if login_status and not embedded else 0, key="laporan", bind="query-params")
-with theme_slot:
-    theme_picker(login_navigation(report, login_status, has_report))
 if report == "Arsip penjualan":
     archive_report()
     st.stop()
 
 report_ticket = require_workshop_login(report)
 if report == "Persediaan saat ini":
+    show_navigation()
     inventory()
 elif report == "Arsip dan penjualan baru":
     archive_report(combined=True)
 else:
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
-    period = st.sidebar.date_input("Periode penjualan (WIB)", (today.replace(day=1), today),
-                           min_value=date(2000, 1, 1), max_value=today, key="sales_period", bind="query-params")
-    if len(period) != 2:
-        st.info("Pilih tanggal awal dan akhir.")
-    elif (period[1] - period[0]) > timedelta(days=3660):
-        st.warning("Pilih periode maksimal sepuluh tahun.")
-    else:
-        dashboard(period)
+    period = report_period("Periode penjualan (WIB)", "sales_period",
+                           (today.replace(day=1), today), date(2000, 1, 1), today)
+    show_navigation({"sales_period": period} if period else None)
+    if period:
+        if (period[1] - period[0]) > timedelta(days=3660):
+            st.warning("Pilih periode maksimal sepuluh tahun.")
+        else:
+            dashboard(period)

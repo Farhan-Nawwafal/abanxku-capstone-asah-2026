@@ -355,6 +355,25 @@ try {
     await capture("navigasi-streamlit", {
       clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
     });
+    const archiveFrame = frame.contentFrame().locator("body");
+    await expect(archiveFrame).toHaveText("Streamlit");
+    await archiveFrame.evaluate((_, origin) => {
+      window.top.postMessage({
+        type: "yonk:report-view",
+        query: "laporan=Arsip+penjualan&archive_period=2025-12-31&archive_period=2025-12-31&status=Semua+status&kategori=Semua+kategori",
+      }, origin);
+    }, base);
+    await expect(link).toHaveAttribute("href", /archive_period=2025-12-31&archive_period=2025-12-31/);
+    await closeReport();
+    await expect(page.getByLabel("Dari tanggal", { exact: true })).toHaveValue("2025-12-31");
+    await expect(page.getByLabel("Sampai tanggal", { exact: true })).toHaveValue("2025-12-31");
+    await expect(page.locator(".analytics-kpi strong").first()).toHaveText("Rp9.795.000", { timeout: 15000 });
+    await page.getByLabel("Sumber data", { exact: true }).selectOption("live");
+    await page.getByLabel("Dari tanggal", { exact: true }).fill("2024-01-01");
+    await page.getByLabel("Sampai tanggal", { exact: true }).fill("2024-01-31");
+    await page.getByRole("button", { name: "Lihat arsip penjualan" }).click();
+    await expect(page.getByLabel("Sumber data", { exact: true })).toHaveValue("historical");
+    await expect(page.locator(".analytics-kpi strong").first()).toHaveText("Rp211.462.007", { timeout: 15000 });
     if (width === 390) {
       await page.goto(base + "/pengaturan");
       const personal = page.getByRole("group", {

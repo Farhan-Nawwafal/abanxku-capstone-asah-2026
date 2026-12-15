@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { totals, dailyWage, stockState, csvCell } from "../src/lib/business";
 import {
+  availableProductCode,
   dateSchema,
   editProductSchema,
   productSchema,
@@ -13,7 +14,9 @@ import { hashPassword, verifyPassword } from "../src/backend/password";
 import {
   catalogPriceReview,
   peerMedian,
+  PriceReviewRequired,
   receiptPriceReview,
+  requirePriceConfirmation,
 } from "../src/lib/catalog-price-review";
 
 test("periksa besaran harga memakai data pembanding tersedia tanpa mengubah nominal", () => {
@@ -55,6 +58,29 @@ test("periksa besaran harga memakai data pembanding tersedia tanpa mengubah nomi
     receiptPriceReview(item, 400000)!.messages[0],
     /Rp400\.000.*Rp40\.000/,
   );
+});
+test("peringatan satu nol meminta konfirmasi khusus untuk nominal yang diperiksa", () => {
+  const item = {
+    sku: "QA-NOL",
+    category: "Oli",
+    unit: "botol",
+    buyPrice: 40000,
+    sellPrice: 50000,
+  };
+  const anomaly = catalogPriceReview({ ...item, sellPrice: 500000 }, item)!;
+  const newItem = catalogPriceReview({ ...item, buyPrice: 50000, sellPrice: 500000 })!;
+  assert.match(newItem.messages[0], /nol berlebih/);
+  assert.match(anomaly.messages[0], /Rp500\.000.*Rp50\.000.*nol berlebih/);
+  assert.throws(() => requirePriceConfirmation(anomaly), PriceReviewRequired);
+  assert.doesNotThrow(() => requirePriceConfirmation(anomaly, anomaly.key));
+  const changed = catalogPriceReview({ ...item, sellPrice: 5000 }, item)!;
+  assert.match(changed.messages[0], /nol yang terlewat/);
+  assert.throws(
+    () => requirePriceConfirmation(changed, anomaly.key),
+    PriceReviewRequired,
+  );
+  assert.match(receiptPriceReview(item, 400000)!.messages[0], /nol berlebih/);
+  assert.doesNotMatch(receiptPriceReview(item, 320000)!.messages[0], /nol/);
 });
 test("nota menghitung banyak barang, jasa, dan diskon", () => {
   assert.deepEqual(
@@ -130,6 +156,13 @@ test("harga barang dan penerimaan membatasi rupiah utuh pada kedua ambang", () =
   for (const value of [0, -1, null, "", true, "1.2"])
     assert.equal(movementSchema.shape.quantity.safeParse(value).success, false);
 });
+test("saran kode melewati semua kode tersimpan, termasuk variasi kode lama", () => {
+  assert.equal(availableProductCode([]), "BRG-001");
+  assert.equal(
+    availableProductCode(["brg- 001", "BRG-003", " BRG-002 ", "BRG-005"]),
+    "BRG-004",
+  );
+});
 test("identitas katalog mengabaikan kapital dan variasi spasi serta membedakan rak atau satuan", () => {
   const entry = {
     sku: " ab- 12 ",
@@ -167,6 +200,30 @@ test("identitas katalog mengabaikan kapital dan variasi spasi serta membedakan r
       false,
     );
   }
+});
+test("label tak terlihat ditolak dan teks salinan tidak menghasilkan identitas ganda", () => {
+  for (const schema of [
+    productSchema.shape.name,
+    productSchema.shape.category,
+    productSchema.shape.unit,
+    productSchema.shape.location,
+    movementSchema.shape.supplier,
+  ]) {
+    assert.equal(schema.safeParse(" \u200b\u2060\u200f\u0000 ").success, false);
+  }
+  const item = {
+    name: "Oli Matik",
+    category: "Oli",
+    unit: "pcs",
+    location: "Rak A",
+  };
+  const copy = {
+    ...item,
+    name: "Ol\u200bi\t \u200f  Matik",
+    location: "RAK\u00a0A",
+  };
+  assert.equal(productSchema.shape.name.parse(copy.name), item.name);
+  assert.equal(productIdentityKey(copy), productIdentityKey(item));
 });
 test("CSV melindungi formula injection dan kutipan", () => {
   assert.equal(csvCell("=SUM(1,1)"), '"\'=SUM(1,1)"');

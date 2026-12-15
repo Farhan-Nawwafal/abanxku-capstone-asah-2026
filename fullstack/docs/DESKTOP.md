@@ -1,6 +1,6 @@
 # YONK JAYA Desktop
 
-YONK JAYA Desktop 1.1.1 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
+YONK JAYA Desktop 1.1.2 menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
 
 ## Arsitektur data
 
@@ -20,12 +20,12 @@ Pola ini mempertahankan satu monolith Next.js beserta aturan akses, transaksi da
 
 | Sistem operasi | Installer | Berkas checksum |
 | --- | --- | --- |
-| Windows x64 | `YONK-JAYA-1.1.1-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
-| macOS Apple Silicon | `YONK-JAYA-1.1.1-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
-| Linux x64 | `YONK-JAYA-1.1.1-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
+| Windows x64 | `YONK-JAYA-1.1.2-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
+| macOS Apple Silicon | `YONK-JAYA-1.1.2-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
+| Linux x64 | `YONK-JAYA-1.1.2-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
 
-1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.1) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.1)
-2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.1.1-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
+1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.2) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
+2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.1.2-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
 3. Jalankan installer lalu buka **YONK JAYA**.
 4. Isi origin HTTPS resmi bengkel, misalnya `https://bengkel.example.com`. Alamat ini disediakan pengelola server; jangan memasukkan alamat database atau kredensial.
 5. Masuk menggunakan akun yang telah diaktifkan admin. Hak akses kasir, montir, dan pemilik tetap diperiksa server.
@@ -75,7 +75,7 @@ git tag "desktop-v$desktopVersion"
 git push origin "refs/tags/desktop-v$desktopVersion"
 ```
 
-Installer desktop 1.1.1 tersedia melalui rilis pada repositori publik YONK JAYA. [Unduh installer sesuai sistem operasi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.1)
+Installer desktop 1.1.2 tersedia melalui rilis pada repositori publik YONK JAYA. [Unduh installer sesuai sistem operasi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.1.2)
 
 Paket awal belum memakai sertifikat code signing Windows atau Apple Developer notarization. Karena itu OS dapat menampilkan peringatan penerbit yang belum terverifikasi. Distribusi produksi memerlukan sertifikat, proses signing/notarization, serta pembaruan Electron rutin. Aplikasi tidak mengunduh atau menjalankan pembaruan otomatis; instal versi baru dari kanal rilis yang dipercaya.
 
@@ -83,7 +83,7 @@ Paket awal belum memakai sertifikat code signing Windows atau Apple Developer no
 
 - Halaman server berjalan tanpa Node.js, tanpa preload atau IPC desktop, dengan sandbox, context isolation, dan web security aktif.
 - Kamera, mikrofon, lokasi, perangkat, webview, dan pop-up tidak diberi akses.
-- Navigasi dan redirect pada jendela aplikasi dibatasi ke origin bengkel yang dikonfigurasi. Halaman setup lokal memakai CSP ketat dan memvalidasi pengirim IPC sampai ke frame utama.
+- Navigasi dan pengalihan jendela utama dibatasi ke alamat server bengkel. Modal Analisis mengizinkan halaman dasbor dan bingkai laporan milik `dashboard-yonk-jaya-terus.streamlit.app`. Pilih **Buka di tab baru** untuk melanjutkan di peramban sistem. Halaman pengaturan lokal memvalidasi pengirim IPC sampai ke bingkai utama.
 - Sertifikat TLS tidak valid tetap ditolak. Tautan `file:`, `javascript:`, custom protocol, dan URL yang membawa kredensial tidak boleh dibuka secara eksternal.
 - Unduhan dibatasi ke origin server, endpoint ekspor, tipe PDF/XLSX/CSV, dan ukuran maksimum 25 MiB. Redirect unduhan ke origin lain ditolak.
 - Perubahan server menghapus sesi lokal lama. Sesudah memakai komputer bersama, keluar dari akun melalui aplikasi web sebelum menutup jendela.

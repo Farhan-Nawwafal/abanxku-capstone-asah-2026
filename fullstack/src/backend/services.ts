@@ -4,6 +4,8 @@ import { AppError } from "../lib/errors";
 import { dayBounds, localDate } from "../lib/format";
 import { dailyWage, totals } from "../lib/business";
 import {
+  availableProductCode,
+  catalogTextKey,
   saleSchema,
   productSchema,
   editProductSchema,
@@ -66,11 +68,16 @@ async function audit(
 }
 export async function productCodes(includeReview = false) {
   const products = await db.product.findMany({
-    where: includeReview ? {} : { needsReview: false },
-    select: { sku: true },
+    select: { sku: true, needsReview: true },
     orderBy: { sku: "asc" },
   });
-  return { codes: products.map((product) => product.sku) };
+  // Reserved codes remain unavailable even when the cashier cannot see them.
+  return {
+    codes: products
+      .filter((product) => includeReview || !product.needsReview)
+      .map((product) => product.sku),
+    suggested: availableProductCode(products.map((product) => product.sku)),
+  };
 }
 async function checkCatalogEntry(
   tx: Tx,
@@ -171,7 +178,7 @@ export async function updateProduct(
       where: { id },
       data: { ...data, needsReview: false },
     });
-    if (old.location !== data.location)
+    if (catalogTextKey(old.location) !== catalogTextKey(data.location))
       await tx.stockMovement.create({
         data: {
           productId: id,
@@ -295,7 +302,7 @@ export async function moveProduct(
         "Periksa data barang melalui Ubah barang sebelum memindahkan lokasinya.",
         409,
       );
-    if (old.location === destination)
+    if (catalogTextKey(old.location) === catalogTextKey(destination))
       throw new AppError("Pilih lokasi yang berbeda.");
     const product = await tx.product.update({
       where: { id },

@@ -305,6 +305,10 @@ test("NOTIFY diterima setelah commit, rollback tidak mengirim perubahan", async 
   let count = 0;
   listener.on("notification", () => count++);
   await service.moveProduct(product, "B-1", owner);
+  await assert.rejects(
+    service.moveProduct(product, " b-\u200b1 ", owner),
+    /Pilih lokasi yang berbeda/,
+  );
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(count, 1);
   await assert.rejects(
@@ -1181,9 +1185,10 @@ test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan"
   assert.equal(conflict?.reason.status, 409);
   const item = saved.value;
   await service.archiveProduct(item.id, owner);
-  const { codes } = await service.productCodes();
+  const { codes, suggested } = await service.productCodes();
   assert.ok(codes.includes("TEST-001"));
   assert.ok(codes.includes(item.sku));
+  assert.ok(!(await service.productCodes(true)).codes.includes(suggested));
   await assert.rejects(
     service.createProduct({ ...input, sku: input.sku.toUpperCase() }, owner),
     /Kode barang sudah digunakan/,

@@ -39,7 +39,23 @@ export function normalizeProductSku(value: string) {
   return value.replace(/\s+/gu, "").toUpperCase();
 }
 
-const cleanText = (value: string) => value.trim().replace(/\s+/gu, " ");
+export function availableProductCode(codes: string[]) {
+  const used = new Set(codes.map(normalizeProductSku));
+  for (let serial = 1; ; serial++) {
+    const candidate = `BRG-${String(serial).padStart(3, "0")}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+// Pasted labels can contain invisible formatting characters. Normalize before
+// both validation and duplicate checks so the reviewed and saved text agree.
+const cleanText = (value: string) =>
+  value
+    .replace(/\p{White_Space}/gu, " ")
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cc}]/gu, "")
+    .normalize("NFC")
+    .trim()
+    .replace(/ +/g, " ");
 export const catalogTextKey = (value: string) => cleanText(value).toLowerCase();
 const catalogText = (max: number) =>
   z.string().transform(cleanText).pipe(text(max));
