@@ -270,7 +270,7 @@ export function Mechanics() {
   );
 }
 export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
-  const { revision, refresh, user } = useWorkshop();
+  const { revision, refreshAfterSave, user } = useWorkshop();
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -283,7 +283,7 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
     setError("");
     try {
       await api(`work/${id}`, "PATCH", { progress });
-      await refresh();
+      await refreshAfterSave();
     } catch (err) {
       setError((err as Error).message);
     } finally {

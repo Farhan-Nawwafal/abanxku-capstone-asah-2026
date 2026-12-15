@@ -4,6 +4,7 @@ const assert = require("node:assert/strict");
 const {
   serverOrigin,
   isAppURL,
+  isAllowedNavigation,
   externalURL,
   isSetupSender,
   reportDownload,
@@ -60,6 +61,23 @@ test("navigation enforces the full origin, including port and scheme", () => {
     "file:///tmp/file",
   ])
     assert.equal(isAppURL(url, origin), false);
+});
+test("Streamlit is restricted to the workshop report subframes", () => {
+  const origin = "https://yonk-jaya.vercel.app";
+  const report = "https://dashboard-yonk-jaya-terus.streamlit.app";
+  const frame = (url) => isAllowedNavigation({ url, isMainFrame: false }, origin);
+  assert.ok(isAllowedNavigation({ url: origin + "/analisis", isMainFrame: true }, origin));
+  for (const path of ["/?embed=true&laporan=Arsip+penjualan", "/~/+", "/~/+/"]) {
+    const url = report + path;
+    assert.ok(frame(url));
+    assert.equal(isAllowedNavigation({ url, isMainFrame: true }, origin), false);
+    assert.equal(isAllowedNavigation({ url }, origin), false);
+    assert.equal(isAllowedNavigation({ url, isMainFrame: false }, null), false);
+  }
+  for (const url of [report + ".example.org/", report + "/oauth2callback",
+    report + ":8443/", "https://another.streamlit.app/", "https://accounts.google.com/"]) {
+    assert.equal(frame(url), false);
+  }
 });
 test("external URLs require HTTPS and never contain URL credentials", () => {
   assert.equal(

@@ -18,6 +18,18 @@ import {
   Info,
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
+import { ProductModal } from "./product-modal";
+import { CashCloseReview } from "./operations-review";
+import { PaymentCheck } from "./checkout-check";
+import { pendingPayment, rejectedCheckout } from "@/lib/checkout-storage";
+import { AppError } from "@/lib/errors";
+import { ProductNumberField } from "./product-number-field";
+import { CatalogPriceWarning } from "./catalog-price-warning";
+import {
+  receiptPriceReview,
+  PriceReviewRequired,
+  type PriceReview,
+} from "@/lib/catalog-price-review";
 import { StockAttention } from "./stock-attention";
 import {
   DateInput,
@@ -30,6 +42,12 @@ import {
 } from "./ui";
 import { assistantPrompts, type ModelOutput } from "@/lib/model-contract";
 import { api } from "@/lib/client";
+import {
+  MAX_PRODUCT_PRICE,
+  MIN_PRODUCT_PRICE,
+  movementSchema,
+  productLimits,
+} from "@/lib/schemas";
 import { money, dateLabel, timeLabel } from "@/lib/format";
 import { useQuery } from "./use-query";
 import { cycleLabels, type PayCycle } from "@/lib/payroll";
@@ -42,43 +60,87 @@ function ActionForm({
   action,
   label = "Simpan",
   danger = false,
-  stay = false,
   disabled = false,
+  review,
 }: {
   children: ReactNode;
-  action: (form: FormData) => Promise<unknown>;
+  action: (form: FormData, submission: FormData) => Promise<unknown>;
   label?: string;
   danger?: boolean;
-  stay?: boolean;
   disabled?: boolean;
+  review?: (form: FormData) => ReactNode;
 }) {
-  const { close, refresh, notify } = useWorkshop();
+  const { close, refreshAfterSave, notify } = useWorkshop();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [reviewed, setReviewed] = useState<FormData | null>(null);
+  const submitting = useRef(false);
+  const formElement = useRef<HTMLFormElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => {
+    if (reviewed) reviewHeading.current?.focus();
+  }, [reviewed]);
   return (
     <form
+      ref={formElement}
       onSubmit={async (e) => {
         e.preventDefault();
-        const form = new FormData(e.currentTarget);
-        setBusy(true);
+        if (submitting.current || disabled) return;
+        const submission = new FormData(e.currentTarget);
+        const form = reviewed ?? submission;
         setError("");
+        if (review && !reviewed) {
+          setReviewed(form);
+          return;
+        }
+        submitting.current = true;
+        setBusy(true);
         try {
-          await action(form);
-          await refresh();
+          await action(form, submission);
           notify("Perubahan berhasil disimpan.");
-          if (!stay) close();
+          close();
+          await refreshAfterSave();
         } catch (e) {
           setError((e as Error).message);
         } finally {
+          submitting.current = false;
           setBusy(false);
         }
       }}
     >
-      {children}
+      {review ? <div hidden={!!reviewed}>{children}</div> : children}
+      {reviewed && review && (
+        <>
+          <h3
+            tabIndex={-1}
+            ref={reviewHeading}
+            className="product-review-heading"
+          >
+            Periksa penerimaan barang
+          </h3>
+          {review(reviewed)}
+        </>
+      )}
       <FormError error={error} />
       <div className="modal-footer">
-        <Button type="button" disabled={busy} onClick={close}>
-          Batal
+        <Button
+          type="button"
+          disabled={busy}
+          onClick={() => {
+            if (!reviewed) {
+              close();
+              return;
+            }
+            setReviewed(null);
+            setError("");
+            requestAnimationFrame(() =>
+              formElement.current
+                ?.querySelector<HTMLButtonElement>('button[type="submit"]')
+                ?.focus(),
+            );
+          }}
+        >
+          {reviewed ? "Kembali mengubah" : "Batal"}
         </Button>
         <Button
           type="submit"
@@ -86,7 +148,7 @@ function ActionForm({
           disabled={disabled}
           variant={danger ? "danger" : "primary"}
         >
-          {label}
+          {review && !reviewed ? "Periksa penerimaan" : label}
         </Button>
       </div>
     </form>
@@ -94,18 +156,10 @@ function ActionForm({
 }
 const values = (form: FormData) => Object.fromEntries(form.entries());
 export function BusinessModals({ request }: { request: ModalRequest }) {
-  const { data, user, close } = useWorkshop();
+  const { data, user, close, refresh, notify } = useWorkshop();
   const { kind, product, sale, mechanic } = request;
   if (kind === "product")
-    return (
-      <Modal
-        title={product ? "Ubah barang" : "Tambah barang baru"}
-        description="Informasi yang jelas membantu tim menemukan sparepart lebih cepat."
-        onClose={close}
-      >
-        <ProductForm product={product} />
-      </Modal>
-    );
+    return <ProductModal key={product?.id ?? "new"} product={product} />;
   if (kind === "receive" && product)
     return (
       <Modal
@@ -314,25 +368,24 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       >
         <ActionForm
           label="Konfirmasi tutup kas"
-          action={(f) =>
-            api("cash/close", "POST", { ...values(f), date: data.today })
-          }
+          action={async (f) => {
+            try {
+              await api("cash/close", "POST", { ...values(f), date: data.today });
+            } catch (error) {
+              if (error instanceof AppError && error.status === 409)
+                void refresh().catch(() =>
+                  notify("Muat ulang daftar kas saat tersambung kembali.", true),
+                );
+              throw error;
+            }
+          }}
         >
           <div className="form-summary mb-5">
             <span>Saldo tunai tercatat</span>
             <strong>{money(expected)}</strong>
           </div>
           <div className="stack">
-            <Field label="Jumlah uang fisik (Rp)">
-              <input
-                required
-                name="counted"
-                type="number"
-                min="0"
-                max="1000000000"
-                placeholder="Hasil hitung uang fisik"
-              />
-            </Field>
+            <CashCloseReview date={data.today} balance={expected} />
             <Field label="Catatan selisih / penutupan">
               <textarea
                 name="notes"
@@ -382,15 +435,7 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       </Modal>
     );
   if (kind === "payment" && sale)
-    return (
-      <Modal
-        title="Pembayaran nota"
-        description={`${sale.customer} · ${sale.number}`}
-        onClose={close}
-      >
-        <ExistingPayment sale={sale} />
-      </Modal>
-    );
+    return <ExistingPayment key={sale.id} sale={sale} />;
   if (kind === "discard" && sale)
     return (
       <Modal
@@ -435,212 +480,106 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
     );
   return null;
 }
-function ProductForm({ product }: { product?: Product }) {
-  const { data } = useWorkshop();
-  const categories = [
-    ...new Set(
-      data.products
-        .map((item) => item.category)
-        .concat(product?.category ?? [])
-        .filter(Boolean),
-    ),
-  ].sort((a, b) => a.localeCompare(b, "id"));
-  const [category, setCategory] = useState(product?.category ?? "");
-  const [custom, setCustom] = useState(!categories.length);
-  const [buy, setBuy] = useState(product?.buyPrice ?? 0);
-  const [sell, setSell] = useState(product?.sellPrice ?? 0);
-  return (
-    <ActionForm
-      label={product ? "Simpan perubahan" : "Simpan barang"}
-      action={(f) =>
-        api(
-          product ? `products/${product.id}` : "products",
-          product ? "PATCH" : "POST",
-          values(f),
-        )
-      }
-    >
-      <fieldset className="form-section">
-        <legend>01 · INFORMASI BARANG</legend>
-        <div className="form-grid">
-          <Field label="Kode barang">
-            <input
-              name="sku"
-              required
-              maxLength={40}
-              defaultValue={product?.sku}
-              placeholder="BRG-001"
-              pattern="[a-zA-Z0-9_-]+"
-            />
-          </Field>
-          <Field label="Nama barang">
-            <input
-              name="name"
-              required
-              maxLength={120}
-              defaultValue={product?.name}
-              placeholder="Nama sparepart"
-            />
-          </Field>
-          <Field label="Kategori">
-            <select
-              required
-              value={custom ? "__new" : category}
-              name={custom ? undefined : "category"}
-              onChange={(event) => {
-                setCustom(
-                  event.target.selectedIndex ===
-                    event.target.options.length - 1,
-                );
-                setCategory(event.target.value);
-              }}
-            >
-              <option value="" disabled>
-                Pilih kategori
-              </option>
-              {categories.map((name) => (
-                <option key={name} value={name}>
-                  {name}
-                </option>
-              ))}
-              <option value="__new">Tambah kategori baru...</option>
-            </select>
-          </Field>
-          {custom && (
-            <Field label="Nama kategori baru">
-              <input
-                required
-                name="category"
-                maxLength={60}
-                placeholder="Nama kategori"
-              />
-            </Field>
-          )}
-          <Field label="Satuan">
-            <select name="unit" defaultValue={product?.unit ?? "pcs"}>
-              {["pcs", "botol", "set", "liter", "pasang"].map((x) => (
-                <option key={x}>{x}</option>
-              ))}
-            </select>
-          </Field>
-        </div>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>02 · HARGA</legend>
-        <div className="form-grid">
-          <Field label="Harga beli / modal (Rp)">
-            <input
-              name="buyPrice"
-              type="number"
-              required
-              min="0"
-              max="1000000000"
-              value={buy}
-              onChange={(e) => setBuy(Number(e.target.value))}
-            />
-          </Field>
-          <Field label="Harga jual (Rp)">
-            <input
-              name="sellPrice"
-              type="number"
-              required
-              min="0"
-              max="1000000000"
-              value={sell}
-              onChange={(e) => setSell(Number(e.target.value))}
-            />
-          </Field>
-        </div>
-        <p className="small muted mt-3">
-          Margin kotor per unit:{" "}
-          {sell
-            ? (((sell - buy) / sell) * 100).toFixed(1).replace(".", ",")
-            : "0"}
-          % · {money(sell - buy)}
-        </p>
-      </fieldset>
-      <fieldset className="form-section">
-        <legend>03 · STOK & LOKASI</legend>
-        <div className="form-grid">
-          <Field
-            label={product ? "Stok saat ini" : "Stok awal"}
-            hint={
-              product ? "Gunakan Barang masuk untuk menambah stok." : undefined
-            }
-          >
-            <input
-              name="stock"
-              type="number"
-              required
-              min="0"
-              max="1000000"
-              defaultValue={product?.stock ?? 0}
-              readOnly={!!product}
-            />
-          </Field>
-          <Field label="Batas minimum">
-            <input
-              name="minStock"
-              type="number"
-              required
-              min="0"
-              max="100000"
-              defaultValue={product?.minStock ?? 5}
-            />
-          </Field>
-          <div className="field-full">
-            <Field label="Lokasi penyimpanan">
-              <input
-                name="location"
-                required
-                maxLength={60}
-                defaultValue={product?.location}
-                placeholder="Contoh: Rak A-2"
-              />
-            </Field>
-          </div>
-        </div>
-      </fieldset>
-    </ActionForm>
-  );
-}
 function ReceiveForm({ product }: { product: Product }) {
   const { data } = useWorkshop();
-  const [qty, setQty] = useState(1);
-  const [cost, setCost] = useState(product.buyPrice);
+  const [qty, setQty] = useState("1");
+  const [cost, setCost] = useState(String(product.buyPrice));
+  const receiptKey = useRef<string | undefined>(undefined);
+  const [serverReview, setServerReview] = useState<PriceReview>();
+  const quantity = Number(qty);
+  const unitCost = Number(cost);
+  const valid =
+    /^\d+$/.test(qty) &&
+    quantity >= 1 &&
+    quantity <= 100_000 &&
+    /^\d+$/.test(cost) &&
+    unitCost >= MIN_PRODUCT_PRICE &&
+    unitCost <= MAX_PRODUCT_PRICE;
+  const purchaseTotal = quantity * unitCost;
+  const limitError =
+    valid && purchaseTotal > 1_000_000_000
+      ? "Total pembelian dalam satu penerimaan paling banyak Rp1.000.000.000."
+      : valid && product.stock + quantity > productLimits.initialStock
+        ? "Stok setelah penerimaan melebihi batas 1.000.000 unit."
+        : "";
   return (
     <ActionForm
       label="Catat barang masuk"
-      action={(f) => api(`products/${product.id}/receive`, "POST", values(f))}
+      disabled={!!limitError}
+      action={async (form, submission) => {
+        const data = movementSchema.parse(values(form));
+        receiptKey.current ??= crypto.randomUUID();
+        try {
+          return await api(`products/${product.id}/receive`, "POST", {
+            ...data,
+            requestKey: receiptKey.current,
+            priceConfirmation: submission.get("priceConfirmation") ?? undefined,
+          });
+        } catch (error) {
+          if (error instanceof PriceReviewRequired)
+            setServerReview(error.review);
+          throw error;
+        }
+      }}
+      review={(form) => (
+        <>
+          <dl className="product-review">
+            {[
+              ["Barang", `${product.sku} · ${product.name}`],
+              [
+                "Jumlah diterima",
+                `${quantity.toLocaleString("id-ID")} ${product.unit}`,
+              ],
+              ["Harga beli per unit", money(unitCost)],
+              ["Total pembelian", money(purchaseTotal)],
+              ["Supplier", String(form.get("supplier") ?? "").trim()],
+              ["Tanggal pembelian", dateLabel(String(form.get("date")))],
+              [
+                "Catatan penerimaan",
+                String(form.get("note") ?? "").trim() || "Tidak ada",
+              ],
+            ].map(([label, value]) => (
+              <div key={label}>
+                <dt>{label}</dt>
+                <dd>{value}</dd>
+              </div>
+            ))}
+          </dl>
+          <CatalogPriceWarning
+            review={serverReview ?? receiptPriceReview(product, unitCost)}
+          />
+        </>
+      )}
     >
       <div className="form-grid">
-        <Field label="Jumlah diterima">
-          <input
-            name="quantity"
-            type="number"
-            min="1"
-            max="100000"
-            required
-            value={qty}
-            onChange={(e) => setQty(Number(e.target.value))}
-          />
-        </Field>
-        <Field label="Harga beli per unit (Rp)">
-          <input
-            name="cost"
-            type="number"
-            min="0"
-            max="1000000000"
-            required
-            value={cost}
-            onChange={(e) => setCost(Number(e.target.value))}
-          />
-        </Field>
+        <ProductNumberField
+          name="quantity"
+          label="Jumlah diterima"
+          min={1}
+          max={100000}
+          value={qty}
+          onChange={setQty}
+        />
+        <ProductNumberField
+          name="cost"
+          label="Harga beli per unit (Rp)"
+          currency
+          min={MIN_PRODUCT_PRICE}
+          max={MAX_PRODUCT_PRICE}
+          hint={`Mulai ${money(MIN_PRODUCT_PRICE)} hingga ${money(MAX_PRODUCT_PRICE)} per unit.`}
+          value={cost}
+          onChange={(value) => {
+            setServerReview(undefined);
+            setCost(value);
+          }}
+        />
         <div className="field-full">
           <Field label="Supplier">
             <input
               name="supplier"
               required
+              pattern={".*\\S.*"}
+              title="Masukkan nama supplier."
               maxLength={120}
               placeholder="Nama supplier"
             />
@@ -664,14 +603,18 @@ function ReceiveForm({ product }: { product: Product }) {
           </Field>
         </div>
       </div>
-      <div className="form-summary">
-        <span>
-          Stok: {product.stock} <ArrowRight className="inline mx-2" size={13} />
-          {product.stock + qty}
-          <small className="block">Biaya otomatis masuk buku kas</small>
-        </span>
-        <strong>{money(qty * cost)}</strong>
-      </div>
+      {valid && (
+        <div className="form-summary">
+          <span>
+            Stok: {product.stock}{" "}
+            <ArrowRight className="inline mx-2" size={13} />
+            {product.stock + quantity}
+            <small className="block">Biaya otomatis masuk buku kas</small>
+          </span>
+          <strong>{money(purchaseTotal)}</strong>
+        </div>
+      )}
+      <FormError error={limitError} />
     </ActionForm>
   );
 }
@@ -972,6 +915,7 @@ function WageForm({
   const result = useQuery<Serialized<Awaited<ReturnType<typeof payrollQuote>>>>(
     `mechanics/${mechanic.id}/quote?${new URLSearchParams({ date, bonus: String(bonus) })}`,
     revision,
+    bonus,
   );
   const quote = result.data;
   return (
@@ -1218,24 +1162,45 @@ export function PaymentFields({
   );
 }
 function ExistingPayment({ sale }: { sale: Sale }) {
-  const { close, refresh, open, notify } = useWorkshop();
+  const { user, close, refreshAfterSave, refresh, open, notify } = useWorkshop();
   const [method, setMethod] = useState("CASH");
   const [tendered, setTendered] = useState(sale.total);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(() => pendingPayment(user.id).read());
+  const submitting = useRef(false);
+  if (checking)
+    return (
+      <Modal
+        title="Pembayaran nota"
+        description="Periksa transaksi sebelumnya sebelum melanjutkan."
+        onClose={() => {
+          close();
+          window.dispatchEvent(new Event("yonk-payment-pending"));
+        }}
+      >
+        <PaymentCheck saleId={checking} onDone={close} />
+      </Modal>
+    );
   return (
-    <>
+    <Modal
+      title="Pembayaran nota"
+      description={`${sale.customer} · ${sale.number}`}
+      onClose={() => !submitting.current && close()}
+    >
       <div className="form-summary mb-6">
         <span>Total tagihan</span>
         <strong>{money(sale.total)}</strong>
       </div>
-      <PaymentFields
-        total={sale.total}
-        method={method}
-        setMethod={setMethod}
-        tendered={tendered}
-        setTendered={setTendered}
-      />
+      <div inert={busy}>
+        <PaymentFields
+          total={sale.total}
+          method={method}
+          setMethod={setMethod}
+          tendered={tendered}
+          setTendered={setTendered}
+        />
+      </div>
       <FormError error={error} />
       <div className="modal-footer">
         <Button disabled={busy} onClick={close}>
@@ -1246,19 +1211,35 @@ function ExistingPayment({ sale }: { sale: Sale }) {
           busy={busy}
           disabled={method === "CASH" && tendered < sale.total}
           onClick={async () => {
+            if (submitting.current) return;
+            submitting.current = true;
             setBusy(true);
             setError("");
+            const recovery = pendingPayment(user.id);
+            recovery.write(sale.id);
             try {
               const paid = await api<Sale>(`sales/${sale.id}/pay`, "POST", {
                 method,
                 tendered,
-              });
-              await refresh();
-              notify("Pembayaran selesai. Stok dan kas diperbarui.");
+                expectedUpdatedAt: sale.updatedAt,
+              }, AbortSignal.timeout(25000));
+              recovery.write(null);
+              notify(
+                paid.method !== method || (method === "CASH" && paid.tendered !== tendered)
+                  ? "Nota sudah lunas dengan rincian berbeda. Periksa bukti pembayaran."
+                  : "Pembayaran selesai. Stok dan kas diperbarui.",
+              );
               open({ kind: "receipt", sale: paid });
+              await refreshAfterSave();
             } catch (e) {
-              setError((e as Error).message);
+              if (rejectedCheckout(e)) {
+                recovery.write(null);
+                setError(e.message);
+                if (e.status === 409)
+                  void refresh().catch(() => notify("Muat ulang nota saat tersambung kembali.", true));
+              } else setChecking(sale.id);
             } finally {
+              submitting.current = false;
               setBusy(false);
             }
           }}
@@ -1266,7 +1247,7 @@ function ExistingPayment({ sale }: { sale: Sale }) {
           Selesaikan pembayaran
         </Button>
       </div>
-    </>
+    </Modal>
   );
 }
 function Receipt({ sale }: { sale: Sale }) {
@@ -1367,15 +1348,26 @@ function Receipt({ sale }: { sale: Sale }) {
 }
 export function Assistant() {
   const { user } = useWorkshop();
-  const mounted = useRef(true);
+  const sourceLabels: Record<string, string> = {
+    ai: "Hasil model",
+    fallback: "Ringkasan aturan",
+    guide: "Panduan aplikasi",
+    catalog: "Katalog bengkel",
+    gemini_rag: "AI · Panduan bengkel",
+    rag_fallback: "Panduan bengkel",
+  };
+  const request = useRef<AbortController | null>(null);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    return () => request.current?.abort();
   }, []);
   const [messages, setMessages] = useState<
-    Array<{ role: string; text: string; mode?: string; showStock?: boolean }>
+    Array<{
+      role: string;
+      text: string;
+      mode?: string;
+      showStock?: boolean;
+      source?: string;
+    }>
   >([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
@@ -1390,41 +1382,55 @@ export function Assistant() {
     });
   }, [messages, busy]);
   async function send(text: string) {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || request.current) return;
+    request.current = new AbortController();
+    const { signal } = request.current;
     setBusy(true);
     setError("");
     setPrompt("");
-    setMessages((m) => [...m, { role: "user", text: text.trim() }]);
+    setMessages((history) => {
+      const last = history.at(-1);
+      if (last?.role === "user" && last.text === text.trim()) return history;
+      return [...history, { role: "user", text: text.trim() }];
+    });
     try {
       let result = await api<{
         answer: string;
         mode: string;
         jobId?: string;
+        source?: string;
         showStock?: boolean;
-      }>("assistant", "POST", { prompt: text });
+      }>("assistant", "POST", { prompt: text }, signal);
       if (result.jobId) {
         const jobId = result.jobId;
         let finished = false;
-        for (let attempt = 0; attempt < 90 && mounted.current; attempt++) {
+        for (let attempt = 0; attempt < 90 && !signal.aborted; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
-          if (!mounted.current) return;
+          if (signal.aborted) return;
           const job = await api<{ status: string; output: ModelOutput | null }>(
             `assistant/${jobId}`,
+            "GET",
+            undefined,
+            signal,
           );
           if (job.status === "FAILED")
             throw new Error(
               "Model belum berhasil memproses pesan. Coba kembali setelah pengelola memeriksa adapter.",
             );
           if (job.status === "SUCCEEDED" && job.output) {
-            result = { ...result, mode: "ai", answer: job.output.answer };
+            result = {
+              ...result,
+              mode: job.output.modelVersion === "katalog" ? "catalog" : "ai",
+              answer: job.output.answer,
+            };
             finished = true;
             break;
           }
         }
-        if (!mounted.current) return;
+        if (signal.aborted) return;
         if (!finished)
           throw new Error(
-            "Model belum merespons. Hubungi pengelola untuk memeriksa worker lokal.",
+            "Model belum merespons. Hubungi pengelola untuk memeriksa pemroses antrean model.",
           );
       }
       setMessages((m) => [
@@ -1433,15 +1439,20 @@ export function Assistant() {
           role: "assistant",
           text: result.answer,
           mode: result.mode,
+          source: result.source,
           showStock: result.showStock,
         },
       ]);
     } catch (e) {
+      if (signal.aborted) return;
       setError((e as Error).message);
-      setPrompt(text);
+      setPrompt((current) => current || text);
     } finally {
-      setBusy(false);
-      input.current?.focus();
+      request.current = null;
+      if (!signal.aborted) {
+        setBusy(false);
+        input.current?.focus();
+      }
     }
   }
   return (
@@ -1491,14 +1502,15 @@ export function Assistant() {
               </strong>
               {m.mode && (
                 <Badge tone="info">
-                  {m.mode === "ai"
-                    ? "Hasil model lokal"
-                    : m.mode === "fallback"
-                      ? "Ringkasan aturan"
-                      : "Di luar konteks"}
+                  {sourceLabels[m.mode] ?? "Di luar konteks"}
                 </Badge>
               )}
-              <p className={m.mode ? "mt-2" : ""}>{m.text}</p>
+              <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>{m.text}</p>
+              {m.source && (
+                <small className="muted mt-2 block">
+                  Rujukan · {m.source}. Periksa angka terkini di aplikasi.
+                </small>
+              )}
               {m.showStock && <StockAttention />}
             </div>
           ))}
@@ -1542,10 +1554,11 @@ export function Assistant() {
           type="submit"
           variant="primary"
           busy={busy}
-          disabled={busy || !prompt.trim()}
+          disabled={!prompt.trim()}
+          aria-busy={busy}
           aria-label="Kirim pertanyaan"
         >
-          <Send size={18} />
+          {!busy && <Send size={18} />}
         </Button>
       </form>
       <p className="chat-disclaimer">

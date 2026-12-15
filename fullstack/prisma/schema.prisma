@@ -133,6 +133,7 @@ model Product {
   minStock  Int             @default(5)
   unit      String          @default("pcs")
   active    Boolean         @default(true)
+  needsReview Boolean       @default(false)
   createdAt DateTime        @default(now())
   updatedAt DateTime        @updatedAt
   movements StockMovement[]
@@ -271,7 +272,7 @@ model WorkshopSettings {
   announcement  String   @default("")
   invoiceFooter String   @default("Terima kasih telah mempercayakan kendaraan Anda kepada kami.")
   closingTime   String   @default("17:00")
-  streamlitUrl  String   @default("https://dashboard-bengkel-terus-jaya-motor.streamlit.app/")
+  streamlitUrl  String?
   updatedAt     DateTime @updatedAt
 }
 

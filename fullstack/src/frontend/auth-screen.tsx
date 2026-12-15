@@ -1,6 +1,6 @@
 "use client";
 import Link from "next/link";
-import { useState } from "react";
+import { useState, useSyncExternalStore } from "react";
 import { useRouter } from "next/navigation";
 import {
   ArrowRight,
@@ -17,6 +17,18 @@ import {
 import { api } from "@/lib/client";
 import { Button, Field, FormError, Success } from "./ui";
 type AuthMode = "login" | "register" | "forgot" | "reset";
+const subscribeToHydration = () => () => {};
+const clientReady = () => true;
+const serverReady = () => false;
+
+function readSecurity(fields: FormData) {
+  return {
+    password: String(fields.get("password") ?? ""),
+    confirm: String(fields.get("confirm") ?? ""),
+    terms: fields.has("terms"),
+  };
+}
+
 export function AuthScreen({
   mode,
   token = "",
@@ -25,14 +37,17 @@ export function AuthScreen({
   token?: string;
 }) {
   const router = useRouter();
+  const ready = useSyncExternalStore(
+    subscribeToHydration,
+    clientReady,
+    serverReady,
+  );
   const [step, setStep] = useState(1);
-  const [form, setForm] = useState({
-    name: "",
-    email: "",
+  const [identity, setIdentity] = useState({ name: "", email: "" });
+  const [role, setRole] = useState("CASHIER");
+  const [securityDraft, setSecurityDraft] = useState({
     password: "",
     confirm: "",
-    role: "CASHIER",
-    remember: false,
     terms: false,
   });
   const [show, setShow] = useState(false);
@@ -40,34 +55,45 @@ export function AuthScreen({
   const [error, setError] = useState("");
   const [success, setSuccess] = useState(false);
   const [cooldown, setCooldown] = useState(false);
-  const field = (key: keyof typeof form, value: string | boolean) =>
-    setForm((f) => ({ ...f, [key]: value }));
   async function submit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
+    const fields = new FormData(event.currentTarget);
+    const email = String(fields.get("email") ?? "");
+    const { password, confirm, terms } = readSecurity(fields);
     setError("");
     if (mode === "register" && step === 1) {
+      setIdentity({ name: String(fields.get("name") ?? ""), email });
       setStep(2);
       return;
     }
-    if (
-      (mode === "register" || mode === "reset") &&
-      form.password !== form.confirm
-    ) {
+    if ((mode === "register" || mode === "reset") && password !== confirm) {
       setError("Konfirmasi kata sandi belum sama.");
       return;
     }
-    if (mode === "register" && !form.terms) {
+    if (mode === "register" && !terms) {
       setError("Setujui penggunaan akun untuk operasional bengkel.");
       return;
     }
     setBusy(true);
     try {
       if (mode === "login") {
-        await api("auth/login", "POST", form);
+        await api("auth/login", "POST", {
+          email,
+          password,
+          remember: fields.has("remember"),
+        });
         router.replace("/dashboard");
         router.refresh();
       } else {
-        await api(`auth/${mode}`, "POST", { ...form, token });
+        if (mode === "register") {
+          await api("auth/register", "POST", { ...identity, password, role });
+          setSecurityDraft({ password: "", confirm: "", terms: false });
+        } else if (mode === "reset") {
+          await api("auth/reset", "POST", { token, password });
+        } else {
+          await api("auth/forgot", "POST", { email });
+          setIdentity({ name: "", email });
+        }
         setSuccess(true);
         if (mode === "forgot") {
           setCooldown(true);
@@ -191,7 +217,7 @@ export function AuthScreen({
                   </span>
                 </div>
               )}
-              <form onSubmit={submit}>
+              <form method="post" onSubmit={submit}>
                 {mode === "register" && step === 1 && (
                   <Field label="Nama lengkap">
                     <div className="input-icon">
@@ -200,8 +226,8 @@ export function AuthScreen({
                         required
                         autoComplete="name"
                         placeholder="Nama lengkap Anda"
-                        value={form.name}
-                        onChange={(e) => field("name", e.target.value)}
+                        name="name"
+                        defaultValue={identity.name}
                         maxLength={80}
                       />
                     </div>
@@ -218,8 +244,8 @@ export function AuthScreen({
                         autoComplete="email"
                         required
                         placeholder="nama@email.com"
-                        value={form.email}
-                        onChange={(e) => field("email", e.target.value)}
+                        name="email"
+                        defaultValue={identity.email}
                         maxLength={254}
                       />
                     </div>
@@ -245,14 +271,14 @@ export function AuthScreen({
                       ].map((r) => (
                         <label
                           key={r.value}
-                          className={`role-option ${form.role === r.value ? "selected" : ""}`}
+                          className={`role-option ${role === r.value ? "selected" : ""}`}
                         >
                           <input
                             type="radio"
                             name="role"
                             value={r.value}
-                            checked={form.role === r.value}
-                            onChange={() => field("role", r.value)}
+                            checked={role === r.value}
+                            onChange={() => setRole(r.value)}
                           />
                           <span>
                             <strong>{r.name}</strong>
@@ -292,8 +318,8 @@ export function AuthScreen({
                             ? "Masukkan kata sandi"
                             : "Buat kata sandi yang kuat"
                         }
-                        value={form.password}
-                        onChange={(e) => field("password", e.target.value)}
+                        name="password"
+                        defaultValue={securityDraft.password}
                       />
                       <button
                         type="button"
@@ -317,19 +343,15 @@ export function AuthScreen({
                       autoComplete="new-password"
                       minLength={15}
                       placeholder="Ulangi kata sandi"
-                      value={form.confirm}
-                      onChange={(e) => field("confirm", e.target.value)}
+                      name="confirm"
+                      defaultValue={securityDraft.confirm}
                     />
                   </Field>
                 )}
                 {mode === "login" && (
                   <div className="auth-options">
                     <label className="check-label">
-                      <input
-                        type="checkbox"
-                        checked={form.remember}
-                        onChange={(e) => field("remember", e.target.checked)}
-                      />
+                      <input type="checkbox" name="remember" />
                       Tetap masuk 30 hari di perangkat pribadi
                     </label>
                     <Link className="text-link" href="/forgot-password">
@@ -342,8 +364,8 @@ export function AuthScreen({
                     <input
                       required
                       type="checkbox"
-                      checked={form.terms}
-                      onChange={(e) => field("terms", e.target.checked)}
+                      name="terms"
+                      defaultChecked={securityDraft.terms}
                     />
                     <span>
                       Saya akan menggunakan akun untuk operasional bengkel dan
@@ -356,6 +378,7 @@ export function AuthScreen({
                   type="submit"
                   variant="primary"
                   busy={busy}
+                  disabled={!ready}
                   className="full"
                 >
                   {mode === "login"
@@ -370,7 +393,16 @@ export function AuthScreen({
                   <ArrowRight size={17} />
                 </Button>
                 {mode === "register" && step === 2 && (
-                  <Button type="button" onClick={() => setStep(1)}>
+                  <Button
+                    type="button"
+                    onClick={(event) => {
+                      const form = event.currentTarget.form;
+                      if (form)
+                        setSecurityDraft(readSecurity(new FormData(form)));
+                      setError("");
+                      setStep(1);
+                    }}
+                  >
                     <ArrowLeft size={16} />
                     Kembali ke data diri
                   </Button>

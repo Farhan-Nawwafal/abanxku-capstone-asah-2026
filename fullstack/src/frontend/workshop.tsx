@@ -6,9 +6,11 @@ import {
   useState,
   useEffect,
   useCallback,
+  useMemo,
   type ReactNode,
 } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
+import dynamic from "next/dynamic";
 import {
   LayoutDashboard,
   Boxes,
@@ -22,7 +24,6 @@ import {
   Sun,
   Moon,
   Plus,
-  ArrowUpRight,
   CircleHelp,
   Menu,
   LogOut,
@@ -30,6 +31,7 @@ import {
   X,
   RefreshCw,
   ShieldCheck,
+  Search,
 } from "lucide-react";
 import type {
   Snapshot,
@@ -41,16 +43,20 @@ import type {
 } from "@/lib/types";
 import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
+import { clearCheckoutStorage } from "@/lib/checkout-storage";
+import { WorkspaceQueries } from "./workspace-queries";
+import { LoadingRows } from "./loading-rows";
+import "./workspace-tools.css";
+import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
-import { streamlitOrigin } from "@/lib/streamlit";
-import { Button, Modal, Badge } from "./ui";
+import { archiveEnd, archiveStart, streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
+import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
 import { Inventory } from "./inventory";
 import { Cashier } from "./cashier";
 import { Mechanics } from "./mechanics";
 import { Finance } from "./finance";
-import { Analysis } from "./analysis";
 import {
   NotificationInbox,
   useInbox,
@@ -58,8 +64,22 @@ import {
 } from "./notification-inbox";
 import { Settings, Guide } from "./settings";
 
+const StreamlitModal = dynamic(() => import("./streamlit-modal").then(m => m.StreamlitModal));
+const WorkspaceSearch = dynamic(() => import("./workspace-search").then(m => m.WorkspaceSearch), {
+  loading: () => <LoadingRows label="Menyiapkan pencarian" />,
+});
+const clock = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta", timeStyle: "medium", hour12: false,
+});
+const Analysis = dynamic(() => import("./analysis").then((m) => m.Analysis), {
+  // Mount the filters with their handlers so an early source selection is retained.
+  ssr: false,
+  loading: () => <LoadingRows label="Memuat analisis" />,
+});
+
 export type ModalRequest = {
   kind: string;
+  opener?: HTMLElement | null;
   product?: Product;
   sale?: Sale;
   mechanic?: Mechanic;
@@ -69,12 +89,14 @@ export type ModalRequest = {
 };
 type WorkshopContext = {
   data: Snapshot;
+  reviewProducts: Product[];
   revision: number;
   syncStatus: string;
   user: User;
   open: (modal: ModalRequest) => void;
   close: () => void;
   refresh: () => Promise<void>;
+  refreshAfterSave: () => Promise<void>;
   notify: (message: string, error?: boolean) => void;
 };
 const Context = createContext<WorkshopContext | null>(null);
@@ -134,21 +156,61 @@ export function Workshop({
   user: User;
   initialData: Snapshot;
 }) {
-  const [data, setData] = useState(initialData);
-  const [revision, setRevision] = useState(0);
-  const [syncStatus, setSyncStatus] = useState(
-    "Menghubungkan pembaruan langsung…",
+  const { data, revision, syncStatus, lastSynced, refresh, inboxRevision } =
+    useWorkshopSync(initialData);
+  const [refreshing, setRefreshing] = useState(false);
+  const operationalData = useMemo(
+    () => ({
+      ...data,
+      products: data.products.filter((item) => !item.needsReview),
+    }),
+    [data],
   );
-  const [modal, setModal] = useState<ModalRequest | null>(null);
+  const reviewProducts = useMemo(
+    () =>
+      user.role === "OWNER"
+        ? data.products.filter((item) => item.needsReview)
+        : [],
+    [data.products, user.role],
+  );
+  const [modal, showModal] = useState<ModalRequest | null>(null);
+  const setModal = useCallback((next: ModalRequest | null) => {
+    // Save focus before the first dynamic import or a transition between dialogs.
+    const element = document.activeElement;
+    const opener = element instanceof HTMLElement && element !== document.body &&
+      !element.closest('[role="dialog"]') ? element : null;
+    showModal((current) => next && { ...next, opener: current?.opener ?? opener });
+  }, []);
   const [theme, setTheme] = useState("clear");
   const [toast, setToast] = useState<{
     message: string;
     error: boolean;
   } | null>(null);
-  const [refreshing, setRefreshing] = useState(false);
   const router = useRouter();
   const params = useSearchParams();
+  const [selection, setSelection] = useState<AnalysisSelection>(() => {
+    const tab = params.get("tab");
+    return {
+      tab: tab === "restock" || tab === "bundling" ? tab : "performance",
+      source: "live",
+      from: data.today.slice(0, 7) + "-01",
+      to: data.today,
+      category: "",
+      status: "all",
+    };
+  });
   const creatingInvoice = module === "kasir" && params.get("buat") === "1";
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.isComposing || event.altKey || event.shiftKey || event.defaultPrevented ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      setModal({ kind: "search" });
+    };
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [setModal]);
   useEffect(() => {
     const saved = localStorage.getItem("yonk-theme") ?? "clear";
     document.documentElement.dataset.theme = saved;
@@ -164,81 +226,39 @@ export function Workshop({
     (message: string, error = false) => setToast({ message, error }),
     [],
   );
-  const [inboxUpdates, setInboxUpdates] = useState(0);
-  const inbox = useInbox(user.id, revision + inboxUpdates, notify);
-  const refresh = useCallback(async () => {
-    setRefreshing(true);
+  const inbox = useInbox(user.id, inboxRevision, notify);
+  const refreshAfterSave = useCallback(async () => {
     try {
-      setData(await api<Snapshot>("snapshot"));
-      setRevision((value) => value + 1);
-    } finally {
-      setRefreshing(false);
+      await refresh();
+    } catch {
+      notify("Perubahan sudah tersimpan. Tampilan akan diperbarui saat koneksi pulih.");
     }
-  }, []);
-  useEffect(() => {
-    let source: EventSource | undefined;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let fetching = false;
-    let pending = false;
-    let active = true;
-    const reload = async () => {
-      if (document.hidden || !active) return;
-      if (fetching) {
-        pending = true;
-        return;
-      }
-      fetching = true;
-      try {
-        await refresh();
-      } catch {
-        setSyncStatus("Koneksi terputus · mencoba kembali otomatis");
-      } finally {
-        fetching = false;
-        if (pending) {
-          pending = false;
-          void reload();
-        }
-      }
-    };
-    const queue = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        if (document.hidden) setInboxUpdates((v) => v + 1);
-        else void reload();
-      }, 180);
-    };
-    const connect = () => {
-      source?.close();
-      source = new EventSource("/api/events");
-      source.addEventListener("ready", () => {
-        setSyncStatus("Pembaruan langsung aktif");
-        queue();
-      });
-      source.addEventListener("change", queue);
-      source.addEventListener("expired", () => {
-        source?.close();
-        router.replace("/login");
-      });
-      source.onerror = () =>
-        setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
-    };
-    const visibility = () => {
-      connect();
-      if (!document.hidden) queue();
-    };
-    connect();
-    const fallback = setInterval(queue, 30000);
-    document.addEventListener("visibilitychange", visibility);
-    window.addEventListener("online", visibility);
-    return () => {
-      active = false;
-      source?.close();
-      clearTimeout(timer);
-      clearInterval(fallback);
-      document.removeEventListener("visibilitychange", visibility);
-      window.removeEventListener("online", visibility);
-    };
-  }, [refresh, router]);
+  }, [refresh, notify]);
+  const context = useMemo<WorkshopContext>(() => ({
+    data: operationalData,
+    reviewProducts,
+    revision,
+    syncStatus,
+    user,
+    open: setModal,
+    close: () => setModal(null),
+    refresh,
+    refreshAfterSave,
+    notify,
+  }), [operationalData, reviewProducts, revision, syncStatus, user, refresh, refreshAfterSave, notify, setModal]);
+  // Keep the active page mounted and stable when only the toolbar or a dialog changes.
+  const content = useMemo(() => {
+    switch (module) {
+      case "dashboard": return <Overview />;
+      case "stok": return <Inventory key={params.get("q")} />;
+      case "kasir": return <Cashier key={params.get("nota")} />;
+      case "montir": return <Mechanics key={params.get("montir")} />;
+      case "keuangan": return <Finance />;
+      case "analisis": return <Analysis selection={selection} onChange={setSelection} />;
+      case "pengaturan": return <Settings />;
+      case "panduan": return <Guide />;
+    }
+  }, [module, selection, params]);
   const toggleTheme = () => {
     const next = theme === "clear" ? "tinted" : "clear";
     setTheme(next);
@@ -248,6 +268,7 @@ export function Workshop({
   const logout = async () => {
     try {
       await api("auth/logout", "POST");
+      clearCheckoutStorage();
       router.replace("/login");
       router.refresh();
     } catch (e) {
@@ -345,43 +366,27 @@ export function Workshop({
         Catat transaksi
       </Button>
     );
-  else if (module === "analisis")
-    action =
-      data.settings.streamlitUrl &&
-      new URL(data.settings.streamlitUrl).origin === streamlitOrigin ? (
-        <Button
-          variant="primary"
-          onClick={() => setModal({ kind: "streamlit" })}
-        >
+  else if (module === "analisis" && user.role === "OWNER") {
+    const address = data.settings.streamlitUrl;
+    const teamDashboard = address && new URL(address).origin === streamlitOrigin;
+    const inventory = selection.tab === "restock";
+    const invalidRange = !selection.from || !selection.to || selection.from > selection.to ||
+      (selection.source === "historical" && (selection.from < archiveStart || selection.to > archiveEnd));
+    if (!address) {
+      action = <Button disabled>Dasbor Streamlit belum tersedia</Button>;
+    } else if (teamDashboard && !inventory && invalidRange) {
+      action = <Button disabled title="Periksa rentang tanggal">Dasbor Streamlit</Button>;
+    } else {
+      action = (
+        <Button variant="primary" onClick={() => setModal({ kind: "streamlit" })}>
           Dasbor Streamlit <ChartNoAxesCombined size={16} />
         </Button>
-      ) : data.settings.streamlitUrl ? (
-        <a
-          className="button primary"
-          href={data.settings.streamlitUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Dasbor Streamlit <ArrowUpRight size={16} />
-        </a>
-      ) : (
-        <Button disabled title="URL dasbor belum diatur oleh pemilik">
-          Dasbor Streamlit belum tersedia
-        </Button>
       );
+    }
+  }
   return (
-    <Context.Provider
-      value={{
-        data,
-        revision,
-        syncStatus,
-        user,
-        open: setModal,
-        close: () => setModal(null),
-        refresh,
-        notify,
-      }}
-    >
+    <Context.Provider value={context}>
+      <WorkspaceQueries key={user.id + ":" + user.role}>
       <div className="app-container">
         <header className="topbar">
           <Link href="/dashboard" className="brand">
@@ -417,7 +422,18 @@ export function Workshop({
               className="icon-button optional-tool"
               aria-label="Muat ulang data"
               title="Muat ulang data"
-              onClick={() => refresh().catch((e) => notify(e.message, true))}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await refresh();
+                } catch (e) {
+                  notify((e as Error).message, true);
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
             >
               <RefreshCw size={16} className={refreshing ? "spin" : ""} />
             </button>
@@ -482,8 +498,18 @@ export function Workshop({
           <section className="page-heading">
             <div className="heading-left">
               <div>
-                <div className="breadcrumb">
+                <div className="breadcrumb workspace-trail">
                   Ruang kerja <span>/</span> {data.settings.name}
+                  <button type="button" className="workspace-lookup" onClick={() => setModal({ kind: "search" })}
+                    aria-label="Pencarian global" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+                    <Search size={13} /> Cari <kbd>Ctrl K</kbd>
+                  </button>
+                  <span className="workspace-sync" data-paused={syncStatus !== "Pembaruan langsung aktif"}
+                    title={syncStatus + (lastSynced ? " · " + dateLabel(lastSynced) : "")}>
+                    {syncStatus === "Pembaruan langsung aktif" ? "Sinkron" :
+                      syncStatus.startsWith("Menghubungkan") ? "Menghubungkan" : syncStatus}
+                    {lastSynced && <time dateTime={lastSynced.toISOString()} aria-label={"Sinkronisasi terakhir " + clock.format(lastSynced) + " WIB"}>{clock.format(lastSynced)} WIB</time>}
+                  </span>
                 </div>
                 <h1>{title}</h1>
                 <p>{subtitle}</p>
@@ -501,14 +527,7 @@ export function Workshop({
           {data.settings.announcement && (
             <p className="info-box">{data.settings.announcement}</p>
           )}
-          {module === "dashboard" && <Overview />}
-          {module === "stok" && <Inventory />}
-          {module === "kasir" && <Cashier />}
-          {module === "montir" && <Mechanics />}
-          {module === "keuangan" && <Finance />}
-          {module === "analisis" && <Analysis />}
-          {module === "pengaturan" && <Settings />}
-          {module === "panduan" && <Guide />}
+          {content}
         </main>
         <footer className="page-footer">
           <span>© 2026 YONK JAYA · Bengkel Terus Jaya Motor · A26-CS049</span>
@@ -556,30 +575,29 @@ export function Workshop({
           Lainnya
         </button>
       </nav>
-      {modal && <BusinessModals request={modal} />}
+      {modal?.kind === "search" && (
+        <Modal title="Pencarian global" description="Cari di ruang kerja sesuai akses akun Anda." onClose={() => setModal(null)}>
+          <WorkspaceSearch close={() => setModal(null)} />
+        </Modal>
+      )}
+      {modal && !["search", "menu", "notifications", "assistant", "profile-menu", "streamlit"].includes(modal.kind) && (
+        <ModalSequence opener={modal.opener}>
+          <BusinessModals request={modal} />
+        </ModalSequence>
+      )}
       {modal?.kind === "streamlit" &&
         module === "analisis" &&
+        data.settings.streamlitUrl &&
         user.role === "OWNER" && (
-          <Modal title="Dasbor Streamlit" wide onClose={() => setModal(null)}>
-            <a
-              href={data.settings.streamlitUrl}
-              className="button mb-3"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Buka di tab baru <ArrowUpRight size={16} />
-            </a>
-            <iframe
-              className="streamlit-frame"
-              title="Dasbor kinerja Bengkel Terus Jaya Motor"
-              referrerPolicy="no-referrer"
-              src={(() => {
-                const url = new URL(data.settings.streamlitUrl);
-                url.searchParams.set("embed", "true");
-                return url.href;
-              })()}
-            />
-          </Modal>
+          <StreamlitModal
+            key={data.settings.streamlitUrl}
+            address={data.settings.streamlitUrl}
+            selection={selection}
+            onClose={(next) => {
+              if (next) setSelection(next);
+              setModal(null);
+            }}
+          />
         )}
       {(modal?.kind === "notifications" || modal?.kind === "assistant") && (
         <Modal
@@ -675,6 +693,7 @@ export function Workshop({
           </button>
         </div>
       )}
+      </WorkspaceQueries>
     </Context.Provider>
   );
 }

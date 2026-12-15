@@ -7,6 +7,7 @@ RUN npm ci
 
 FROM dependencies AS builder
 COPY . .
+ARG NEXT_PUBLIC_STREAMLIT_ORIGIN
 ENV NEXT_TELEMETRY_DISABLED=1
 RUN npm run build
 

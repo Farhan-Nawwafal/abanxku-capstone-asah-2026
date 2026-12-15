@@ -43,6 +43,19 @@ function isAppURL(input, origin) {
   );
 }
 
+// Allow the embedded dashboard and Cloud's nested report frame only.
+// Never grant them the app's main window or any desktop IPC privileges.
+function isAllowedNavigation({ url, isMainFrame }, origin) {
+  if (isAppURL(url, origin)) return true;
+  if (!origin || isMainFrame !== false) return false;
+  const target = parseURL(url);
+  return Boolean(
+    target &&
+    target.origin === "https://dashboard-yonk-jaya-terus.streamlit.app" &&
+    (target.pathname === "/" || ["/~/+", "/~/+/"].includes(target.pathname)),
+  );
+}
+
 function externalURL(input) {
   const url = parseURL(input);
   return url?.protocol === "https:" ? url.href : null;
@@ -82,6 +95,7 @@ function reportDownload({ url, chain, mime, filename, totalBytes }, origin) {
 module.exports = {
   serverOrigin,
   isAppURL,
+  isAllowedNavigation,
   externalURL,
   isSetupSender,
   reportDownload,

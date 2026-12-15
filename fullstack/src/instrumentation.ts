@@ -3,10 +3,10 @@ export async function register() {
     process.env.NEXT_RUNTIME === "nodejs" &&
     process.env.NEXT_PHASE !== "phase-production-build"
   ) {
-    const { validateRuntimeEnvironment } =
+    const { applicationUrls, validateRuntimeEnvironment } =
       await import("./backend/environment");
     validateRuntimeEnvironment(process.env);
-    const origin = new URL(process.env.APP_URL!);
+    const origin = new URL(applicationUrls()[0]);
     if (
       process.env.NODE_ENV === "production" &&
       !["localhost", "127.0.0.1", "[::1]"].includes(origin.hostname)
@@ -20,7 +20,9 @@ export async function register() {
           "Gunakan role PostgreSQL runtime dengan hak minimum untuk deployment publik.",
         );
     }
-    const { startMaintenance } = await import("./backend/maintenance");
-    startMaintenance();
+    if (process.env.VERCEL !== "1") {
+      const { startMaintenance } = await import("./backend/maintenance");
+      startMaintenance();
+    }
   }
 }

@@ -1,7 +1,13 @@
 """Render the Streamlit application with bounded fixtures in the CI runner."""
 import unittest
+from datetime import date
+from hashlib import sha256
+import json
 from pathlib import Path
+from time import time
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+from urllib.parse import parse_qs, urlsplit
 
 import pandas as pd
 import streamlit as st
@@ -14,6 +20,228 @@ class Viewer(dict):
 
 
 class DashboardTests(unittest.TestCase):
+    @staticmethod
+    def embedded_view(app):
+        components = (json.loads(element.proto.json) for element in app.get("bidi_component"))
+        return parse_qs(next(data["view"] for data in components if "view" in data))
+
+    def test_archive_links_preserve_one_day_and_clip_only_overlapping_periods(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        cases = [
+            (["2025-12-31", "2025-12-31"], ["2025-12-31", "2025-12-31"], "15", "Rp9.795.000"),
+            (["2023-12-31", "2024-01-31"], ["2024-01-01", "2024-01-31"], "341", "Rp211.462.007"),
+            (["2025-12-20", "2026-01-31"], ["2025-12-20", "2025-12-31"], "112", "Rp67.718.503"),
+        ]
+        with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
+            for linked, displayed, count, amount in cases:
+                with self.subTest(linked=linked):
+                    app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                    app.query_params.update({"laporan": "Arsip penjualan", "archive_period": linked})
+                    app.run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertEqual(displayed, [day.isoformat() for day in app.date_input[0].value])
+                    self.assertEqual(linked != displayed, bool(len(app.warning)))
+                    metrics = {metric.label: metric.value for metric in app.metric}
+                    self.assertEqual((count, amount), (metrics["Jumlah nota"], metrics["Pendapatan"]))
+                    self.assertEqual(displayed, self.embedded_view(app)["archive_period"])
+            db.assert_not_called()
+
+    def test_invalid_archive_links_never_show_the_entire_archive(self):
+        for linked in (["2026-01-01", "2026-04-01"], ["2023-10-01", "2023-12-31"],
+                       ["2025-01-01", "2024-12-31"], ["2024-02-30", "2024-03-01"], [""], ["", "2025-12-31"]):
+            with self.subTest(linked=linked), patch.object(st, "user", {}):
+                app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                app.query_params.update({"laporan": "Arsip penjualan", "archive_period": linked})
+                for _ in range(2):
+                    app.run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertFalse(list(app.metric))
+                    self.assertEqual(1, len(app.warning))
+                    self.assertEqual((), app.date_input[0].value)
+
+    def test_archive_calendar_keeps_filters_and_reports_explicit_defaults_to_parent(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "user", {}):
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
+            self.assertEqual({
+                "laporan": ["Arsip penjualan"], "archive_period": ["2024-01-01", "2025-12-31"],
+                "kategori": ["Semua kategori"], "status": ["Semua status"], "barang": ["Semua barang dan jasa"],
+            }, self.embedded_view(app))
+            app.selectbox(key="status").set_value("Menunggu")
+            app.selectbox(key="kategori").set_value("Oli")
+            app.date_input[0].set_value((date(2024, 1, 1),)).run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertFalse(list(app.metric))
+            self.assertIn("tanggal awal dan akhir", app.info[0].value)
+            app.date_input[0].set_value((date(2024, 1, 1), date(2024, 1, 31))).run(timeout=120)
+            self.assertFalse(list(app.exception))
+            view = self.embedded_view(app)
+            self.assertEqual(["2024-01-01", "2024-01-31"], view["archive_period"])
+            self.assertEqual(["Oli"], view["kategori"])
+            self.assertEqual(["Menunggu"], view["status"])
+            self.assertEqual("21", next(metric.value for metric in app.metric if metric.label == "Jumlah nota"))
+            app.selectbox(key="status").set_value("Semua status")
+            app.selectbox(key="kategori").set_value("Semua kategori")
+            app.date_input[0].set_value((date(2025, 12, 31),) * 2).run(timeout=120)
+            view = self.embedded_view(app)
+            self.assertEqual(["2025-12-31", "2025-12-31"], view["archive_period"])
+            self.assertEqual(["Semua kategori"], view["kategori"])
+            self.assertEqual(["Semua status"], view["status"])
+
+    def test_public_url_excludes_cloud_frame_path_and_embed_flags(self):
+        from report_navigation import public_app_url
+
+        cloud = "https://dashboard-yonk-jaya-terus.streamlit.app"
+        for internal, public in [
+            (cloud + "/~/+", cloud + "/"),
+            (cloud + "/~/+/", cloud + "/"),
+            ("https://example.org/dasbor/", "https://example.org/dasbor/"),
+        ]:
+            with self.subTest(url=internal), patch.object(
+                st, "context", SimpleNamespace(url=internal + "?embed=true&embed_options=show_toolbar")
+            ):
+                self.assertEqual(public, public_app_url())
+
+    def test_embed_waits_for_owner_without_sql_or_google(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "connection") as connect, \
+             patch.object(st, "login") as login, patch("report_access._verify") as verify:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"embed": "true", "laporan": "Persediaan saat ini"})
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertIn("Memeriksa akses", app.caption[0].value)
+            self.assertEqual(["Persediaan saat ini"], self.embedded_view(app)["laporan"])
+            self.assertFalse(list(app.get("link_button")))
+            self.assertFalse(list(app.metric))
+            nonce = app.session_state["_report_nonce"]
+            self.assertEqual(64, len(nonce))
+            components = [element.proto.json for element in app.get("bidi_component")]
+            self.assertNotIn(nonce, "".join(components))
+            challenges = [json.loads(data)["challenge"] for data in components if '"challenge"' in data]
+            self.assertEqual([sha256(nonce.encode()).hexdigest()], challenges)
+            connect.assert_not_called()
+            login.assert_not_called()
+            verify.assert_not_called()
+
+    @patch("report_access.request_ticket", return_value={"timeout": True})
+    def test_embedded_live_reports_without_proof_offer_standalone_before_sql(self, _ticket):
+        public = "https://dashboard-yonk-jaya-terus.streamlit.app"
+        context = SimpleNamespace(is_embedded=True, url=public + "/~/+", theme=SimpleNamespace(type="light"))
+        reports = ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru")
+        for user in (SimpleNamespace(is_logged_in=False), Viewer(email=Viewer.email, email_verified=True)):
+            with patch.object(st, "context", context), patch.object(st, "user", user), \
+                 patch.object(st, "connection") as connect, patch.object(st, "login") as login:
+                app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                app.query_params.update({"embed": "true", "embed_options": "show_toolbar"})
+                app.run(timeout=120)
+                self.assertEqual("Arsip penjualan", app.radio[0].value)
+                self.assertEqual(6, len(app.metric))
+                for report in reports:
+                    app.query_params["sales_period"] = ["2026-12-01", "2026-12-10"]
+                    app.radio[0].set_value(report).run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertFalse(list(app.button))
+                    self.assertFalse(list(app.metric))
+                    link = app.get("link_button")[0].proto.url
+                    self.assertEqual(public + "/", link.split("?")[0])
+                    expected = {"laporan": [report]}
+                    if report == "Kinerja penjualan":
+                        expected["sales_period"] = ["2026-12-01", "2026-12-10"]
+                    self.assertEqual(expected, parse_qs(urlsplit(link).query))
+                    self.assertEqual(expected, self.embedded_view(app))
+                connect.assert_not_called()
+                login.assert_not_called()
+
+    def test_embedded_owner_checks_server_identity_and_database_permissions(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        ticket = {"proof": "a" * 64, "expiresAt": int(time() * 1000) + 240000}
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        stock = pd.DataFrame(columns=["sku", "stock_value"])
+        with patch.object(st, "context", context), patch.object(st, "user", SimpleNamespace(is_logged_in=False)), \
+             patch.object(st, "connection", return_value=connection), patch.object(st, "login") as login, \
+             patch("report_access.request_ticket", return_value=ticket), \
+             patch("report_access._verify", return_value=Viewer.email) as verify, \
+             patch.object(pd, "read_sql_query", return_value=stock) as reads:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"embed": "true", "laporan": "Persediaan saat ini"})
+            app.session_state["_report_nonce"] = "b" * 64
+            db.scalar.return_value = True
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("Jenis barang aktif", app.metric[0].label)
+            self.assertEqual({"email": Viewer.email}, db.scalar.call_args.args[1])
+            verify.assert_called_once_with("b" * 64, ticket["proof"], ticket["expiresAt"])
+            db.scalar.return_value = False
+            app.run(timeout=120)
+            self.assertFalse(list(app.metric))
+            self.assertIn("pemilik bengkel", app.error[0].value)
+            self.assertEqual(2, db.scalar.call_count)
+            reads.assert_called_once()
+            verify.assert_called_once()
+            login.assert_not_called()
+
+    def test_access_bound_to_nonce_expiry_and_periodic_revalidation(self):
+        from report_access import verified_email
+
+        ticket = {"proof": "a" * 64, "expiresAt": 400000}
+        state = {"_report_nonce": "b" * 64}
+        with patch.object(st, "session_state", state), patch("report_access._verify") as verify, \
+             patch("report_access.monotonic", return_value=0) as clock, patch("report_access.time", return_value=100):
+            for invalid in (None, {}, False, {**ticket, "proof": "bad"}, {**ticket, "expiresAt": 100000}):
+                self.assertIsNone(verified_email(invalid))
+            verify.assert_not_called()
+            verify.side_effect = [Viewer.email, None, Viewer.email, None]
+            self.assertEqual(Viewer.email, verified_email(ticket))
+            clock.return_value = 44
+            self.assertEqual(Viewer.email, verified_email(ticket))
+            verify.assert_called_once()
+            clock.return_value = 45
+            self.assertIsNone(verified_email(ticket))
+            renewed = {**ticket, "proof": "d" * 64}
+            self.assertEqual(Viewer.email, verified_email(renewed))
+            state["_report_nonce"] = "e" * 64
+            self.assertIsNone(verified_email(renewed))
+
+    def test_verifier_only_accepts_direct_valid_response(self):
+        import report_access
+
+        with patch.object(report_access, "WEB_ORIGIN", "https://web.example.org"), \
+             patch.object(report_access, "HTTPSConnection") as connection:
+            client = connection.return_value
+            response = client.getresponse.return_value
+            for code, data, expected in [
+                (302, {"email": Viewer.email}, None), (403, {"email": Viewer.email}, None),
+                (200, None, None), (200, {"email": " "}, None), (200, {"email": Viewer.email}, Viewer.email),
+            ]:
+                response.status = code
+                response.read.return_value = json.dumps(data).encode()
+                self.assertEqual(expected, report_access._verify("b" * 64, "a" * 64, 200000))
+            method, path, payload, headers = client.request.call_args.args
+            self.assertEqual(("POST", "/api/streamlit/verify"), (method, path))
+            self.assertEqual({"Content-Type": "application/json"}, headers)
+            self.assertEqual({"proof": "a" * 64, "nonce": "b" * 64, "expiresAt": 200000}, json.loads(payload))
+            self.assertEqual("web.example.org", connection.call_args.args[0])
+            client.getresponse.side_effect = TimeoutError
+            self.assertIsNone(report_access._verify("b" * 64, "a" * 64, 200000))
+            self.assertEqual(6, client.request.call_count)
+            self.assertEqual(6, client.close.call_count)
+
+    def test_standalone_report_link_runs_google_login_only_after_click(self):
+        with patch.object(st, "user", SimpleNamespace(is_logged_in=False)), \
+             patch.object(st, "connection") as connect, patch.object(st, "login") as login:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params["laporan"] = "Persediaan saat ini"
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("Persediaan saat ini", app.radio[0].value)
+            self.assertEqual("Masuk dengan Google", app.button[0].label)
+            login.assert_not_called()
+            app.button[0].click().run(timeout=120)
+            login.assert_called_once_with()
+            connect.assert_not_called()
+
     def test_identity_required_before_connecting_to_database(self):
         guests = [
             ({}, "Konfigurasi masuk Google belum tersedia."),
@@ -22,9 +250,49 @@ class DashboardTests(unittest.TestCase):
         for guest, message in guests:
             with self.subTest(message=message), patch.object(st, "user", guest), patch.object(st, "connection") as connect:
                 app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
-                self.assertFalse(list(app.exception))
-                self.assertTrue(app.error[0].value.startswith(message))
+                for report in ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru"):
+                    app.radio[0].set_value(report).run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertTrue(app.error[0].value.startswith(message))
+                    self.assertFalse(list(app.metric))
                 connect.assert_not_called()
+
+    def test_guest_archive_reconciles_with_reference_and_filters(self):
+        # Reference totals from the reconciled synthetic archive, independent of the renderer.
+        def metrics(app):
+            self.assertFalse(list(app.exception))
+            self.assertFalse(list(app.error))
+            return {metric.label: metric.value for metric in app.metric}
+
+        def select(app, label, value):
+            selector = next(widget for widget in app.selectbox if widget.label == label)
+            selector.set_value(value)
+
+        with patch.object(st, "user", {}), patch.object(st, "connection") as connect:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
+            self.assertEqual("Arsip penjualan", app.radio[0].value)
+            self.assertEqual({
+                "Pendapatan": "Rp4.637.507.712", "Jumlah nota": "7.770", "Unit terjual": "57.174",
+                "Laba kotor": "Rp1.227.867.712", "Margin kotor": "26,48%", "Rata-rata per nota": "Rp596.848",
+            }, metrics(app))
+            select(app, "Status nota", "Menunggu")
+            app.run(timeout=120)
+            self.assertEqual("836", metrics(app)["Jumlah nota"])
+            self.assertEqual("Rp507.930.532", metrics(app)["Pendapatan"])
+
+            app.date_input[0].set_value((date(2024, 1, 1), date(2024, 1, 31)))
+            select(app, "Kategori", "Oli")
+            app.run(timeout=120)
+            january = metrics(app)
+            self.assertEqual(("21", "69", "Rp3.978.000", "Rp903.000"),
+                             tuple(january[key] for key in ("Jumlah nota", "Unit terjual", "Pendapatan", "Laba kotor")))
+
+            select(app, "Barang atau jasa", "texal matic")
+            app.run(timeout=120)
+            item = metrics(app)
+            self.assertEqual(("2", "4", "Rp256.000"),
+                             tuple(item[key] for key in ("Jumlah nota", "Unit terjual", "Pendapatan")))
+            connect.assert_not_called()
 
     def render(self, allowed, populated=False, multiple=False):
         connection = MagicMock()

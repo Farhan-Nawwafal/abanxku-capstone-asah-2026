@@ -16,6 +16,19 @@ const browser = await chromium.launch({
 });
 const captures = [];
 try {
+  const firstVisit = await browser.newContext({
+    reducedMotion: "no-preference",
+  });
+  try {
+    const page = await firstVisit.newPage();
+    await page.goto(base + "/login");
+    const splash = page.locator(".startup-splash");
+    await expect(splash).toHaveClass(/is-ready/, { timeout: 15000 });
+    await expect(splash).toBeHidden();
+    await expect(splash.locator(".splash-stage")).toHaveCount(0);
+  } finally {
+    await firstVisit.close();
+  }
   for (const width of [1440, 390]) {
     const context = await browser.newContext({
       viewport: { width, height: width === 1440 ? 1000 : 844 },
@@ -212,8 +225,8 @@ try {
           location: "Rak uji",
           stock: 0,
           minStock: 1,
-          buyPrice: 1000,
-          sellPrice: 2000,
+          buyPrice: 3000,
+          sellPrice: 5000,
           unit: "pcs",
         },
       });
@@ -230,7 +243,7 @@ try {
       const receive = () =>
         context.request.post(base + "/api/products/" + id + "/receive", {
           headers: { Origin: base },
-          data: { quantity: 1, cost: 1000, supplier: "Supplier uji" },
+          data: { quantity: 1, cost: 3000, supplier: "Supplier uji" },
         });
       assert.ok((await receive()).ok());
       await attention.getByRole("combobox").selectOption("Menipis");
@@ -244,27 +257,123 @@ try {
     }
 
     // Validate the real local dialog and destination without loading remote business data.
-    await page.route(
-      "https://dashboard-bengkel-terus-jaya-motor.streamlit.app/**",
-      (route) => route.abort(),
+    const dashboardOrigin =
+      process.env.NEXT_PUBLIC_STREAMLIT_ORIGIN?.trim() ||
+      "https://dashboard-yonk-jaya-terus.streamlit.app";
+    await context.route(new URL("/**", dashboardOrigin).href, (route) => {
+      const { searchParams } = new URL(route.request().url());
+      // Reproduce the Cloud wrapper for sales and a direct embed for inventory.
+      const wrapped = searchParams.has("embed") &&
+        searchParams.get("laporan") === "Kinerja penjualan";
+      return route.fulfill({
+        contentType: "text/html",
+        body: wrapped ? '<iframe src="/~/+/"></iframe>' : "<body>Streamlit</body>",
+      });
+    });
+    const analysisPage = await page.goto(base + "/analisis");
+    const directives = analysisPage
+      ?.headers()
+      ["content-security-policy"]?.split("; ");
+    assert.ok(
+      directives?.includes("frame-src " + new URL(dashboardOrigin).origin),
     );
-    await page.goto(base + "/analisis");
-    await page
-      .getByRole("button", { name: "Dasbor Streamlit", exact: true })
-      .click();
+    const openReport = page.getByRole("button", { name: "Dasbor Streamlit", exact: true });
     const link = dialog.getByRole("link", { name: "Buka di tab baru" });
-    await expect(link).toHaveAttribute(
-      "href",
-      /^https:\/\/dashboard-bengkel-terus-jaya-motor\.streamlit\.app\//,
-    );
-    const frame = dialog.locator("iframe");
-    await expect(frame).toHaveAttribute("src", /embed=true/);
-    // Publish only the local header, navigation and surrounding page.
+    const frame = dialog.locator('iframe[title="Dasbor kinerja Bengkel Terus Jaya Motor"]');
+    const showReport = async (standalone) => {
+      await openReport.click();
+      await expect(dialog).toBeVisible();
+      await expect(link).toHaveAttribute("href", standalone.href);
+      await expect(link).toHaveAttribute("target", "_blank");
+      await expect(link).toHaveAttribute("rel", /noopener/);
+      const embedded = new URL(standalone);
+      embedded.searchParams.set("embed", "true");
+      embedded.searchParams.append("embed_options", "show_toolbar");
+      await expect(frame).toHaveAttribute("src", embedded.href);
+      await expect(frame).toBeVisible();
+      assert.equal(context.pages().length, 1);
+    };
+    const checkAccess = async (report) => {
+      const body = report.locator("body");
+      await expect(body).toHaveText("Streamlit");
+      await body.evaluate((element, origin) => {
+        const challenge = Array.from(crypto.getRandomValues(new Uint8Array(32)),
+          (byte) => byte.toString(16).padStart(2, "0")).join("");
+        window.addEventListener("message", (event) => {
+          if (event.origin !== origin || event.source !== window.top) return;
+          const data = event.data;
+          if (data?.type === "yonk:report-access" && data.challenge === challenge &&
+              /^[a-f0-9]{64}$/.test(data.proof) && data.expiresAt > Date.now()) {
+            element.textContent = "Akses diterima";
+          }
+        });
+        window.top.postMessage({ type: "yonk:report-request", challenge }, origin);
+      }, base);
+      await expect(body).toHaveText("Akses diterima", { timeout: 15000 });
+      assert.equal(context.pages().length, 1);
+    };
+    const closeReport = async () => {
+      await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+      await expect(frame).toHaveCount(0);
+    };
+    const expected = new URL("/", dashboardOrigin);
+    expected.searchParams.set("laporan", "Kinerja penjualan");
+    for (const label of ["Dari tanggal", "Sampai tanggal"]) {
+      expected.searchParams.append("sales_period", await page.getByLabel(label, { exact: true }).inputValue());
+    }
+    await showReport(expected);
+    const salesFrame = frame.contentFrame().frameLocator("iframe");
+    await checkAccess(salesFrame);
+    // Follow the currently selected report, but never copy embed flags to a new tab.
+    await salesFrame.locator("body").evaluate((_, origin) => {
+      window.top.postMessage({
+        type: "yonk:report-view",
+        query: "laporan=Arsip+dan+penjualan+baru&status=Lunas&embed=true",
+      }, origin);
+    }, base);
+    expected.search = "?laporan=Arsip+dan+penjualan+baru&status=Lunas";
+    await expect(link).toHaveAttribute("href", expected.href);
+    const newTab = page.waitForEvent("popup");
+    await link.click();
+    const reportTab = await newTab;
+    await expect(reportTab).toHaveURL(expected.href);
+    await reportTab.close();
+    await expect(dialog).toBeVisible();
+    await closeReport();
+    await page.getByRole("button", { name: "Rekomendasi stok", exact: true }).click();
+    await showReport(new URL("/?laporan=Persediaan+saat+ini", dashboardOrigin));
+    await checkAccess(frame.contentFrame());
+    await dialog.getByRole("button", { name: "Muat ulang dasbor" }).click();
+    await checkAccess(frame.contentFrame());
+    await closeReport();
+    await page.getByRole("button", { name: "Kinerja bengkel", exact: true }).click();
+    await page.getByLabel("Sumber data", { exact: true }).selectOption("historical");
+    expected.search = "?laporan=Arsip+penjualan&archive_period=2024-01-01&archive_period=2025-12-31";
+    await showReport(expected);
     const bounds = await frame.boundingBox();
     assert.ok(bounds && bounds.y > 0);
     await capture("navigasi-streamlit", {
       clip: { x: 0, y: 0, width, height: Math.floor(bounds.y) },
     });
+    const archiveFrame = frame.contentFrame().locator("body");
+    await expect(archiveFrame).toHaveText("Streamlit");
+    await archiveFrame.evaluate((_, origin) => {
+      window.top.postMessage({
+        type: "yonk:report-view",
+        query: "laporan=Arsip+penjualan&archive_period=2025-12-31&archive_period=2025-12-31&status=Semua+status&kategori=Semua+kategori",
+      }, origin);
+    }, base);
+    await expect(link).toHaveAttribute("href", /archive_period=2025-12-31&archive_period=2025-12-31/);
+    await closeReport();
+    await expect(page.getByLabel("Dari tanggal", { exact: true })).toHaveValue("2025-12-31");
+    await expect(page.getByLabel("Sampai tanggal", { exact: true })).toHaveValue("2025-12-31");
+    await expect(page.locator(".analytics-kpi strong").first()).toHaveText("Rp9.795.000", { timeout: 15000 });
+    await page.getByLabel("Sumber data", { exact: true }).selectOption("live");
+    await page.getByLabel("Dari tanggal", { exact: true }).fill("2024-01-01");
+    await page.getByLabel("Sampai tanggal", { exact: true }).fill("2024-01-31");
+    await page.getByRole("button", { name: "Lihat arsip penjualan" }).click();
+    await expect(page.getByLabel("Sumber data", { exact: true })).toHaveValue("historical");
+    await expect(page.locator(".analytics-kpi strong").first()).toHaveText("Rp211.462.007", { timeout: 15000 });
     if (width === 390) {
       await page.goto(base + "/pengaturan");
       const personal = page.getByRole("group", {

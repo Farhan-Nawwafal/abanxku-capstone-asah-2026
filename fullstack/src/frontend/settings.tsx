@@ -12,7 +12,7 @@ import {
 import { useWorkshop } from "./workshop";
 import { Button, Field, Badge, FormError, Empty, Pagination } from "./ui";
 import { api } from "@/lib/client";
-import { dateLabel, timeLabel } from "@/lib/format";
+import { dateLabel, timeLabel, localDate } from "@/lib/format";
 import type { User } from "@/lib/types";
 import {
   TeamAccountDialog,
@@ -20,7 +20,20 @@ import {
   type TeamDialog,
 } from "./team-account-dialog";
 import { SystemSettings } from "./system-settings";
+import { SystemHealth } from "./system-health";
 import { PhotoEditor } from "./photo-editor";
+const actions: Record<string, string> = {
+  CREATE_PRODUCT: "Menambah barang", UPDATE_PRODUCT: "Mengubah barang",
+  ARCHIVE_PRODUCT: "Mengarsipkan barang", RECEIVE_STOCK: "Menerima stok",
+  ADJUST_STOCK: "Menyesuaikan stok", CREATE_SALE: "Membuat nota",
+  PAY_SALE: "Melunasi nota", SERVICE_PROGRESS: "Mengubah status servis",
+  VOID_DRAFT: "Membatalkan nota", CREATE_MECHANIC: "Menambah montir",
+  PAY_WAGE: "Membayar ongkos kerja", UPDATE_MECHANIC: "Mengubah montir",
+  DELETE_MECHANIC: "Menghapus montir", CREATE_CASH: "Mencatat kas",
+  CLOSE_CASH: "Menutup kas", UPDATE_PHOTO: "Mengubah foto",
+  UPDATE_SETTINGS: "Mengubah pengaturan", CREATE_USER: "Menambah akun",
+  UPDATE_USER: "Mengubah akun", DELETE_USER: "Menghapus akun",
+};
 export function Settings() {
   const router = useRouter();
   const { user, data, notify } = useWorkshop();
@@ -55,7 +68,15 @@ export function Settings() {
         .includes(teamQuery.trim().toLocaleLowerCase("id")),
   );
   const [auditPage, setAuditPage] = useState(1);
-  const auditPages = Math.max(1, Math.ceil(logs.length / 10));
+  const [term, setTerm] = useState("");
+  const [action, setAction] = useState("");
+  const [day, setDay] = useState("");
+  const filteredLogs = logs.filter((l) =>
+    (!action || action === l.action) &&
+    (!day || localDate(new Date(l.createdAt)) === day) &&
+    [l.user.name, l.detail, l.action, actions[l.action]].join(" ")
+      .toLowerCase().includes(term.trim().toLowerCase()));
+  const auditPages = Math.max(1, Math.ceil(filteredLogs.length / 10));
   const currentAuditPage = Math.min(auditPage, auditPages);
   const [teamLoading, setTeamLoading] = useState(user.role === "OWNER");
   const visibleUsers = users.filter(
@@ -95,6 +116,7 @@ export function Settings() {
     <>
       <FormError error={error} />
       {user.role === "OWNER" && <SystemSettings />}
+      {user.role === "OWNER" && <SystemHealth />}
       <div className="settings-grid">
         <section className="glass settings-card profile-settings">
           <h2 className="row">
@@ -339,6 +361,23 @@ export function Settings() {
             <h2>Jejak aktivitas</h2>
             <span className="small muted">100 tindakan terakhir</span>
           </div>
+          <div className="workspace-audit">
+            <input type="search" aria-label="Cari aktivitas" placeholder="Pengguna atau keterangan"
+              value={term} onChange={(e) => { setTerm(e.target.value); setAuditPage(1); }} />
+            <select aria-label="Jenis tindakan" value={action} onChange={(e) => {
+              setAction(e.target.value); setAuditPage(1);
+            }}>
+              <option value="">Semua tindakan</option>
+              {[...new Set(logs.map((l) => l.action))].sort().map((key) => (
+                <option value={key} key={key}>{actions[key] ?? key}</option>
+              ))}
+            </select>
+            <input type="date" aria-label="Tanggal aktivitas" max={data.today} value={day}
+              onChange={(e) => { setDay(e.target.value); setAuditPage(1); }} />
+            <button className="button secondary" onClick={() => {
+              setTerm(""); setAction(""); setDay(""); setAuditPage(1);
+            }}>Atur ulang</button>
+          </div>
           <div
             className="table-wrapper"
             tabIndex={0}
@@ -354,7 +393,7 @@ export function Settings() {
                 </tr>
               </thead>
               <tbody>
-                {logs
+                {filteredLogs
                   .slice((currentAuditPage - 1) * 10, currentAuditPage * 10)
                   .map((l) => (
                     <tr key={l.id}>
@@ -362,12 +401,13 @@ export function Settings() {
                         {dateLabel(l.createdAt)} · {timeLabel(l.createdAt)}
                       </td>
                       <td>{l.user.name}</td>
-                      <td>{l.action}</td>
+                      <td title={l.action}>{actions[l.action] ?? l.action}</td>
                       <td>{l.detail}</td>
                     </tr>
                   ))}
               </tbody>
             </table>
+            {!!logs.length && !filteredLogs.length && <p role="status" className="small muted">Tidak ada aktivitas yang cocok. Ubah filter atau atur ulang pencarian.</p>}
             {!logs.length && (
               <Empty
                 title="Belum ada jejak aktivitas"
@@ -379,7 +419,7 @@ export function Settings() {
             <Pagination
               page={currentAuditPage}
               pages={auditPages}
-              count={logs.length}
+              count={filteredLogs.length}
               onChange={setAuditPage}
             />
           )}
@@ -518,7 +558,7 @@ export function Guide() {
           </p>
           <p>
             Rekomendasi stok memakai aturan batas minimum. Asisten menampilkan
-            ringkasan aturan apabila model lokal tim AI belum tersedia. Hasil
+            ringkasan aturan apabila model tim AI belum tersedia. Hasil
             tersebut diberi label dan tidak diklaim sebagai model yang sudah
             dievaluasi.
           </p>

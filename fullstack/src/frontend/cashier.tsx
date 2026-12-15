@@ -1,5 +1,11 @@
 "use client";
-import { useEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+} from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import {
   Plus,
@@ -21,43 +27,110 @@ import { money } from "@/lib/format";
 import { api } from "@/lib/client";
 import type { CartLine, Sale } from "@/lib/types";
 import { PaymentFields } from "./workshop-modals";
+import {
+  checkoutDraft,
+  matchesCheckout,
+  pendingPayment,
+  rejectedCheckout,
+  type CheckoutDraft,
+} from "@/lib/checkout-storage";
+import { CheckoutCheck, PaymentCheck } from "./checkout-check";
+
+const subscribe = () => () => {};
 export function Cashier() {
+  const { user } = useWorkshop();
+  const creating = useSearchParams().get("buat") === "1";
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
+  if (!creating)
+    return (
+      <>
+        {ready && <Recovery key={user.id} />}
+        <OperatingKpis />
+        <InvoiceList />
+      </>
+    );
+  return ready ? <Checkout key={user.id} /> : null;
+}
+
+function Recovery() {
+  const { user } = useWorkshop();
+  const router = useRouter();
+  const [id, setId] = useState(() => pendingPayment(user.id).read());
+  const [draft] = useState(() => checkoutDraft(user.id).read());
+  useEffect(() => {
+    const update = () => setId(pendingPayment(user.id).read());
+    window.addEventListener("yonk-payment-pending", update);
+    return () => window.removeEventListener("yonk-payment-pending", update);
+  }, [user.id]);
+  return (
+    <>
+      {id && (
+        <div className="glass p-5 mt-5">
+          <PaymentCheck saleId={id} onDone={() => setId(null)} />
+        </div>
+      )}
+      {draft && (
+        <div className="glass row space-between flex-wrap p-5 mt-5">
+          <span>
+            {draft.status ? "Transaksi belum terkonfirmasi" : "Draf di tab ini"}{" "}
+            · {draft.lines.length} item
+          </span>
+          <Button onClick={() => router.push("/kasir?buat=1")}>
+            {draft.status ? "Periksa transaksi" : "Lanjutkan draf"}
+          </Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+function Checkout() {
   const params = useSearchParams();
   const router = useRouter();
-  const creating = params.get("buat") === "1";
-  const { data, open, refresh, notify } = useWorkshop();
-  const [cart, setCart] = useState<CartLine[]>(() =>
-    (params.get("bundle") ?? "")
-      .split(",")
-      .map((id) => data.products.find((p) => p.id === id))
-      .filter((p) => p !== undefined)
-      .map((p) => ({
-        productId: p.id,
-        name: p.name,
-        kind: "product",
-        quantity: 1,
-        price: p.sellPrice,
-        wage: 0,
-      })),
+  const { data, user, open, refreshAfterSave, refresh, notify } = useWorkshop();
+  const [draft] = useState(() => checkoutDraft(user.id).read());
+  const [cart, setCart] = useState<CartLine[]>(
+    () =>
+      draft?.lines ??
+      [...new Set((params.get("bundle") ?? "").split(","))]
+        .slice(0, 100)
+        .map((id) => data.products.find((p) => p.id === id))
+        .filter((p) => p !== undefined)
+        .map((p) => ({
+          productId: p.id,
+          name: p.name,
+          kind: "product",
+          quantity: 1,
+          price: p.sellPrice,
+          wage: 0,
+        })),
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
-  const [customer, setCustomer] = useState("");
-  const [plate, setPlate] = useState("");
-  const [notes, setNotes] = useState("");
-  const [discount, setDiscount] = useState(0);
-  const assignable = data.mechanics
-    .filter((m) => m.active)
-    .sort((a, b) => {
-      const load = (m: typeof a) =>
-        m.workload.waiting + m.workload.working + m.workload.finishing;
-      return (
-        Number(load(a) > 0) - Number(load(b) > 0) ||
-        load(a) - load(b) ||
-        b.workload.finishing - a.workload.finishing ||
-        a.name.localeCompare(b.name, "id")
-      );
-    });
+  const [customer, setCustomer] = useState(draft?.customer ?? "");
+  const [plate, setPlate] = useState(draft?.plate ?? "");
+  const [notes, setNotes] = useState(draft?.notes ?? "");
+  const [discount, setDiscount] = useState(draft?.discount ?? 0);
+  const assignable = useMemo(
+    () =>
+      data.mechanics
+        .filter((m) => m.active)
+        .sort((a, b) => {
+          const load = (m: typeof a) =>
+            m.workload.waiting + m.workload.working + m.workload.finishing;
+          return (
+            Number(load(a) > 0) - Number(load(b) > 0) ||
+            load(a) - load(b) ||
+            b.workload.finishing - a.workload.finishing ||
+            a.name.localeCompare(b.name, "id")
+          );
+        }),
+    [data.mechanics],
+  );
   const hasService = cart.some((line) => line.kind === "service");
   const [service, setService] = useState(false);
   const [serviceForm, setServiceForm] = useState({
@@ -75,28 +148,135 @@ export function Cashier() {
   }, [mobileCart]);
   const [discard, setDiscard] = useState(false);
   const [destination, setDestination] = useState("/kasir");
-  const [method, setMethod] = useState("CASH");
-  const [tendered, setTendered] = useState(0);
+  const [method, setMethod] = useState<string>(draft?.method ?? "CASH");
+  const [tendered, setTendered] = useState(draft?.tendered ?? 0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [requestKey, setRequestKey] = useState(() => crypto.randomUUID());
+  const [requestKey, setRequestKey] = useState(
+    () => draft?.requestKey ?? crypto.randomUUID(),
+  );
+  const [pending, setPending] = useState(draft?.status ?? null);
+  const submitting = useRef(false);
+  const search = useRef<HTMLInputElement>(null);
+  const warned = useRef(false);
+  const dirty = !!(cart.length || customer || plate || notes || discount);
+  useEffect(() => {
+    if (busy || submitting.current || pending) return;
+    const saved = checkoutDraft(user.id).write(
+      dirty
+        ? {
+            requestKey,
+            customer,
+            plate,
+            notes,
+            discount,
+            lines: cart,
+            status: null,
+            method: method as CheckoutDraft["method"],
+            tendered,
+          }
+        : null,
+    );
+    if (!saved && dirty && !warned.current) {
+      warned.current = true;
+      notify(
+        "Draf tidak dapat dicadangkan di tab ini. Jangan muat ulang halaman.",
+        true,
+      );
+    }
+  }, [
+    busy,
+    pending,
+    dirty,
+    user.id,
+    requestKey,
+    customer,
+    plate,
+    notes,
+    discount,
+    cart,
+    method,
+    tendered,
+    notify,
+  ]);
+  useEffect(() => {
+    if (pending || busy) return;
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        event.defaultPrevented ||
+        event.altKey ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.shiftKey ||
+        event.repeat ||
+        document.querySelector('[role="dialog"]')
+      )
+        return;
+      if (event.key === "F2") {
+        event.preventDefault();
+        setMobileCart(false);
+        requestAnimationFrame(() => search.current?.select());
+      } else if (event.key === "F4") {
+        event.preventDefault();
+        setService(true);
+      } else if (event.key === "F8") {
+        event.preventDefault();
+        setMobileCart(true);
+        cartHeading.current?.focus();
+      }
+    };
+    window.addEventListener("keydown", keydown);
+    return () => window.removeEventListener("keydown", keydown);
+  }, [pending, busy]);
   const subtotal = cart.reduce((n, l) => n + l.price * l.quantity, 0);
   const total = Math.max(0, subtotal - discount);
-  const catalog = data.products.filter(
-    (p) =>
-      (!category || p.category === category) &&
-      `${p.name} ${p.sku} ${p.location}`
-        .toLowerCase()
-        .includes(query.toLowerCase()),
+  const inventory = useMemo(
+    () => new Map(data.products.map((item) => [item.id, item])),
+    [data.products],
+  );
+  const categories = useMemo(
+    () => [...new Set(data.products.map((p) => p.category))].sort(),
+    [data.products],
+  );
+  const catalog = useMemo(
+    () =>
+      data.products.filter(
+        (p) =>
+          (!category || p.category === category) &&
+          `${p.name} ${p.sku} ${p.location}`
+            .toLowerCase()
+            .includes(query.toLowerCase()),
+      ),
+    [category, data.products, query],
   );
   const stockError = cart.find(
-    (l) =>
-      l.productId &&
-      l.quantity >
-        (data.products.find((p) => p.id === l.productId)?.stock ?? 0),
+    (l) => l.productId && l.quantity > (inventory.get(l.productId)?.stock ?? 0),
   );
+  const priceError = cart.find((line) => {
+    const product = line.productId && inventory.get(line.productId);
+    return product && product.sellPrice !== line.price;
+  });
+  const latest = priceError?.productId && inventory.get(priceError.productId);
+  const inactive = cart.find(
+    (line) =>
+      line.kind === "service" &&
+      !assignable.some((m) => m.id === line.mechanicId),
+  );
+  const conflict = stockError
+    ? `Stok ${stockError.name} tidak cukup. Kurangi jumlah atau hapus barang.`
+    : priceError && latest
+      ? `Harga ${priceError.name} berubah dari ${money(priceError.price)} menjadi ${money(latest.sellPrice)}.`
+      : inactive
+        ? `Montir untuk ${inactive.name} tidak tersedia. Tambahkan ulang jasa dengan montir aktif.`
+        : subtotal > 1_000_000_000
+          ? "Total nota melampaui batas Rp1 miliar."
+          : discount < 0 || discount > subtotal || !Number.isInteger(discount)
+            ? "Masukkan diskon dalam rupiah bulat dari nol hingga subtotal."
+            : "";
+  const blocked =
+    !cart.length || !!conflict || discount > subtotal || discount < 0;
   useEffect(() => {
-    if (!creating || !cart.length) return;
+    if (!dirty || pending) return;
     const warn = (event: BeforeUnloadEvent) => {
       event.preventDefault();
     };
@@ -122,6 +302,7 @@ export function Cashier() {
         return;
       event.preventDefault();
       event.stopPropagation();
+      if (submitting.current) return;
       setDestination(link.pathname + link.search);
       setDiscard(true);
     };
@@ -131,10 +312,16 @@ export function Cashier() {
       window.removeEventListener("beforeunload", warn);
       document.removeEventListener("click", navigate, true);
     };
-  }, [creating, cart.length]);
+  }, [dirty, pending]);
   function add(productId: string) {
-    const p = data.products.find((p) => p.id === productId)!;
+    const p = inventory.get(productId);
+    if (!p) return notify("Barang sudah tidak tersedia.", true);
     const existing = cart.find((l) => l.productId === p.id);
+    if ((!existing && cart.length >= 100) || (existing?.quantity ?? 0) >= 1000)
+      return notify(
+        "Batas nota adalah 100 baris dan 1.000 unit per baris.",
+        true,
+      );
     if ((existing?.quantity ?? 0) >= p.stock) {
       notify("Jumlah melebihi stok tersedia.", true);
       return;
@@ -158,6 +345,8 @@ export function Cashier() {
     );
   }
   function clear() {
+    checkoutDraft(user.id).write(null);
+    setPending(null);
     setCart([]);
     setCustomer("");
     setPlate("");
@@ -166,7 +355,39 @@ export function Cashier() {
     setError("");
     setRequestKey(crypto.randomUUID());
   }
+  function confirm(sale: Sale, status: "PAID" | "DRAFT") {
+    setPay(false);
+    if (!matchesCheckout({ customer, plate, notes, discount, lines: cart }, sale)) {
+      setPending(null);
+      setRequestKey(crypto.randomUUID());
+      setMobileCart(true);
+      setError(
+        `Nota ${sale.number} sudah tersimpan dengan rincian berbeda. Draf ini tetap tersedia. Periksa kedua nota sebelum menyimpan kembali.`,
+      );
+      void refreshAfterSave();
+      return;
+    }
+    clear();
+    router.replace(`/kasir?nota=${sale.id}`);
+    const paymentChanged = status === "PAID" &&
+      (sale.status !== "PAID" || sale.method !== method ||
+        (method === "CASH" && sale.tendered !== tendered));
+    notify(
+      paymentChanged
+        ? "Nota sudah tercatat dengan status atau pembayaran berbeda. Periksa nota sebelum menagih."
+        : sale.status === "PAID"
+        ? "Nota tersimpan. Stok dan kas berhasil diperbarui."
+        : sale.status === "VOID"
+          ? "Nota ini sudah dibatalkan."
+          : hasService
+            ? "Nota tersimpan. Periksa status pekerjaan di daftar nota."
+            : "Draf tersimpan. Stok belum dikurangi.",
+    );
+    if (sale.status === "PAID") open({ kind: "receipt", sale });
+    void refreshAfterSave();
+  }
   async function save(status: "DRAFT" | "PAID") {
+    if (submitting.current || (!pending && blocked)) return;
     setError("");
     if (!customer.trim()) {
       setError("Isi nama pelanggan atau tulis Pelanggan umum.");
@@ -181,50 +402,65 @@ export function Cashier() {
       setError("Diskon tidak boleh melebihi subtotal.");
       return;
     }
+    submitting.current = true;
     setBusy(true);
+    const payload = {
+      requestKey,
+      customer,
+      plate,
+      notes,
+      discount,
+      lines: cart,
+      status,
+      method: method as CheckoutDraft["method"],
+      tendered,
+    };
+    checkoutDraft(user.id).write(payload);
     try {
-      const sale = await api<Sale>("sales", "POST", {
-        requestKey,
-        customer,
-        plate,
-        notes,
-        discount,
-        lines: cart,
-        status,
-        method,
-        tendered,
-      });
-      await refresh();
-      setPay(false);
-      clear();
-      router.replace(`/kasir?nota=${sale.id}`);
-      notify(
-        status === "PAID"
-          ? "Nota tersimpan. Stok dan kas berhasil diperbarui."
-          : hasService
-            ? "Nota tersimpan. Pekerjaan sudah masuk ke antrean montir."
-            : "Draf tersimpan. Stok belum dikurangi.",
+      const sale = await api<Sale>(
+        "sales",
+        "POST",
+        payload,
+        AbortSignal.timeout(25000),
       );
-      if (status === "PAID") open({ kind: "receipt", sale });
+      confirm(sale, status);
     } catch (e) {
-      setError((e as Error).message);
+      setPay(false);
+      if (rejectedCheckout(e)) {
+        setPending(null);
+        setMobileCart(true);
+        setError(e.message);
+        if (e.status === 409)
+          void refresh().catch(() =>
+            notify("Muat ulang katalog saat tersambung kembali.", true),
+          );
+      } else setPending(status);
     } finally {
+      submitting.current = false;
       setBusy(false);
     }
   }
-  if (!creating)
+  if (pending)
     return (
-      <>
-        <OperatingKpis />
-        <InvoiceList />
-      </>
+      <section className="glass mt-6 p-5">
+        <p className="small">
+          {customer} · {money(total)}
+        </p>
+        <CheckoutCheck
+          lookup={{ requestKey }}
+          onConfirmed={(sale) => confirm(sale, pending)}
+          busy={busy}
+          onRetry={() => void save(pending)}
+        />
+      </section>
     );
   return (
     <>
       <div className="row mt-6 space-between flex-wrap">
         <Button
+          disabled={busy}
           onClick={() =>
-            cart.length
+            dirty
               ? (setDestination("/kasir"), setDiscard(true))
               : router.push("/kasir")
           }
@@ -232,7 +468,11 @@ export function Cashier() {
           <ArrowLeft size={15} />
           Kembali ke daftar nota
         </Button>
-        <Badge tone="info">Nota baru · belum tersimpan</Badge>
+        <Badge tone="info">
+          {draft && dirty
+            ? "Draf dipulihkan · periksa kembali"
+            : "Nota baru · belum tersimpan"}
+        </Badge>
       </div>
       <div className="mobile-pos-tabs tabs mt-5">
         <button
@@ -261,12 +501,17 @@ export function Cashier() {
         </div>
       )}
       <div
+        inert={busy}
         className={`pos-layout ${mobileCart ? "show-cart" : "show-catalog"}`}
       >
         <section className="glass catalog">
           <div className="row space-between">
             <h2 className="text-lg">Pilih barang & jasa</h2>
-            <Button onClick={() => setService(true)}>
+            <Button
+              aria-keyshortcuts="F4"
+              title="Tambah jasa (F4)"
+              onClick={() => setService(true)}
+            >
               <Wrench size={15} />
               Tambah jasa
             </Button>
@@ -275,6 +520,8 @@ export function Cashier() {
             <div className="search-box">
               <Search size={16} />
               <input
+                ref={search}
+                aria-keyshortcuts="F2"
                 aria-label="Cari barang untuk nota"
                 placeholder="Cari barang, kode, atau rak"
                 value={query}
@@ -288,11 +535,9 @@ export function Cashier() {
               onChange={(e) => setCategory(e.target.value)}
             >
               <option value="">Semua kategori</option>
-              {[...new Set(data.products.map((p) => p.category))]
-                .sort()
-                .map((c) => (
-                  <option key={c}>{c}</option>
-                ))}
+              {categories.map((c) => (
+                <option key={c}>{c}</option>
+              ))}
             </select>
           </div>
           <div
@@ -343,7 +588,7 @@ export function Cashier() {
         </section>
         <aside className="glass cart">
           <div className="cart-heading">
-            <h2 ref={cartHeading} tabIndex={-1}>
+            <h2 ref={cartHeading} tabIndex={-1} aria-keyshortcuts="F8">
               Rincian nota
             </h2>
             <ReceiptIcon />
@@ -388,7 +633,7 @@ export function Cashier() {
                     <small>
                       {money(l.price)} / item
                       {l.kind === "service"
-                        ? ` · ${data.mechanics.find((m) => m.id === l.mechanicId)?.name}`
+                        ? ` · ${data.mechanics.find((m) => m.id === l.mechanicId)?.name ?? "Montir tidak tersedia"}`
                         : ""}
                     </small>
                     <div className="quantity-stepper">
@@ -408,6 +653,12 @@ export function Cashier() {
                       <span>{l.quantity}</span>
                       <button
                         aria-label={`Tambah jumlah ${l.name}`}
+                        disabled={
+                          l.quantity >= 1000 ||
+                          (!!l.productId &&
+                            l.quantity >=
+                              (inventory.get(l.productId)?.stock ?? 0))
+                        }
                         onClick={() =>
                           l.productId
                             ? add(l.productId)
@@ -476,16 +727,28 @@ export function Cashier() {
               maxLength={500}
             />
           </Field>
-          <FormError
-            error={
-              error ||
-              (stockError ? `Stok ${stockError.name} tidak cukup.` : "")
-            }
-          />
+          <FormError error={conflict || error} />
+          {!stockError && priceError && latest && (
+            <Button
+              className="full mt-3"
+              onClick={() => {
+                setCart(
+                  cart.map((line) =>
+                    line === priceError
+                      ? { ...line, price: latest.sellPrice, name: latest.name }
+                      : line,
+                  ),
+                );
+                setError("");
+              }}
+            >
+              Gunakan harga terbaru
+            </Button>
+          )}
           <Button
             className="full mt-4"
             variant="primary"
-            disabled={!cart.length || !!stockError || discount > subtotal}
+            disabled={blocked}
             busy={busy}
             onClick={() => {
               if (!customer.trim()) {
@@ -508,7 +771,7 @@ export function Cashier() {
             <Button
               className="full mt-3"
               busy={busy}
-              disabled={!cart.length || discount > subtotal}
+              disabled={blocked}
               onClick={() => save("DRAFT")}
             >
               <Save size={16} />
@@ -516,8 +779,8 @@ export function Cashier() {
             </Button>
           )}
           <p className="data-note mb-0">
-            Stok dikurangi saat pembayaran selesai. Harga barang diverifikasi
-            kembali oleh server.
+            Stok dikurangi saat lunas. F2 cari barang · F4 tambah jasa · F8
+            rincian nota.
           </p>
         </aside>
       </div>
@@ -530,13 +793,22 @@ export function Cashier() {
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              if (cart.length >= 100)
+                return notify("Satu nota dapat memuat hingga 100 baris.", true);
+              if (!serviceForm.name.trim())
+                return notify("Isi nama pekerjaan.", true);
               if (serviceForm.wage > serviceForm.price) {
                 notify("Ongkos montir tidak boleh melebihi biaya jasa.", true);
                 return;
               }
               setCart((a) => [
                 ...a,
-                { ...serviceForm, kind: "service", quantity: 1 },
+                {
+                  ...serviceForm,
+                  name: serviceForm.name.trim(),
+                  kind: "service",
+                  quantity: 1,
+                },
               ]);
               setService(false);
             }}
@@ -545,6 +817,7 @@ export function Cashier() {
               <Field label="Nama pekerjaan">
                 <input
                   required
+                  maxLength={120}
                   value={serviceForm.name}
                   onChange={(e) =>
                     setServiceForm((f) => ({ ...f, name: e.target.value }))
@@ -639,14 +912,16 @@ export function Cashier() {
             <span>Total tagihan</span>
             <strong>{money(total)}</strong>
           </div>
-          <PaymentFields
-            total={total}
-            method={method}
-            setMethod={setMethod}
-            tendered={tendered}
-            setTendered={setTendered}
-          />
-          <FormError error={error} />
+          <div inert={busy}>
+            <PaymentFields
+              total={total}
+              method={method}
+              setMethod={setMethod}
+              tendered={tendered}
+              setTendered={setTendered}
+            />
+          </div>
+          <FormError error={conflict || error} />
           <div className="modal-footer">
             <Button disabled={busy} onClick={() => setPay(false)}>
               Periksa kembali
@@ -654,7 +929,7 @@ export function Cashier() {
             <Button
               variant="primary"
               busy={busy}
-              disabled={method === "CASH" && tendered < total}
+              disabled={blocked || (method === "CASH" && tendered < total)}
               onClick={() => save("PAID")}
             >
               Selesaikan pembayaran

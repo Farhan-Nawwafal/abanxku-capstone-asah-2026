@@ -3,6 +3,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { localDate, number } from "../lib/format";
 import type { ModelOutput } from "../lib/model-contract";
+import { requestModel } from "./model-service";
 
 const weekMs = 7 * 86400000;
 const common = z.object({
@@ -21,28 +22,18 @@ const popular = common.extend({
   probabilitas_laris: z.number().min(0).max(1),
   laris: z.boolean(),
 });
+const stockSummary = z.object({
+  ringkasan: z.string().trim().min(1).max(5500),
+  sumber_teks: z.enum(["gemini", "fallback"]),
+  items: z.array(recommendation).max(5),
+});
 
-export function targetWeek(day: string) {
+export function targetWeek(day: string, offset = 0) {
   const date = new Date(day + "T00:00:00Z");
-  date.setUTCDate(date.getUTCDate() - ((date.getUTCDay() + 6) % 7));
+  date.setUTCDate(
+    date.getUTCDate() - ((date.getUTCDay() + 6) % 7) + offset * 7,
+  );
   return date.toISOString().slice(0, 10);
-}
-
-export function modelOrigin(raw: string) {
-  const url = new URL(raw);
-  if (
-    !["http:", "https:"].includes(url.protocol) ||
-    !["localhost", "127.0.0.1", "[::1]", "ae-model"].includes(url.hostname) ||
-    url.username ||
-    url.password ||
-    url.pathname !== "/" ||
-    url.search ||
-    url.hash
-  )
-    throw new Error(
-      "Gunakan alamat layanan model pada loopback atau jaringan internal ae-model.",
-    );
-  return url.origin;
 }
 
 type WeeklySales = { productId: string; week: string; units: number };
@@ -65,84 +56,254 @@ export function salesFeatures(rows: WeeklySales[], target: string) {
 }
 
 const stockQuestion =
-  /stok|persediaan|laris|permintaan|restok|dipesan|pengadaan/i;
+  /stok|persediaan|laris|permintaan|restock|dipesan|pengadaan/i;
 export function supportsStockQuestion(prompt: string) {
   return stockQuestion.test(prompt) && !/lokasi|\brak\b/i.test(prompt);
 }
 
-// Only catalog and aggregated unit counts cross the internal service boundary.
+// Strip the language of a stock question while retaining part numbers, dimensions and brands.
+const questionWords = new Set(
+  `apa apakah apasaja saja berapa berapakah bagaimana mana tolong bantu saya kami ingin tahu
+  cek lihat tampilkan periksa sebutkan hitung prediksi prediksikan proyeksi perkiraan permintaan
+  jumlah unit peluang kemungkinan laris paling terlaris barang produk sparepart stok persediaan
+  restok restock direstok rekomendasi rekomendasikan perlu sebaiknya harus dibeli dipesan diisi
+  kembali ulang pembelian pengadaan ringkas ringkasan rangkuman kondisi status semua seluruh
+  saat ini hari periode pekan minggu sekarang rak lokasi disimpan dimana berada letak ada
+  penyimpanan gudang cari carikan tunjukkan masih sisa sudah ya posisi tersimpan diletakkan
+  perhatian dipantau rendah sedikit daftar cekkan
+  tempat menyimpan bagian mengambil menemukan bisa ketersediaan saldo fisik kosong
+  penjualan bengkel yang dan di untuk dari pada dengan menipis habis minimum kritis segera tersedia`.split(
+    /\s+/,
+  ),
+);
+
+export function stockSubject(prompt: string) {
+  const spacedCode = prompt.match(/\bbrg\s+(\d{3,})\b/i);
+  if (spacedCode) return { text: "BRG-" + spacedCode[1], skuOnly: true };
+  const marked = prompt.match(
+    /\b(?:sku|kode(?:\s+barang)?)\b[\s:=]+["“]?([a-z\d_-]+)/i,
+  );
+  if (marked) return { text: marked[1], skuOnly: true };
+  const quoted = prompt.match(/["“]([^"”]+)["”]/);
+  if (quoted) return { text: quoted[1].trim(), skuOnly: false };
+  const withoutPeriod = prompt.replace(
+    /\b(?:pekan|minggu)\s+(?:yang\s+)?(?:lalu|kemarin|ini|berjalan)\b/gi,
+    " ",
+  );
+  const words =
+    withoutPeriod.match(/[\p{L}\p{N}_-]+(?:[./][\p{L}\p{N}_-]+)*/gu) ?? [];
+  const terms = words.filter((w) => !questionWords.has(w.toLowerCase()));
+  return { text: terms.join(" "), skuOnly: false };
+}
+
+const productFields = {
+  id: true,
+  sku: true,
+  name: true,
+  location: true,
+  unit: true,
+  category: true,
+  stock: true,
+  minStock: true,
+  buyPrice: true,
+  sellPrice: true,
+} satisfies Prisma.ProductSelect;
+
+type CatalogProduct = Prisma.ProductGetPayload<{ select: typeof productFields }>;
+
+// Keep the request bounded, but rank against each item's own reorder point.
+// A stock of 50 with a minimum of 100 takes priority over 1 with a minimum of 0.
+function restockPriorities() {
+  return db.$queryRaw<CatalogProduct[]>`
+    SELECT id, sku, name, location, unit, category, stock, "minStock", "buyPrice", "sellPrice"
+    FROM "Product" WHERE active AND NOT "needsReview"
+    ORDER BY ("minStock" - stock) DESC, stock, sku LIMIT 5`;
+}
+
+async function findStockProducts(
+  productId: string | undefined,
+  subject: ReturnType<typeof stockSubject>,
+) {
+  if (productId || !subject.text)
+    return db.product.findMany({
+      where: {
+        active: true,
+        needsReview: false,
+        ...(productId && { id: productId }),
+      },
+      orderBy: [{ stock: "asc" }, { sku: "asc" }],
+      take: 5,
+      select: productFields,
+    });
+  type ProductMatch = CatalogProduct & { priority: number };
+  // Prefer an exact SKU, then an exact name. POSITION treats underscores and percent signs literally.
+  const matches = await db.$queryRaw<ProductMatch[]>`
+    SELECT id, sku, name, location, unit, category, stock, "minStock", "buyPrice", "sellPrice",
+           CASE WHEN lower(sku) = lower(${subject.text}) THEN 1
+                WHEN lower(name) = lower(${subject.text}) THEN 2 ELSE 3 END AS priority
+      FROM "Product" WHERE active AND NOT "needsReview" AND (lower(sku) = lower(${subject.text})
+        ${subject.skuOnly ? Prisma.empty : Prisma.sql`OR strpos(lower(name), lower(${subject.text})) > 0`})
+     ORDER BY priority, name, sku LIMIT 5`;
+  return matches.filter((p) => p.priority === matches[0].priority);
+}
+
+function catalogReply(answer: string): ModelOutput {
+  return { version: "1", modelVersion: "katalog", answer, findings: [] };
+}
+
+export async function catalogAnswer(prompt: string) {
+  const subject = stockSubject(prompt);
+  if (!subject.text)
+    return "Sebutkan kode atau nama barang, misalnya “Di rak mana SKU BRG-001?”";
+  const rows = await findStockProducts(undefined, subject);
+  if (!rows.length)
+    return "Barang aktif belum ditemukan. Periksa kode atau nama di Stok & Lokasi.";
+  return rows
+    .map(
+      (p) =>
+        `${p.sku} · ${p.name}\n${p.location || "Lokasi belum tercatat"} · ${number(p.stock)} ${p.unit} (minimum ${number(p.minStock)})`,
+    )
+    .join("\n\n");
+}
+
+// Only catalog and aggregated unit counts cross the service boundary.
 export async function runStockModel(job: {
   prompt?: string;
   productId?: string;
+  actor?: { role?: string };
 }): Promise<ModelOutput> {
-  const origin = modelOrigin(process.env.MODEL_SERVICE_URL!);
-  const target = targetWeek(localDate());
-  const products = await db.product.findMany({
-    where: { active: true, ...(job.productId ? { id: job.productId } : {}) },
-    orderBy: [{ stock: "asc" }, { sku: "asc" }],
-    take: 5,
-    select: {
-      id: true,
-      sku: true,
-      name: true,
-      category: true,
-      stock: true,
-      minStock: true,
-      buyPrice: true,
-      sellPrice: true,
-    },
-  });
+  const prompt = job.prompt ?? "";
+  const today = localDate();
+  if (
+    /\b(?:pekan|minggu)\s+(?:(?:yang|akan)\s+)*(?:depan|datang|mendatang|berikutnya)\b/i.test(
+      prompt,
+    )
+  )
+    return catalogReply(
+      `Prediksi untuk pekan mulai ${targetWeek(today, 1)} tersedia mulai Senin tersebut, setelah penjualan pekan ini lengkap. Anda dapat meminta prediksi pekan ini sekarang.`,
+    );
+  const historical =
+    /\b(?:pekan|minggu)\s+(?:yang\s+)?(?:lalu|kemarin)\b/i.test(prompt);
+  if (historical && !/permintaan|laris/i.test(prompt))
+    return catalogReply(
+      "Rekomendasi pengadaan memakai stok saat ini. Untuk pekan lalu, Anda dapat meminta prediksi permintaan atau peluang laris.",
+    );
+  const target = targetWeek(today, historical ? -1 : 0);
+  const subject = stockSubject(prompt);
+  const path = /laris/i.test(prompt)
+    ? "/predict/laris"
+    : /permintaan/i.test(prompt)
+      ? "/predict/demand"
+      : "/recommend/restock";
+  const prioritize =
+    path === "/recommend/restock" && !job.productId && !subject.text;
+  const products = await (prioritize
+    ? restockPriorities()
+    : findStockProducts(job.productId, subject));
+  const scope = prioritize
+    ? "Prioritas pengadaan berdasarkan selisih terhadap stok minimum (maksimal 5 barang).\n"
+    : "";
   if (!products.length)
-    return {
-      version: "1",
-      modelVersion: "katalog",
-      answer: "Belum ada barang aktif untuk dianalisis.",
-      findings: [],
-    };
+    return catalogReply(
+      subject.text
+        ? "Barang aktif yang dimaksud belum ditemukan. Periksa SKU di Stok & Lokasi, lalu ulangi pertanyaan dengan SKU tersebut."
+        : "Belum ada barang aktif untuk dianalisis.",
+    );
+  if (!job.productId && subject.text && products.length > 1)
+    return catalogReply(
+      "Ada beberapa barang yang cocok. Ulangi pertanyaan dengan salah satu SKU berikut.\n" +
+        products.map((p) => `${p.sku} · ${p.name}`).join("\n"),
+    );
   const rows = await db.$queryRaw<WeeklySales[]>`
     SELECT l."productId", to_char(date_trunc('week', s."paidAt" + interval '7 hours'), 'YYYY-MM-DD') AS week,
            sum(l.quantity)::float8 AS units
       FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
      WHERE s.status = 'PAID' AND l."productId" IN (${Prisma.join(products.map((p) => p.id))})
        AND s."paidAt" < (${target}::date - interval '7 hours') GROUP BY 1, 2`;
-  const prompt = job.prompt ?? "";
-  const results = await Promise.all(
-    products.map(async (p) => {
-      const fields = {
-        kode_barang: p.sku,
-        nama_barang: p.name,
-        kategori: p.category,
-        harga_beli: p.buyPrice,
-        harga_jual: p.sellPrice,
-        stok_minimum: p.minStock,
-        tanggal_target: target,
-        ...salesFeatures(
-          rows.filter((r) => r.productId === p.id),
-          target,
-        ),
+  const catalog = products.map((p) => {
+    const fields = {
+      kode_barang: p.sku,
+      nama_barang: p.name,
+      kategori: p.category,
+      harga_beli: p.buyPrice,
+      harga_jual: p.sellPrice,
+      stok_minimum: p.minStock,
+      tanggal_target: target,
+      ...salesFeatures(
+        rows.filter((r) => r.productId === p.id),
+        target,
+      ),
+    };
+    const restock = {
+      ...fields,
+      stok_saat_ini: p.stock,
+      lead_time_minggu: 1,
+      cakupan_minggu: 4,
+    };
+    return { p, fields, restock };
+  });
+  if (
+    path === "/recommend/restock" &&
+    /ringkas|rangkuman/i.test(prompt) &&
+    (!job.actor || job.actor.role === "OWNER")
+  ) {
+    const response = await requestModel("/generate/stock-summary", {
+      items: catalog.map((row) => row.restock),
+    });
+    if (response.ok) {
+      const summary = stockSummary.parse(await response.json());
+      const bySku = new Map(summary.items.map((row) => [row.kode_barang, row]));
+      if (
+        summary.items.length !== catalog.length ||
+        catalog.some(({ p }) => bySku.get(p.sku)?.minggu_target !== target)
+      )
+        throw new Error(
+          "Ringkasan model berbeda dari barang atau pekan permintaan.",
+        );
+      return {
+        version: "1",
+        modelVersion: summary.items[0].model,
+        answer:
+          scope +
+          (summary.sumber_teks === "gemini"
+            ? "Ringkasan AI"
+            : "Ringkasan otomatis") +
+          " · Pekan " +
+          target +
+          "\n" +
+          summary.ringkasan.replace(/Rp\s+(?=\d)/g, "Rp"),
+        findings: catalog.flatMap(({ p }) => {
+          const qty = bySku.get(p.sku)!.jumlah_rekomendasi_beli;
+          return qty > 0
+            ? [
+                {
+                  category: "stok",
+                  severity: "warning",
+                  title: "Pengadaan " + p.name.slice(0, 100),
+                  body: "Model menyarankan pembelian " + number(qty) + " unit.",
+                },
+              ]
+            : [];
+        }),
       };
-      const path = /laris/i.test(prompt)
-        ? "/predict/laris"
-        : /permintaan/i.test(prompt)
-          ? "/predict/demand"
-          : "/recommend/restock";
-      const body =
-        path === "/recommend/restock"
-          ? {
-              ...fields,
-              stok_saat_ini: p.stock,
-              lead_time_minggu: 1,
-              cakupan_minggu: 4,
-            }
-          : fields;
-      const response = await fetch(origin + path, {
-        method: "POST",
-        redirect: "error",
-        cache: "no-store",
-        signal: AbortSignal.timeout(15000),
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(body),
-      });
+    }
+    // Older services and unsupported items still allow independent per-SKU results.
+    if (![404, 405, 422].includes(response.status))
+      throw new Error("Layanan model belum dapat menyusun ringkasan stok.");
+  }
+  const results = await Promise.all(
+    catalog.map(async ({ p, fields, restock }) => {
+      const response = await requestModel(
+        path,
+        path === "/recommend/restock" ? restock : fields,
+      );
+      if (response.status === 422)
+        return {
+          name: p.name,
+          attention: false,
+          model: null,
+          text: "Data barang ini berada di luar cakupan model. Periksa kategori, harga, stok, dan riwayat penjualannya.",
+        };
       if (!response.ok)
         throw new Error("Layanan model belum dapat memproses barang.");
       const raw: unknown = await response.json();
@@ -176,8 +337,9 @@ export async function runStockModel(job: {
   );
   return {
     version: "1",
-    modelVersion: results[0].model,
+    modelVersion: results.find((r) => r.model)?.model ?? "katalog",
     answer:
+      scope +
       "Pekan " +
       target +
       "\n" +

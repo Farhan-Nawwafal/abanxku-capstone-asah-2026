@@ -24,6 +24,7 @@ import {
   Pagination,
 } from "./ui";
 import { money, dateLabel } from "@/lib/format";
+import { LoadingRows } from "./loading-rows";
 import { useQuery } from "./use-query";
 import type { Serialized } from "@/lib/types";
 import type { financeHistory } from "@/backend/history";
@@ -55,7 +56,7 @@ export function Finance() {
   });
   const result = useQuery<
     Serialized<Awaited<ReturnType<typeof financeHistory>>>
-  >(`finance/history?${params}`, revision);
+  >(`finance/history?${params}`, revision, query);
   const filtered = result.data?.items ?? [];
   const income = result.data?.income ?? 0;
   const expense = result.data?.expense ?? 0;
@@ -77,11 +78,7 @@ export function Finance() {
   return (
     <>
       <FormError error={result.error ?? ""} />
-      {result.loading && (
-        <p role="status" className="small muted">
-          Memuat laporan…
-        </p>
-      )}
+      {result.loading && <LoadingRows label="Memuat laporan…" />}
       <div
         className="kpi-grid"
         aria-busy={result.loading}

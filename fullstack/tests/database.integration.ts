@@ -7,14 +7,27 @@ import { Client } from "pg";
 import { db } from "../src/backend/db";
 import * as service from "../src/backend/services";
 import { analytics } from "../src/backend/analytics";
-import { saleHistory, financeHistory } from "../src/backend/history";
+import { operationsReview } from "../src/backend/operations";
+import { getSettings, saveSettings } from "../src/backend/settings";
+import { settingsDefaults } from "../src/lib/settings-contract";
+import {
+  saleHistory,
+  financeHistory,
+  stockHistory,
+} from "../src/backend/history";
 import { inbox, markNotificationsRead } from "../src/backend/notifications";
 import { processModelJob } from "../src/backend/model-worker";
+import { runStockModel, targetWeek } from "../src/backend/stock-model";
 import { assistantRequest, assistantResult } from "../src/backend/model-jobs";
 import { modelOutputSchema } from "../src/lib/model-contract";
 import { withRowActor } from "../src/backend/row-access";
 import { resolve } from "node:path";
 import { localDate } from "../src/lib/format";
+import {
+  catalogPriceReview,
+  PriceReviewRequired,
+  receiptPriceReview,
+} from "../src/lib/catalog-price-review";
 
 if (
   process.env.INTEGRATION_TEST_DATABASE !== "true" ||
@@ -91,6 +104,49 @@ after(async () => {
   await db.$disconnect();
 });
 
+test("pemilik dapat mewarisi, mengganti, dan mengosongkan alamat dasbor", async () => {
+  const where = { id: "workshop" };
+  const settings = await getSettings();
+  const row = await db.workshopSettings.findUnique({ where });
+  try {
+    await db.workshopSettings.upsert({
+      where,
+      create: { ...where, streamlitUrl: null },
+      update: { streamlitUrl: null },
+    });
+    assert.equal(
+      (await getSettings()).streamlitUrl,
+      settingsDefaults.streamlitUrl,
+    );
+    await saveSettings(
+      { ...settings, streamlitUrl: settingsDefaults.streamlitUrl },
+      owner,
+    );
+    assert.equal(
+      (await db.workshopSettings.findUniqueOrThrow({ where })).streamlitUrl,
+      null,
+    );
+    const custom = "https://dasbor-tim.example.test/";
+    await saveSettings({ ...settings, streamlitUrl: custom }, owner);
+    assert.equal((await getSettings()).streamlitUrl, custom);
+    await saveSettings({ ...settings, streamlitUrl: "" }, owner);
+    assert.equal((await getSettings()).streamlitUrl, "");
+    assert.equal(
+      (await db.workshopSettings.findUniqueOrThrow({ where })).streamlitUrl,
+      "",
+    );
+  } finally {
+    if (row) {
+      await db.workshopSettings.update({
+        where,
+        data: { streamlitUrl: row.streamlitUrl },
+      });
+    } else {
+      await db.workshopSettings.delete({ where });
+    }
+  }
+});
+
 test("draf dan pekerjaan selesai tidak mencatat kas; harga berasal dari server", async () => {
   const result = await service.createSale(sale(2, "DRAFT"), owner);
   draft = result.id;
@@ -104,7 +160,23 @@ test("draf dan pekerjaan selesai tidak mencatat kas; harga berasal dari server",
   assert.equal((await service.completeSale(draft, owner)).status, "COMPLETED");
   assert.equal(await db.cashEntry.count(), 0);
 });
+test("peringatan nota selesai muncul sebelum kas diterima", async () => {
+  const actor = { id: owner, role: "OWNER" } as const;
+  const review = await operationsReview(actor, today);
+  assert.ok(!Array.isArray(review));
+  assert.equal(review.income, 0);
+  assert.equal(review.unpaid, 1);
+  assert.equal(review.queue[0].id, draft);
+  assert.equal(review.queue[0].status, "COMPLETED");
+  assert.equal(review.queue[0].date, today);
+  const items = await operationsReview(actor, today, "stock");
+  assert.ok(Array.isArray(items));
+  assert.equal(items.find((row) => row.id === product)?.sold, 0);
+});
 test("pembayaran bersamaan idempotent: stok dan kas berubah tepat sekali", async () => {
+  await assert.rejects(service.paySale(draft, {
+    method: "CASH", tendered: 60000, expectedUpdatedAt: new Date(0).toISOString(),
+  }, owner), /Nota sudah berubah/);
   const results = await Promise.all([
     service.paySale(draft, { method: "CASH", tendered: 60000 }, owner),
     service.paySale(draft, { method: "CASH", tendered: 70000 }, owner),
@@ -121,6 +193,22 @@ test("pembayaran bersamaan idempotent: stok dan kas berubah tepat sekali", async
     }),
     1,
   );
+});
+test("pelunasan menghapus peringatan dan memasukkan unit terjual sekali", async () => {
+  const actor = { id: owner, role: "OWNER" } as const;
+  const review = await operationsReview(actor, today);
+  assert.ok(!Array.isArray(review));
+  assert.equal(review.income, 60000);
+  assert.equal(review.unpaid, 0);
+  assert.equal(review.discrepancies, 0);
+  const items = await operationsReview(actor, today, "stock");
+  assert.ok(Array.isArray(items));
+  const signal = items.find((row) => row.id === product);
+  assert.ok(signal);
+  assert.equal(signal.sold, 2);
+  assert.equal(signal.balance, 8);
+  assert.equal(signal.daysLeft, 4);
+  assert.equal(signal.idle, false);
 });
 test("stok tidak cukup membatalkan seluruh nota dan pencatatan kas", async () => {
   const count = await db.sale.count();
@@ -148,16 +236,49 @@ test("retry requestKey mengembalikan nota yang sama", async () => {
   const a = await service.createSale(input, owner);
   const b = await service.createSale(input, owner);
   assert.equal(a.id, b.id);
+  const key = { requestKey: input.requestKey };
+  assert.equal((await service.confirmSale(owner, key)).sale?.id, a.id);
+  assert.equal((await service.confirmSale(owner, { saleId: a.id })).sale?.status, "PAID");
+  assert.equal((await service.confirmSale("other", key)).sale, null);
+  await assert.rejects(service.confirmSale(owner, { ...key, saleId: a.id }));
+  await assert.rejects(service.createSale(sale(1), owner, true), /Harga.*berubah/);
+  const over = sale(2, "DRAFT");
+  over.lines[0].price = 30000;
+  over.lines.push({ ...over.lines[0] });
+  await assert.rejects(service.createSale(over, owner, true), /Stok/);
   assert.equal(
     (await db.product.findUniqueOrThrow({ where: { id: product } })).stock,
     2,
   );
 });
 test("penerimaan stok menghitung biaya rata-rata dan mencatat pengeluaran", async () => {
-  const result = await service.receiveStock(
-    product,
-    { quantity: 2, cost: 40000, supplier: "Supplier uji", note: "" },
-    owner,
+  const before = await db.product.findUniqueOrThrow({ where: { id: product } });
+  const input = {
+    quantity: 2,
+    cost: 40000,
+    supplier: "Supplier uji",
+    note: "",
+    requestKey: randomUUID(),
+  };
+  await assert.rejects(
+    service.receiveStock(product, input, owner),
+    PriceReviewRequired,
+  );
+  assert.equal(
+    (await db.product.findUniqueOrThrow({ where: { id: product } })).stock,
+    before.stock,
+  );
+  const confirmed = {
+    ...input,
+    priceConfirmation: receiptPriceReview(before, input.cost)!.key,
+  };
+  const [result, retried] = await Promise.all(
+    [1, 2].map(() => service.receiveStock(product, confirmed, owner)),
+  );
+  assert.equal(result.stock, retried.stock);
+  await assert.rejects(
+    service.receiveStock(product, { ...confirmed, quantity: 1 }, owner),
+    /rincian berbeda/,
   );
   assert.equal(result.stock, 4);
   assert.equal(result.buyPrice, 30000);
@@ -227,6 +348,10 @@ test("NOTIFY diterima setelah commit, rollback tidak mengirim perubahan", async 
   let count = 0;
   listener.on("notification", () => count++);
   await service.moveProduct(product, "B-1", owner);
+  await assert.rejects(
+    service.moveProduct(product, " b-\u200b1 ", owner),
+    /Pilih lokasi yang berbeda/,
+  );
   await new Promise((resolve) => setTimeout(resolve, 100));
   assert.equal(count, 1);
   await assert.rejects(
@@ -249,6 +374,41 @@ test("constraint database menolak stok negatif", async () => {
   assert.equal(
     (await db.product.findUniqueOrThrow({ where: { id: product } })).stock,
     4,
+  );
+});
+test("ringkasan ruang kerja memuat katalog dan membaca riwayat hanya saat dibuka", async () => {
+  const detail = await service.snapshot("OWNER", owner);
+  const workspace = await service.snapshot("OWNER", owner, "workspace");
+  const item = detail.products.find((p) => p.id === product)!;
+  assert.ok(item.movements.length > 0);
+  assert.deepEqual(
+    workspace.products,
+    detail.products.map(({ movements, ...fields }) => {
+      assert.ok(Array.isArray(movements));
+      return fields;
+    }),
+  );
+  assert.deepEqual(workspace.cash, []);
+  assert.ok(workspace.mechanics.every((m) => m.wages.length === 0));
+  assert.deepEqual(workspace.cashSummary, detail.cashSummary);
+  assert.deepEqual(workspace.dailySales, detail.dailySales);
+  const history = await stockHistory(product, { page: "1" });
+  assert.deepEqual(
+    history.items.map((m) => m.id).sort(),
+    item.movements.map((m) => m.id).sort(),
+  );
+  const mechanicView = await service.snapshot(
+    "MECHANIC",
+    undefined,
+    "workspace",
+  );
+  assert.deepEqual(mechanicView.cashSummary, { balance: 0, cashBalance: 0 });
+  assert.deepEqual(mechanicView.sales, []);
+  assert.deepEqual(mechanicView.dailySales, []);
+  assert.ok(
+    mechanicView.products.every(
+      (p) => p.buyPrice === 0 && p.movements.length === 0,
+    ),
   );
 });
 test("snapshot menghitung seluruh nota di luar batas daftar dan menyaring akses montir", async () => {
@@ -307,7 +467,20 @@ test("buku kas pribadi menyaring baris, saldo, dan total dengan identitas kasir"
       cashier.id,
     );
     const ledger = await financeHistory({ from: today, to: today }, cashier.id);
+    const summary = await operationsReview({ id: cashier.id, role: "CASHIER" }, today);
+    assert.ok(!Array.isArray(summary));
+    assert.equal(summary.income, 17000);
+    assert.equal(summary.expense, 0);
+    assert.deepEqual(summary.flagged, []);
     const view = await service.snapshot("CASHIER", cashier.id);
+    const workspace = await service.snapshot(
+      "CASHIER",
+      cashier.id,
+      "workspace",
+    );
+    assert.deepEqual(workspace.cash, []);
+    assert.deepEqual(workspace.cashSummary, view.cashSummary);
+    assert.deepEqual(workspace.dailySales, []);
     assert.deepEqual(
       ledger.items.map((i) => i.id),
       [entry.id],
@@ -617,6 +790,9 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
              workshop_reporting.can_view('unknown@example.test') AS unknown,
              has_table_privilege('public."Sale"', 'SELECT') AS raw_sales,
              has_table_privilege('public."User"', 'SELECT') AS raw_accounts,
+             has_table_privilege('public."Product"', 'SELECT') AS raw_products,
+             has_table_privilege('workshop_reporting.inventory', 'SELECT') AS can_read_inventory,
+             has_table_privilege('workshop_reporting.inventory', 'UPDATE') AS can_edit_inventory,
              has_table_privilege('workshop_reporting.sales_hourly', 'UPDATE') AS can_edit`);
     assert.deepEqual(access, {
       owner: true,
@@ -626,6 +802,9 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
       unknown: false,
       raw_sales: false,
       raw_accounts: false,
+      raw_products: false,
+      can_read_inventory: true,
+      can_edit_inventory: false,
       can_edit: false,
     });
     const restrictedTotals = await client.query(
@@ -633,6 +812,18 @@ test("laporan Streamlit membaca KPI yang sama dengan Analisis dan membatasi pera
       [today],
     );
     assert.equal(restrictedTotals.rows[0].receipts, live.transactions);
+    const detailTotals = await client.query(
+      `SELECT count(DISTINCT sale_id)::int AS receipts, sum(units)::int AS units,
+              round(sum(revenue))::text AS revenue, round(sum(revenue - cogs))::text AS profit
+       FROM workshop_reporting.paid_item_lines WHERE day = $1`,
+      [today],
+    );
+    assert.deepEqual(detailTotals.rows[0], {
+      receipts: live.transactions,
+      units: live.units,
+      revenue: String(Math.round(live.revenue)),
+      profit: String(Math.round(live.grossProfit)),
+    });
   } finally {
     await client.query("ROLLBACK");
     await client.end();
@@ -771,8 +962,101 @@ test("worker FastAPI mengubah rekomendasi SKU menjadi notifikasi tanpa mengirim 
     await new Promise<void>((resolve) => server.close(() => resolve()));
   }
 });
+test("ringkasan stok memeriksa identitas hasil dan memisahkan SKU di luar cakupan AE", async (t) => {
+  const { createServer } = await import("node:http");
+  const { once } = await import("node:events");
+  const sku = "TEST-001";
+  const productFixture = {
+    sku: "SKU-UNSUPPORTED",
+    name: "Kategori lokal",
+    category: "Kategori baru",
+    location: "Uji",
+    buyPrice: 3000,
+    sellPrice: 5000,
+    stock: 0,
+    minStock: 5,
+    unit: "pcs",
+  };
+  await service.createProduct(productFixture, owner);
+  let unsupported = false,
+    wrongIdentity = false;
+  const paths: string[] = [];
+  const server = createServer(async (req, res) => {
+    paths.push(req.url ?? "");
+    let body = "";
+    for await (const chunk of req) body += chunk;
+    const input = JSON.parse(body);
+    const item = input.items?.[0] ?? input;
+    const expectedToken = "test-service-header";
+    if (req.headers.authorization !== "Bearer " + expectedToken) {
+      res.writeHead(401).end();
+      return;
+    }
+    if (unsupported && (input.items || item.kode_barang !== sku)) {
+      res.writeHead(422).end();
+      return;
+    }
+    const prediction = {
+      kode_barang: wrongIdentity ? "OTHER" : item.kode_barang,
+      minggu_target: item.tanggal_target,
+      jumlah_rekomendasi_beli: 2,
+      prediksi_permintaan_mingguan: 1,
+      model: "ae-uji",
+    };
+    res.setHeader("Content-Type", "application/json");
+    res.end(
+      JSON.stringify(
+        input.items
+          ? {
+              ringkasan: "Periksa stok oli.",
+              sumber_teks: "fallback",
+              items: [prediction],
+            }
+          : prediction,
+      ),
+    );
+  });
+  const oldUrl = process.env.MODEL_SERVICE_URL,
+    oldToken = process.env.MODEL_SERVICE_TOKEN;
+  t.after(async () => {
+    for (const [key, value] of Object.entries({
+      MODEL_SERVICE_URL: oldUrl,
+      MODEL_SERVICE_TOKEN: oldToken,
+    })) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const addr = server.address();
+  assert.ok(addr && typeof addr !== "string");
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1:" + addr.port;
+  process.env.MODEL_SERVICE_TOKEN = "test-service-header";
+  const result = await runStockModel({
+    prompt: "Ringkas stok",
+    productId: product,
+  });
+  assert.deepEqual(paths, ["/generate/stock-summary"]);
+  assert.match(result.answer, /Ringkasan otomatis/);
+  assert.equal(result.findings.length, 1);
+  wrongIdentity = true;
+  await assert.rejects(
+    runStockModel({ prompt: "Ringkas stok", productId: product }),
+    /berbeda/,
+  );
+  wrongIdentity = false;
+  unsupported = true;
+  const mixed = await runStockModel({ prompt: "Ringkas stok" });
+  assert.match(mixed.answer, /luar cakupan model/);
+  assert.match(mixed.answer, /menyarankan pembelian 2 unit/);
+  assert.equal(mixed.modelVersion, "ae-uji");
+  assert.equal(mixed.findings.length, 1);
+});
 test(
-  "Streamlit menampilkan pelunasan baru dari PostgreSQL",
+  "Streamlit menampilkan barang baru, nilai stok, dan pelunasan dari PostgreSQL",
   { skip: !process.env.STREAMLIT_PYTHON },
   async () => {
     const client = new Client({ connectionString: process.env.DATABASE_URL });
@@ -784,24 +1068,27 @@ test(
     } finally {
       await client.end();
     }
-    const metrics = () =>
+    const sku = "DS-LIVE-01";
+    const report = () =>
       JSON.parse(
         execFileSync(
           process.env.STREAMLIT_PYTHON!,
-          ["tests/streamlit_live.py"],
+          ["tests/streamlit_live.py", sku],
           { encoding: "utf8", timeout: 120000 },
         ),
       );
+    const initial = report();
+    assert.deepEqual(initial.rows, []);
     const item = await service.createProduct(
       {
-        sku: "DS-LIVE-01",
+        sku,
         name: "Barang demonstrasi DS",
         category: "Uji",
         location: "Rak C",
         stock: 5,
         minStock: 1,
-        buyPrice: 1000,
-        sellPrice: 3000,
+        buyPrice: 3000,
+        sellPrice: 5000,
         unit: "buah",
       },
       owner,
@@ -809,6 +1096,7 @@ test(
     const draft = await service.createSale(
       {
         ...sale(1, "DRAFT"),
+        discount: 600,
         lines: [
           {
             kind: "product",
@@ -821,24 +1109,103 @@ test(
       },
       owner,
     );
-    const before = metrics();
-    await service.paySale(draft.id, { method: "QRIS", tendered: 6000 }, owner);
-    const after = metrics();
+    const before = report();
+    assert.deepEqual(before.sales, initial.sales);
+    assert.deepEqual(before.combined, initial.combined);
+    assert.deepEqual(before.rows, [
+      {
+        SKU: sku,
+        "Nama barang": item.name,
+        Kategori: item.category,
+        Lokasi: item.location,
+        Stok: 5,
+        Satuan: item.unit,
+        "Batas minimum": 1,
+        Status: "Aman",
+        "Harga beli": "Rp3.000",
+        "Harga jual": "Rp5.000",
+        "Nilai stok": "Rp15.000",
+      },
+    ]);
     const value = (display: string) => Number(display.replace(/[^0-9]/g, ""));
-    assert.equal(value(after.Pendapatan) - value(before.Pendapatan), 6000);
+    const inventoryValue = (snapshot: typeof before) =>
+      value(snapshot.inventory["Nilai stok (harga beli)"]);
+    assert.equal(inventoryValue(before) - inventoryValue(initial), 15000);
     assert.equal(
-      Number(after["Transaksi lunas"]) - Number(before["Transaksi lunas"]),
+      Number(before.inventory["Jenis barang aktif"]) -
+        Number(initial.inventory["Jenis barang aktif"]),
+      1,
+    );
+    await service.paySale(draft.id, { method: "QRIS", tendered: 9400 }, owner);
+    const after = report();
+    assert.equal(inventoryValue(after) - inventoryValue(before), -6000);
+    assert.equal(after.rows[0].Stok, 3);
+    assert.equal(after.rows[0]["Nilai stok"], "Rp9.000");
+    assert.equal(
+      value(after.sales.Pendapatan) - value(before.sales.Pendapatan),
+      9400,
+    );
+    assert.equal(
+      Number(after.sales["Transaksi lunas"]) -
+        Number(before.sales["Transaksi lunas"]),
       1,
     );
     assert.equal(
-      Number(after["Unit terjual"]) - Number(before["Unit terjual"]),
+      Number(after.sales["Unit terjual"]) -
+        Number(before.sales["Unit terjual"]),
       2,
     );
+    assert.equal(
+      value(after.combined.Pendapatan) - value(before.combined.Pendapatan),
+      9400,
+    );
+    assert.equal(
+      value(after.combined["Jumlah nota"]) -
+        value(before.combined["Jumlah nota"]),
+      1,
+    );
+    assert.equal(value(after.filtered.Pendapatan), 9400);
+    assert.equal(value(after.filtered["Laba kotor"]), 3400);
+    assert.equal(value(after.filtered["Jumlah nota"]), 1);
+    assert.equal(value(after.filtered["Unit terjual"]), 2);
+
+    // Move this test receipt to the final second of the archive in Jakarta.
+    // It remains paid in PostgreSQL, but the combined dashboard now covers that date from the archive.
+    const paid = await db.sale.findUniqueOrThrow({
+      where: { id: draft.id },
+      select: { paidAt: true },
+    });
+    try {
+      await db.sale.update({
+        where: { id: draft.id },
+        data: { paidAt: new Date("2025-12-31T16:59:59Z") },
+      });
+      assert.deepEqual(report().combined, before.combined);
+    } finally {
+      await db.sale.update({
+        where: { id: draft.id },
+        data: { paidAt: paid.paidAt },
+      });
+    }
   },
 );
 test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async () => {
+  await assert.rejects(
+    service.closeCash(
+      { date: "2000-01-01", counted: 0, expectedCash: "0", notes: "Tanggal lama" },
+      owner,
+    ),
+    { status: 409, message: /Tanggal operasional berubah/ },
+  );
+  await assert.rejects(
+    service.closeCash(
+      { date: today, counted: 120000, expectedCash: "115000", notes: "Saldo lama" },
+      owner,
+    ),
+    { status: 409 },
+  );
   const close = await service.closeCash(
-    { date: today, counted: 120000, notes: "Uji penutupan" },
+    { date: today, counted: 120000, expectedCash: "120000", notes: "Uji penutupan" },
     owner,
   );
   assert.equal(close.expected, 120000);
@@ -847,7 +1214,7 @@ test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async ()
   await assert.rejects(
     service.receiveStock(
       product,
-      { quantity: 1, cost: 1000, supplier: "Uji" },
+      { quantity: 1, cost: 3000, supplier: "Uji" },
       owner,
     ),
     /ditutup/,
@@ -871,4 +1238,374 @@ test("tutup kas mengunci mutasi hari ini dan transaksi mundur tanggal", async ()
       .status,
     "PAID",
   );
+});
+
+test("kode aktif dan arsip tetap unik saat penambahan bersamaan atau pengeditan", async () => {
+  const input = {
+    sku: "KODE_ARSiP",
+    unit: "pcs",
+    name: "Barang uji kode",
+    category: "Uji",
+    location: "Rak C",
+    stock: 0,
+    minStock: 0,
+    buyPrice: 3000,
+    sellPrice: 5000,
+  };
+  const attempts = await Promise.allSettled([
+    service.createProduct(input, owner),
+    service.createProduct({ ...input, sku: input.sku.toLowerCase() }, owner),
+  ]);
+  const saved = attempts.find((attempt) => attempt.status === "fulfilled");
+  assert.ok(saved);
+  const conflict = attempts.find((attempt) => attempt.status === "rejected");
+  assert.equal(conflict?.reason.status, 409);
+  const item = saved.value;
+  await service.archiveProduct(item.id, owner);
+  const { codes, suggested } = await service.productCodes();
+  assert.ok(codes.includes("TEST-001"));
+  assert.ok(codes.includes(item.sku));
+  assert.ok(!(await service.productCodes(true)).codes.includes(suggested));
+  await assert.rejects(
+    service.createProduct({ ...input, sku: input.sku.toUpperCase() }, owner),
+    /Kode barang sudah digunakan/,
+  );
+  await assert.rejects(
+    service.updateProduct(product, { ...input, sku: item.sku }, owner),
+    /Kode barang sudah digunakan/,
+  );
+  const distinct = await service.createProduct(
+    { ...input, sku: "KODE-ARSIP" },
+    owner,
+  );
+  assert.equal(distinct.sku, "KODE-ARSIP");
+});
+
+test("harga katalog, identitas barang, dan persediaan Streamlit tetap konsisten saat simpan bersamaan", async () => {
+  const input = {
+    name: "  Baut   roda ",
+    category: "Roda",
+    unit: "pcs",
+    location: "Rak Uji",
+    stock: 0,
+    minStock: 0,
+    buyPrice: 3000,
+    sellPrice: 35000000,
+  };
+  const entries = [
+    { ...input, sku: "QA-CLEAN-A" },
+    { ...input, sku: "QA-CLEAN-B", name: "baut roda", location: "RAK UJI" },
+  ];
+  const results = await Promise.allSettled(
+    entries.map((entry) =>
+      service.createProduct(
+        { ...entry, priceConfirmation: catalogPriceReview(entry)!.key },
+        owner,
+      ),
+    ),
+  );
+  const created = results.filter((result) => result.status === "fulfilled");
+  assert.equal(created.length, 1);
+  const item = created[0].value;
+  assert.equal(item.needsReview, false);
+  for (const change of [
+    { buyPrice: 1 },
+    { sellPrice: 35000001 },
+    { name: "  " },
+    { needsReview: true },
+  ]) {
+    await assert.rejects(
+      db.product.update({ where: { id: item.id }, data: change }),
+    );
+  }
+  const rows = await db.$queryRaw<
+    Array<{ buy_price: number; sell_price: number }>
+  >`
+    SELECT buy_price, sell_price FROM workshop_reporting.inventory WHERE sku = ${item.sku}
+  `;
+  assert.deepEqual(rows, [{ buy_price: 3000, sell_price: 35000000 }]);
+});
+
+test("server menahan harga salah digit, memeriksa median dan menolak konfirmasi lama", async () => {
+  const base = {
+    sku: "QA-ZERO",
+    name: "Barang QA harga",
+    category: "QA Harga",
+    unit: "pcs",
+    location: "Rak QA",
+    buyPrice: 40000,
+    sellPrice: 50000,
+    stock: 2,
+    minStock: 1,
+  };
+  for (let i = 0; i < 5; i++) {
+    await service.createProduct(
+      { ...base, sku: `QA-PEER-${i}`, name: `Pembanding ${i}` },
+      owner,
+    );
+  }
+  const entered = { ...base, buyPrice: 400000, sellPrice: 500000 };
+  await assert.rejects(
+    service.createProduct(entered, owner),
+    (error) =>
+      error instanceof PriceReviewRequired &&
+      error.review.messages.some((message) =>
+        message.includes("median kategori"),
+      ),
+  );
+  assert.equal(await db.product.count({ where: { sku: base.sku } }), 0);
+  const created = await service.createProduct(
+    {
+      ...entered,
+      priceConfirmation: catalogPriceReview(entered, undefined, base)!.key,
+    },
+    owner,
+  );
+  assert.equal(created.sellPrice, 500000);
+  const lower = { ...entered, sellPrice: 50000 };
+  const oldConfirmation = catalogPriceReview(lower, created)!.key;
+  const adjusted = await service.updateProduct(
+    created.id,
+    { ...entered, sellPrice: 480000, expectedUpdatedAt: created.updatedAt.toISOString() },
+    owner,
+  );
+  await assert.rejects(
+    service.updateProduct(created.id, { ...entered, expectedUpdatedAt: new Date(0).toISOString() }, owner),
+    /Data barang berubah/,
+  );
+  await assert.rejects(
+    service.updateProduct(
+      created.id,
+      { ...lower, priceConfirmation: oldConfirmation },
+      owner,
+    ),
+    PriceReviewRequired,
+  );
+  assert.equal(
+    (await db.product.findUniqueOrThrow({ where: { id: created.id } }))
+      .sellPrice,
+    480000,
+  );
+  const discounted = await service.updateProduct(
+    created.id,
+    { ...lower, priceConfirmation: catalogPriceReview(lower, adjusted)!.key },
+    owner,
+  );
+  assert.equal(discounted.sellPrice, 50000);
+  await assert.rejects(
+    service.createProduct(
+      { ...entered, priceConfirmation: oldConfirmation },
+      owner,
+    ),
+    /Kode barang sudah digunakan/,
+  );
+});
+
+test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan target", async (t) => {
+  const insert = (sku: string, name: string, stock: number) =>
+    service.createProduct(
+      {
+        sku,
+        name,
+        category: "Oli",
+        unit: "pcs",
+        stock,
+        minStock: 0,
+        buyPrice: 3000,
+        sellPrice: 5000,
+        location: "Uji",
+      },
+      owner,
+    );
+  await insert("QA_SUB_01", "Oli Atlas 0.8", 90);
+  await insert("QA-SUB-02", "Oli Atlas 1.0", 80);
+  await insert("QA-BRAKE", "Rem cakram", 50);
+  await insert("QA-DIRECTION", "Rem cakram depan", 85);
+  const archived = await insert("QA_ARCH", "Oli Atlas 0.6", 0);
+  await service.archiveProduct(archived.id, owner);
+  for (let i = 0; i < 5; i++) await insert(`QA-LOW-${i}`, `Produk uji ${i}`, 0);
+  const previous = process.env.MODEL_SERVICE_URL;
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  const requests: { kode_barang: string; tanggal_target: string }[] = [];
+  t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: unknown, init: RequestInit) => {
+      const input = JSON.parse(String(init.body));
+      requests.push(input);
+      return Response.json({
+        ...input,
+        minggu_target: input.tanggal_target,
+        model: "AE-uji",
+        prediksi_permintaan_minggu_depan: 3,
+        probabilitas_laris: 0.5,
+        laris: true,
+      });
+    },
+  );
+  for (const prompt of [
+    "Berapa permintaan SKU:qa_sub_01 pekan ini?",
+    "Apakah Oli Atlas 0.8 laris pekan lalu?",
+    'Apa prediksi permintaan untuk "Atlas 0.8"?',
+  ]) {
+    const result = await runStockModel({ prompt });
+    assert.equal(result.modelVersion, "AE-uji");
+    assert.match(result.answer, /Oli Atlas 0\.8/);
+  }
+  assert.deepEqual(
+    requests.map((x) => x.kode_barang),
+    Array(3).fill("QA_SUB_01"),
+  );
+  assert.deepEqual(
+    requests.map((x) => x.tanggal_target),
+    [targetWeek(today), targetWeek(today, -1), targetWeek(today)],
+  );
+  const ambiguous = await runStockModel({
+    prompt: "Berapa permintaan oli Atlas?",
+  });
+  assert.match(ambiguous.answer, /QA_SUB_01/);
+  assert.match(ambiguous.answer, /QA-SUB-02/);
+  assert.doesNotMatch(ambiguous.answer, /QA_ARCH/);
+  for (const prompt of [
+    "Permintaan SKU QA_ARCH",
+    "Permintaan SKU QA_SUB_99",
+    'Permintaan "%"',
+    "Restok pekan lalu",
+    "Prediksi permintaan pekan depan",
+  ]) {
+    const result = await runStockModel({ prompt });
+    assert.equal(result.modelVersion, "katalog");
+    assert.deepEqual(result.findings, []);
+    if (prompt.endsWith("pekan depan"))
+      assert.ok(result.answer.includes(targetWeek(today, 1)));
+  }
+  assert.equal(requests.length, 3);
+  await runStockModel({
+    prompt: "Berapa prediksi permintaan barang pekan ini?",
+  });
+  assert.equal(requests.length, 8);
+  assert.ok(requests.slice(3).every((x) => x.kode_barang !== "QA_SUB_01"));
+  await runStockModel({ prompt: "Permintaan rem cakram depan pekan ini?" });
+  assert.equal(requests.at(-1)?.kode_barang, "QA-DIRECTION");
+
+  const actor = await db.user.findUniqueOrThrow({ where: { id: owner } });
+  const countBefore = requests.length;
+  const exact = await assistantRequest(actor, "Di rak mana SKU QA_SUB_01?");
+  assert.equal(exact.mode, "catalog");
+  assert.match(exact.answer, /Oli Atlas 0\.8\nUji · 90 pcs/);
+  assert.doesNotMatch(exact.answer, /3000|5000/);
+  const stock = await assistantRequest(actor, "Berapa stok oli Atlas?");
+  assert.match(stock.answer, /QA-SUB-02/);
+  assert.doesNotMatch(stock.answer, /QA_ARCH/);
+  assert.equal(requests.length, countBefore);
+  const previousVercel = process.env.VERCEL;
+  t.after(() => {
+    if (previousVercel === undefined) delete process.env.VERCEL;
+    else process.env.VERCEL = previousVercel;
+  });
+  process.env.VERCEL = "1";
+  const direct = await assistantRequest(
+    actor,
+    "Berapa permintaan SKU QA_SUB_01?",
+  );
+  assert.equal(direct.mode, "ai");
+  assert.equal(direct.jobId, undefined);
+  assert.match(direct.answer, /Oli Atlas 0\.8/);
+  assert.equal(requests.length, countBefore + 1);
+  delete process.env.VERCEL;
+  const queued = await assistantRequest(
+    actor,
+    "Berapa permintaan SKU QA_SUB_01?",
+  );
+  assert.equal(queued.mode, "queued");
+  assert.ok(queued.jobId);
+  assert.equal(await processModelJob(), true);
+  const completed = await assistantResult(owner, queued.jobId);
+  assert.equal(completed.status, "SUCCEEDED");
+  assert.match(
+    modelOutputSchema.parse(completed.output).answer,
+    /Oli Atlas 0\.8/,
+  );
+  assert.equal(requests.at(-1)?.kode_barang, "QA_SUB_01");
+  delete process.env.MODEL_SERVICE_URL;
+  const executable = process.env.MODEL_EXECUTABLE;
+  delete process.env.MODEL_EXECUTABLE;
+  try {
+    const offline = await assistantRequest(
+      actor,
+      "Berapa permintaan oli pekan ini?",
+    );
+    assert.equal(offline.mode, "fallback");
+    assert.match(offline.answer, /Model stok belum terhubung/);
+  } finally {
+    if (executable !== undefined) process.env.MODEL_EXECUTABLE = executable;
+  }
+});
+
+test("ringkasan membaca seluruh antrean dan saldo mutasi, dengan cakupan per peran", async () => {
+  const actor = { id: owner, role: "OWNER" } as const;
+  const summary = await operationsReview(actor);
+  assert.ok(!Array.isArray(summary));
+  assert.equal(summary.drafts, await db.sale.count({ where: { status: "DRAFT" } }));
+  assert.equal(summary.unpaid, await db.sale.count({ where: { status: "COMPLETED" } }));
+  assert.equal(summary.queue.length, Math.min(5, summary.drafts + summary.unpaid));
+  for (const item of summary.queue) assert.match(item.date, /^\d{4}-\d{2}-\d{2}$/);
+  const entries = await financeHistory({ from: today, to: today });
+  assert.equal(summary.income, entries.income);
+  assert.equal(summary.expense, entries.expense);
+  const stock = await operationsReview(actor, today, "stock");
+  assert.ok(Array.isArray(stock));
+  const signal = stock.find((row) => row.id === product);
+  assert.ok(signal);
+  assert.equal(signal.balance, signal.stock);
+  assert.equal(signal.mismatch, false);
+  await assert.rejects(operationsReview({ id: "staff", role: "MECHANIC" }), { status: 403 });
+  await assert.rejects(operationsReview({ id: "staff", role: "CASHIER" }, today, "stock"), { status: 403 });
+  await assert.rejects(operationsReview(actor, "1999-01-01"), { status: 400 });
+  await assert.rejects(operationsReview(actor, today, "unknown"), { status: 400 });
+});
+
+test("restok umum memprioritaskan kekurangan terhadap batas minimum", async (t) => {
+  const previous = process.env.MODEL_SERVICE_URL;
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1";
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  await service.createProduct(
+    {
+      sku: "QA-REORDER",
+      name: "Baut pengikat uji prioritas",
+      category: "Baut",
+      location: "Rak uji",
+      stock: 50,
+      minStock: 100,
+      unit: "pcs",
+      buyPrice: 3000,
+      sellPrice: 5000,
+    },
+    owner,
+  );
+  const requested: string[] = [];
+  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
+    const input = JSON.parse(String(init.body));
+    requested.push(input.kode_barang);
+    return Response.json({
+      kode_barang: input.kode_barang,
+      minggu_target: input.tanggal_target,
+      jumlah_rekomendasi_beli: 50,
+      prediksi_permintaan_mingguan: 1,
+      model: "ae-uji",
+    });
+  });
+  const result = await runStockModel({
+    prompt: "Barang apa yang perlu dipesan kembali?",
+  });
+  assert.equal(requested.length, 5);
+  assert.equal(requested[0], "QA-REORDER");
+  assert.match(result.answer, /maksimal 5 barang/);
 });

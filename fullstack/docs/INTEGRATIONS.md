@@ -2,27 +2,36 @@
 
 ## Model stok tim AI Engineer
 
-Jalankan implementasi FastAPI tim AE pada loopback atau jaringan privat Compose dengan nama layanan `ae-model`. Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:worker`. Endpoint yang diperlukan sesuai kontrak tim adalah sebagai berikut.
+Atur `MODEL_SERVICE_URL` pada server aplikasi dan worker. Pada satu mesin, gunakan loopback. Pada jaringan privat Compose, gunakan nama layanan `ae-model`. Untuk layanan AE terpisah, gunakan URL HTTPS serta nama host persis pada `MODEL_SERVICE_ALLOWED_HOST`. Jika gateway AE memeriksa token Bearer, simpan token yang sesuai pada `MODEL_SERVICE_TOKEN` di kedua layanan.
+
+Di Vercel, pertanyaan prediksi stok langsung diproses dalam permintaan web. Pada server biasa, jalankan `npm run model:worker` untuk antrean prediksi stok. Pemberitahuan prediktif otomatis saat stok berubah tetap memerlukan worker yang berjalan terpisah dari Vercel. Panduan asisten memakai koneksi HTTP langsung di kedua lingkungan.
 
 | Operasi                      | Kegunaan                                                                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| GET /health                  | Memeriksa `status`, `model_loaded` dan `genai_configured`.                                                                          |
+| GET /health                  | Memeriksa `status`, `model_loaded`, `genai_configured`, `intent_model_loaded`, dan `rag_loaded`. |
+| POST /assistant/chat         | Mengelompokkan pertanyaan panduan, mencari rujukan, dan menyusun jawaban. |
 | GET /model/info              | Melihat informasi versi dari layanan.                                                                                               |
 | POST /predict/demand         | Menghasilkan prediksi permintaan untuk pekan target.                                                                                |
 | POST /predict/laris          | Menghitung probabilitas laris untuk barang.                                                                                         |
 | POST /recommend/restock      | Menghasilkan rekomendasi pengadaan per barang.                                                                                      |
-| POST /generate/stock-summary | Kontrak opsional untuk ringkasan beberapa barang. Penggunaan penyedia generatif eksternal memerlukan keputusan tersendiri dari tim. |
-| POST /generate/key-insights | Menyusun paragraf dari angka agregat pada filter Analisis yang dipilih pemilik. |
+| POST /generate/stock-summary | Menjawab permintaan ringkasan stok dengan rekomendasi beberapa barang. Layanan AE menyediakan ringkasan otomatis saat Gemini tidak digunakan. |
+| POST /generate/key-insights | Ekstensi opsional untuk menyusun paragraf dari angka agregat pada filter Analisis. Aplikasi juga menyusun paragraf dari transaksi. |
 
 Di **Analisis > Kinerja bengkel > Key Insight**, pemilik langsung melihat ringkasan dari angka transaksi. Dengan memilih **Buat ringkasan dengan AI**, pemilik meminta server menghitung ulang periode, kategori, dan status yang dipilih. Server mengirim KPI, kategori, item, waktu ramai, dan pasangan pembelian ke layanan privat AE. Data pelanggan, nomor kendaraan, dan nomor nota tetap berada di sistem bengkel. Hasil hanya berlaku untuk filter dan versi data tersebut.
 
-Ketua menempatkan versi layanan AE yang menyediakan `POST /generate/key-insights` pada jaringan internal, mengisi `MODEL_SERVICE_URL` di server, lalu membuat ulang kontainer aplikasi. Commit fullstack `984170d` menambahkan pemanggil layanan. Implementasi FastAPI pasangannya terdapat pada commit tim `7655641`. Untuk memasang versi yang cocok, unduh `ae-engineer.zip` dari rilis fullstack atau ambil folder `ae-engineer` dari commit tersebut. Lihat [sumber layanan AE yang kompatibel](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/76556413413f5ce386a06cd38bb145e16f43e278/ae-engineer).
+Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak layanan AE](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/88150f8/ae-engineer)
+
+Di **Asisten bengkel**, pilih “Bagaimana menentukan jumlah restok?” atau ketik “Apa arti prediksi permintaan?”. Server mengirim pertanyaan baku sesuai topik beserta `top_k: 1`. Hanya jawaban dengan topik dan rujukan yang cocok yang ditampilkan. Label **AI · Panduan bengkel** menandai jawaban generatif. **Panduan bengkel** menandai kutipan layanan AE. **Panduan aplikasi** menandai bantuan lokal saat rujukan tidak sesuai atau layanan belum siap. Pertanyaan tentang lokasi dan stok aktual memakai katalog aktif PostgreSQL. Data arsip sintetis tidak dapat menggantikan jumlah stok berjalan.
+
+Di **Pengaturan > Koneksi layanan > Periksa koneksi**, pemilik dapat memeriksa waktu baca PostgreSQL, respons server Streamlit, dan kesiapan layanan AI. Pengalihan login Streamlit tampil sebagai **Belum terverifikasi**. Periksa akses dan laporan secara langsung di **Analisis**. Kesiapan model menurut `/health` tidak membuktikan bahwa kredensial Gemini masih berlaku. Uji pertanyaan panduan untuk melihat sumber jawaban sebenarnya.
 
 Dari folder `ae-engineer`, buat lingkungan Python terpisah, pasang dependensi dengan `python -m pip install -r requirements.txt`, lalu jalankan `python -m uvicorn api.main:app --host 127.0.0.1 --port 8000` untuk pengujian lokal. Gunakan `http://127.0.0.1:8000` jika Next.js dan AE berjalan pada mesin yang sama di luar Docker. Dalam Compose, layanan AE perlu mendengarkan pada antarmuka kontainernya dan satu jaringan privat dengan aplikasi dan worker. Gunakan nama layanan `ae-model` dan URL internal `http://ae-model:8000`. Tim AE mengelola pengaturan penyedia generatif pada layanan tersebut.
 
 Untuk memeriksa hasilnya, pilih periode yang berisi transaksi, buat ringkasan, lalu ubah kategori. Ringkasan baru harus mengikuti kategori yang dipilih. Respons `sumber_teks` menyatakan apakah layanan memakai Gemini atau ringkasan otomatis. Jika layanan terputus, pemilik tetap dapat membaca ringkasan angka dan mencoba kembali.
 
-Worker memproses perubahan stok untuk SKU yang berubah. Pertanyaan tentang stok menggunakan maksimal lima barang aktif dengan stok paling sedikit. Fitur dihitung dari unit pada nota lunas, dengan pekan Senin sampai Minggu dalam WIB. Delapan pekan lengkap disusun dari yang terlama. Pekan lengkap tanpa penjualan bernilai nol. Rata-rata historis dihitung sejak pekan penjualan pertama hingga pekan lengkap terakhir. Contoh kontrak dipakai sebagai asumsi pengadaan awal, dengan waktu tunggu satu pekan dan cakupan empat pekan.
+Worker memproses perubahan stok untuk SKU yang berubah. Pengguna dapat menanyakan SKU atau nama barang aktif, misalnya “Berapa permintaan SKU BRG-001 pekan ini?” Nama di antara tanda petik dapat memuat ukuran atau istilah khusus. Jika beberapa nama cocok, asisten menampilkan pilihan SKU. Untuk pertanyaan umum, model memeriksa maksimal lima barang aktif dengan stok paling sedikit.
+
+Model menggunakan penjualan dari nota lunas selama delapan pekan lengkap sebelum Senin awal pekan target, dalam WIB. Data disusun dari pekan terlama. Pekan lengkap tanpa penjualan bernilai nol. Rata-rata historis dihitung sejak pekan penjualan pertama hingga pekan lengkap terakhir. Permintaan dan peluang laris dapat dihitung untuk pekan ini atau pekan lalu dengan atribut katalog saat ini. Prediksi untuk pekan depan tersedia setelah penjualan pekan berjalan lengkap. Rekomendasi pengadaan memakai stok saat ini, waktu tunggu satu pekan, dan cakupan empat pekan.
 
 Hasil menyertakan identitas model dari layanan. SKU dan pekan respons diverifikasi sebelum penyimpanan. Temuan stok dikirim ke penerima melalui antrean dan lonceng. Pertanyaan mengenai gaji atau kas memakai data operasional sesuai peran. Bobot model, evaluasi eksperimen, dan layanan inferensi disediakan tim AI Engineer.
 
@@ -73,7 +82,7 @@ SMTP mengirim tautan pemulihan kata sandi. Konfigurasi dan perbedaan mode pengem
 
 ## Dashboard eksternal
 
-Pada halaman Analisis, tombol Dashboard Streamlit membuka dashboard tim di dalam dialog. Tautan tab baru tersedia untuk login terpisah atau browser yang membatasi cookie lintas situs. Pemilik dapat mengganti tujuan melalui Pengaturan sistem. Domain eksternal lain dibuka di tab baru. Koneksi PostgreSQL, izin pembaca dan konfigurasi OIDC ada pada [panduan Streamlit](STREAMLIT.md).
+Pada halaman Analisis, tombol Dashboard Streamlit membuka dashboard tim di dalam dialog. Tautan tab baru tersedia untuk login terpisah atau browser yang membatasi cookie lintas situs. Pemilik dapat mengganti tujuan melalui Pengaturan sistem. Domain eksternal lain dibuka di tab baru. Koneksi PostgreSQL, izin pembaca dan konfigurasi OIDC ada pada [panduan Streamlit](SERAH-TERIMA-STREAMLIT.md).
 
 ## Pembayaran
 

@@ -33,7 +33,7 @@ Jangan menimpa `.env` instalasi yang sudah digunakan. Isi variabel berikut:
 | `DATABASE_URL`        | Koneksi PostgreSQL, termasuk user, password, host, port, dan nama database                          |
 | `APP_URL`             | Origin aplikasi; `http://localhost:3000` untuk pengembangan, HTTPS untuk produksi                   |
 | `SEED_ADMIN_EMAIL`    | Email akun pemilik awal                                                                             |
-| `SEED_ADMIN_PASSWORD` | Kata sandi bootstrap minimal 12 karakter; perubahan kata sandi melalui aplikasi minimal 15 karakter |
+| `SEED_ADMIN_PASSWORD` | Frasa sandi akun pemilik awal, 15 hingga 128 karakter. Aturan yang sama berlaku saat mengganti kata sandi. |
 | `SEED_ADMIN_NAME`     | Nama akun pemilik                                                                                   |
 | `DEMO_DATA`           | `true` untuk fixture sintetis; `false` untuk instalasi operasional baru                             |
 

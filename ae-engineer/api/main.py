@@ -1,5 +1,8 @@
 """REST API FastAPI AI Bengkel Terus Jaya Motor.
+"""REST API FastAPI AI Bengkel Terus Jaya Motor.
 
+Jalankan dari root repository: uvicorn api.main:app --reload --port 8000
+Swagger UI: http://127.0.0.1:8000/docs
 Jalankan dari root repository: uvicorn api.main:app --reload --port 8000
 Swagger UI: http://127.0.0.1:8000/docs
 """
@@ -14,6 +17,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+try:
 try:
     from dotenv import load_dotenv
     load_dotenv()
@@ -52,8 +56,15 @@ def create_app(model_service: ModelService | None = None,
                intent_classifier: IntentClassifier | None = None,
                rag_service: RAGService | None = None,
                assistant_service: AssistantService | None = None) -> FastAPI:
+               generator: StockSummaryGenerator | None = None,
+               intent_classifier: IntentClassifier | None = None,
+               rag_service: RAGService | None = None,
+               assistant_service: AssistantService | None = None) -> FastAPI:
     svc = model_service or ModelService()
     gen = generator or StockSummaryGenerator()
+    intent_svc = intent_classifier or IntentClassifier()
+    rag_svc = rag_service or RAGService()
+    assistant = assistant_service or AssistantService(intent_svc, rag_svc)
     intent_svc = intent_classifier or IntentClassifier()
     rag_svc = rag_service or RAGService()
     assistant = assistant_service or AssistantService(intent_svc, rag_svc)
@@ -63,6 +74,15 @@ def create_app(model_service: ModelService | None = None,
         try:
             svc.load()
         except ModelNotLoaded as exc:
+            log.error("Model prediksi belum siap: %s", exc)
+        try:
+            intent_svc.load()
+        except IntentModelNotLoaded as exc:
+            log.error("Model intent belum siap: %s", exc)
+        try:
+            rag_svc.load()
+        except Exception as exc:  # knowledge base dapat dibangun ulang dari data/raw
+            log.exception("Knowledge base RAG gagal dimuat: %s", type(exc).__name__)
             log.error("Model prediksi belum siap: %s", exc)
         try:
             intent_svc.load()
@@ -86,14 +106,25 @@ def create_app(model_service: ModelService | None = None,
         version="2.0.0",
         openapi_tags=API_TAGS,
         contact={"name": "Tim AI Engineer A26-CS049"},
+        title="Bengkel Terus Jaya Motor — AI Engineering API",
+        summary="Prediksi persediaan, intent classification, RAG, dan asisten operasional bengkel.",
+        description=(
+            "REST API AI untuk Bengkel Terus Jaya Motor. Mencakup prediksi permintaan mingguan, "
+            "klasifikasi barang laris, rekomendasi restock, ringkasan Gemini, intent classification, "
+            "retrieval knowledge base, dan asisten percakapan terstruktur. "
+            "Data sumber proyek bersifat sintetis; saldo stok aktual harus berasal dari aplikasi/Firestore."
+        ),
+        version="2.0.0",
+        openapi_tags=API_TAGS,
+        contact={"name": "Tim AI Engineer A26-CS049"},
         lifespan=lifespan,
     )
     origins = [o.strip() for o in os.environ.get("ALLOWED_ORIGINS", "*").split(",") if o.strip()]
     app.add_middleware(CORSMiddleware, allow_origins=origins, allow_methods=["GET", "POST"], allow_headers=["*"])
     app.state.svc, app.state.gen = svc, gen
     app.state.intent_svc, app.state.rag_svc, app.state.assistant = intent_svc, rag_svc, assistant
+    app.state.intent_svc, app.state.rag_svc, app.state.assistant = intent_svc, rag_svc, assistant
 
-    # ------------------------- error handling seragam ------------------------- #
     def _err(status: int, code: str, message: str, details=None) -> JSONResponse:
         return JSONResponse(status_code=status,
                             content={"error": {"code": code, "message": message, "details": details}})
@@ -111,6 +142,10 @@ def create_app(model_service: ModelService | None = None,
     @app.exception_handler(ModelNotLoaded)
     async def _no_model(_: Request, exc: ModelNotLoaded):
         return _err(503, "MODEL_UNAVAILABLE", str(exc))
+
+    @app.exception_handler(IntentModelNotLoaded)
+    async def _no_intent(_: Request, exc: IntentModelNotLoaded):
+        return _err(503, "INTENT_MODEL_UNAVAILABLE", str(exc))
 
     @app.exception_handler(IntentModelNotLoaded)
     async def _no_intent(_: Request, exc: IntentModelNotLoaded):
@@ -135,7 +170,24 @@ def create_app(model_service: ModelService | None = None,
     # ------------------------------ sistem ------------------------------ #
     @app.get("/health", response_model=HealthResponse, tags=["sistem"],
              summary="Periksa status semua komponen AI")
+    def _check_assistant_ready() -> None:
+        if not intent_svc.loaded:
+            raise IntentModelNotLoaded("model intent belum dimuat; jalankan `python -m src.train_intent`")
+        if rag_svc.vectorizer is None or rag_svc.matrix is None:
+            raise HTTPException(503, "knowledge base RAG belum dimuat; periksa folder data/raw")
+
+    # ------------------------------ sistem ------------------------------ #
+    @app.get("/health", response_model=HealthResponse, tags=["sistem"],
+             summary="Periksa status semua komponen AI")
     def health():
+        ok_model, ok_intent, ok_rag = svc.loaded, intent_svc.loaded, rag_svc.vectorizer is not None
+        return HealthResponse(
+            status="ok" if (ok_model and ok_intent and ok_rag) else "degraded",
+            model_loaded=ok_model, genai_configured=gen.configured,
+            intent_model_loaded=ok_intent, rag_loaded=ok_rag,
+            detail=None if (ok_model and ok_intent and ok_rag) else
+            "Satu atau lebih komponen belum siap. Periksa artefak model dan knowledge base.",
+        )
         ok_model, ok_intent, ok_rag = svc.loaded, intent_svc.loaded, rag_svc.vectorizer is not None
         return HealthResponse(
             status="ok" if (ok_model and ok_intent and ok_rag) else "degraded",
@@ -146,6 +198,7 @@ def create_app(model_service: ModelService | None = None,
         )
 
     @app.get("/model/info", tags=["sistem"], summary="Lihat metadata model produksi")
+    @app.get("/model/info", tags=["sistem"], summary="Lihat metadata model produksi")
     def model_info():
         if not svc.loaded:
             raise ModelNotLoaded("model belum dimuat")
@@ -154,6 +207,9 @@ def create_app(model_service: ModelService | None = None,
                 "final_test_metrics_regression", "final_test_metrics_classification", "note")
         return {k: svc.meta[k] for k in keep if k in svc.meta}
 
+    # ------------------------------ prediksi ------------------------------ #
+    @app.post("/predict/demand", response_model=DemandResponse, tags=["prediksi"],
+              summary="Prediksi permintaan barang untuk satu minggu ke depan")
     # ------------------------------ prediksi ------------------------------ #
     @app.post("/predict/demand", response_model=DemandResponse, tags=["prediksi"],
               summary="Prediksi permintaan barang untuk satu minggu ke depan")
@@ -167,6 +223,8 @@ def create_app(model_service: ModelService | None = None,
 
     @app.post("/predict/laris", response_model=LarisResponse, tags=["prediksi"],
               summary="Prediksi probabilitas barang laris minggu depan")
+    @app.post("/predict/laris", response_model=LarisResponse, tags=["prediksi"],
+              summary="Prediksi probabilitas barang laris minggu depan")
     def predict_laris(item: ItemInput):
         _check_kategori(item)
         p, wk = svc.predict_laris(item)
@@ -175,6 +233,8 @@ def create_app(model_service: ModelService | None = None,
                              definisi_laris=svc.meta["target_classification"],
                              model=svc.meta["classification_model"])
 
+    @app.post("/recommend/restock", response_model=RestockResponse, tags=["rekomendasi"],
+              summary="Hitung status stok dan jumlah restock yang disarankan")
     @app.post("/recommend/restock", response_model=RestockResponse, tags=["rekomendasi"],
               summary="Hitung status stok dan jumlah restock yang disarankan")
     def recommend_restock(item: RestockInput):

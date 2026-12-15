@@ -1,4 +1,10 @@
-import { supportsStockQuestion } from "./stock-model";
+import {
+  catalogAnswer,
+  runStockModel,
+  stockSubject,
+  supportsStockQuestion,
+} from "./stock-model";
+import { answerGuide, guideFor } from "./assistant-guide";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { withRowActor } from "./row-access";
@@ -7,7 +13,16 @@ import { dayBounds, localDate, money } from "../lib/format";
 import type { User } from "../lib/types";
 
 /** Only allowed fields enter the model context. The model never receives DB credentials. */
-export async function assistantRequest(user: User, prompt: string) {
+export async function assistantRequest(
+  user: User,
+  prompt: string,
+): Promise<{
+  answer: string;
+  mode: string;
+  showStock?: boolean;
+  jobId?: string;
+  source?: string;
+}> {
   const showStock =
     /\b(?:di)?resto(?:k|ck)\b|\b(?:status|kondisi|ringkasan) stok\b/i.test(
       prompt,
@@ -16,10 +31,16 @@ export async function assistantRequest(user: User, prompt: string) {
       /habis|kosong|menipis|kritis|minimum|perhatian|perlu (?:dibeli|dipesan|diisi)/i.test(
         prompt,
       ));
+  const asksLocation =
+    /\b(?:rak|lokasi|letak|disimpan|tersimpan|diletakkan|ketersediaan|di ?mana)\b/i.test(
+      prompt,
+    );
   if (
     !showStock &&
+    !asksLocation &&
     !supportsStockQuestion(prompt) &&
-    !/stok|barang|bengkel|servis|montir|nota|jual|kas|oli|suku cadang|sparepart|bundling|rak|pengeluaran|pendapatan|pekerjaan|ongkos|gaji/i.test(
+    !guideFor(prompt, user.role) &&
+    !/stok|barang|bengkel|servis|montir|nota|jual|kas|oli|suku cadang|sparepart|bundling|rak|lokasi|pengeluaran|pendapatan|pekerjaan|ongkos|gaji/i.test(
       prompt,
     )
   )
@@ -35,7 +56,7 @@ export async function assistantRequest(user: User, prompt: string) {
   if (!actor) throw new AppError("Akun tidak aktif.", 403);
   if (
     actor.role === "MECHANIC" &&
-    /keuangan|laba|profit|omzet|pendapatan|pengeluaran|gaji (?:orang|montir lain)|ongkos (?:orang|montir lain)/i.test(
+    /keuangan|harga beli|modal|margin|laba|profit|omzet|pendapatan|pengeluaran|gaji (?:orang|montir lain)|ongkos (?:orang|montir lain)/i.test(
       prompt,
     )
   )
@@ -54,6 +75,41 @@ export async function assistantRequest(user: User, prompt: string) {
         "Laporan kinerja dan penggajian tersedia untuk pemilik. Saya dapat membantu Anda memeriksa nota, stok, dan kas pribadi.",
     };
   }
+  const guide = guideFor(prompt, actor.role);
+  if (guide) return answerGuide(guide);
+  if (
+    asksLocation ||
+    (/\b(?:stok|persediaan)\b/i.test(prompt) &&
+      (!showStock || stockSubject(prompt).text) &&
+      !/prediksi|laris|permintaan|rekomendasi|pesan|pengadaan|ringkas/i.test(
+        prompt,
+      ))
+  )
+    return { mode: "catalog", answer: await catalogAnswer(prompt) };
+
+  // Serverless deployments do not run the persistent worker. Keep data queries
+  // and the bounded HTTP request in the same invocation, without a polling job.
+  if (
+    process.env.VERCEL === "1" &&
+    process.env.MODEL_SERVICE_URL &&
+    supportsStockQuestion(prompt)
+  ) {
+    try {
+      const output = await runStockModel({ prompt, actor });
+      return {
+        mode: output.modelVersion === "katalog" ? "catalog" : "ai",
+        answer: output.answer,
+        showStock,
+      };
+    } catch {
+      return {
+        mode: "fallback",
+        answer:
+          "Prediksi belum tersedia. Periksa jumlah dan batas minimum di Stok & Lokasi sebelum memesan.",
+        showStock,
+      };
+    }
+  }
   const hasModel = Boolean(
     process.env.MODEL_EXECUTABLE ||
     (process.env.MODEL_SERVICE_URL && supportsStockQuestion(prompt)),
@@ -63,6 +119,12 @@ export async function assistantRequest(user: User, prompt: string) {
       mode: "fallback",
       showStock,
       answer: "Berikut kondisi stok berdasarkan pencatatan terakhir bengkel.",
+    };
+  if (!hasModel && supportsStockQuestion(prompt))
+    return {
+      mode: "fallback",
+      answer:
+        "Model stok belum terhubung. Anda dapat melihat jumlah barang dan batas minimum di Stok & Lokasi.",
     };
   if (
     !hasModel &&
@@ -75,7 +137,11 @@ export async function assistantRequest(user: User, prompt: string) {
     };
   const products = showStock
     ? await db.product.findMany({
-        where: { active: true, stock: { lte: db.product.fields.minStock } },
+        where: {
+          active: true,
+          needsReview: false,
+          stock: { lte: db.product.fields.minStock },
+        },
         select: { name: true, stock: true, minStock: true, location: true },
         orderBy: { stock: "asc" },
         take: 50,
@@ -186,7 +252,7 @@ export async function assistantRequest(user: User, prompt: string) {
     mode: "queued",
     showStock,
     jobId: job.id,
-    answer: "Pertanyaan sedang diproses oleh model lokal.",
+    answer: "Pertanyaan sedang diproses oleh layanan model.",
   };
 }
 export async function assistantResult(userId: string, id: string) {

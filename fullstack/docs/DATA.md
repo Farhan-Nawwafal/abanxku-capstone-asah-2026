@@ -2,9 +2,23 @@
 
 ## Dua sumber yang sengaja dipisahkan
 
-**Operasional aplikasi** berasal dari PostgreSQL dan selalu menjadi pilihan awal analisis. Nota lunas, snapshot harga/HPP, stok, pembelian dan pengeluaran berasal dari pencatatan aplikasi. Seed menyediakan 211 produk, 6 montir fiktif dan 6 nota simulasi untuk mempermudah demo; ini tidak membuktikan transaksi nyata UMKM.
+**Operasional aplikasi** berasal dari PostgreSQL dan selalu menjadi pilihan awal analisis. Nota lunas, snapshot harga/HPP, stok, pembelian dan pengeluaran berasal dari pencatatan aplikasi. Seed menyediakan 210 produk yang lolos validasi katalog, 6 montir fiktif, dan 6 nota simulasi. Sumber arsip memuat 211 produk. Harga beli Rp500 dan harga jual Rp1.000 pada satu produk sumber berada di bawah batas operasional.
 
 **Sintetis tim DS 2024–2025** adalah dataset arsip dari CSV/XLSX/notebook yang tersedia. Dataset disimpan terkurasi dalam `data/historical-analytics.json`; tidak ada nama pelanggan/email/kata sandi pada berkas tersebut. `data/demo-products.json` menyediakan katalog sintetis. Dataset sintetis terpisah dari database operasional.
+
+## Aturan katalog operasional
+
+Harga beli dan harga jual per unit barang serta harga beli per unit saat penerimaan stok harus berupa rupiah bulat dari **Rp3.000 sampai Rp35.000.000**, termasuk kedua batasnya. Batas atas adalah aturan operasional tim untuk entri barang. Nilai nota, diskon, pengeluaran, gaji, dan transaksi pada arsip memiliki makna tersendiri.
+
+Sebagai pembanding, persentil ke-99 pada 211 barang dalam katalog sintetis adalah Rp284.500 untuk harga beli dan Rp401.100 untuk harga jual. Perhitungan menggunakan interpolasi linear pada harga per unit di `data/demo-products.json`.
+
+Kode, nama barang, kategori, satuan, lokasi, stok awal, batas minimum, dan kedua harga wajib diisi saat membuat barang. Stok serta batas minimum boleh nol. Kode dinormalisasi dengan membuang spasi dan menggunakan huruf kapital. Kode dipakai sekali, termasuk setelah barang diarsipkan. Kombinasi nama barang, kategori, satuan, dan lokasi juga harus unik untuk barang aktif setelah spasi dan kapitalisasi dinormalisasi.
+
+Formulir menampilkan rincian sebelum penyimpanan. Untuk barang baru, sistem membandingkan harga beli dengan harga jual. Jika tersedia sedikitnya lima barang aktif yang lolos pemeriksaan pada kategori dan satuan yang sama, sistem juga membandingkan masing-masing harga dengan mediannya. Untuk perubahan harga barang yang sudah lolos pemeriksaan, acuan utamanya adalah harga tersimpan barang itu. Selisih delapan kali lipat atau lebih ke arah mana pun memerlukan konfirmasi. Harga jual di bawah harga beli juga memerlukan konfirmasi. Pada penerimaan stok, sistem membandingkan harga per unit dengan harga beli tersimpan dan menandai biaya yang melebihi harga jual.
+
+Jika harga jual tersimpan Rp50.000 dan formulir memuat Rp500.000, pengguna melihat kedua nominal sebelum menyimpan. Pengguna dapat kembali mengoreksi angka atau menyetujui harga baru setelah mencocokkannya dengan bukti harga. Server menghitung ulang perbandingan saat menulis. Harga yang melanggar batas tetap ditolak. Bila barang baru belum memiliki pembanding yang memadai, ringkasan nominal membantu pengguna memeriksanya secara manual.
+
+Saat meningkatkan versi, katalog lama yang bermasalah ditandai untuk dikoreksi Pemilik. POS, prediksi stok, dan laporan persediaan operasional hanya menggunakan entri yang sudah lolos pemeriksaan. Nilai pada nota yang sudah terbit serta arsip sintetis tetap dapat direkonsiliasi dengan sumbernya.
 
 ## Rekonsiliasi populasi historis
 

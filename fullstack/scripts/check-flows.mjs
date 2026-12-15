@@ -54,18 +54,54 @@ async function closeModal() {
   await page.getByRole("button", { name: "Tutup dialog", exact: true }).click();
 }
 try {
-  await page.goto(base + "/login");
-  await page.locator('input[type="email"]').fill(process.env.SEED_ADMIN_EMAIL);
-  await page
-    .locator('input[type="password"]')
-    .fill(process.env.SEED_ADMIN_PASSWORD);
-  await page.getByRole("button", { name: "Masuk ke bengkel" }).click();
+  const nextScript = (url) =>
+    url.pathname.startsWith("/_next/") && url.pathname.endsWith(".js");
+  let resumeScripts,
+    interceptedScripts = 0;
+  const gate = new Promise((resolve) => {
+    resumeScripts = resolve;
+  });
+  await page.route(nextScript, async (route) => {
+    interceptedScripts++;
+    await gate;
+    await route.continue();
+  });
+  const loginButton = page.getByRole("button", { name: "Masuk ke bengkel" });
+  const passwordInput = page.locator('input[type="password"]');
+  try {
+    const html = await page.goto(base + "/login", { waitUntil: "commit" });
+    await html.finished();
+    await expect.poll(() => interceptedScripts).toBeGreaterThan(0);
+    await expect(loginButton).toBeDisabled();
+    assert.equal(
+      await page.locator(".auth-form form").getAttribute("method"),
+      "post",
+    );
+    // Password managers can fill the DOM without dispatching an input event.
+    await page.locator('input[type="email"]').evaluate((input, email) => {
+      input.value = email;
+    }, process.env.SEED_ADMIN_EMAIL);
+    await passwordInput.fill(process.env.SEED_ADMIN_PASSWORD);
+    await passwordInput.press("Enter");
+    assert.equal(page.url(), base + "/login");
+  } finally {
+    resumeScripts();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+  await expect(loginButton).toBeEnabled();
+  const [login] = await Promise.all([
+    page.waitForResponse(
+      (response) => new URL(response.url()).pathname === "/api/auth/login",
+    ),
+    loginButton.click(),
+  ]);
+  assert.equal(login.status(), 200);
   await page.waitForURL("**/dashboard", { waitUntil: "commit" });
   const cookie = (await context.cookies()).find(
     (c) => c.name === "yonk_session",
   );
   assert.ok(cookie?.httpOnly && cookie.sameSite === "Lax");
-  pass("login UI dan cookie HttpOnly/SameSite");
+  pass("login dengan autofill sebelum hidrasi dan cookie HttpOnly/SameSite");
 
   const shortcuts = page.getByRole("region", { name: "Akses cepat" });
   await shortcuts.getByRole("button", { name: "Buka peta rak stok" }).click();
@@ -276,19 +312,199 @@ try {
     .getByRole("button", { name: "Tambah barang", exact: true })
     .click();
   const dialog = page.getByRole("dialog");
-  await dialog.getByLabel("Kode barang").fill("QA-001");
+  const codeSelect = dialog.getByRole("combobox", { name: /^Kode barang/ });
+  const catalog = (await api("snapshot")).body.products;
+  await expect(codeSelect).toBeEnabled();
+  const registeredCodes = (await api("products/codes")).body.codes;
+  assert.deepEqual(
+    await codeSelect
+      .locator("optgroup option")
+      .evaluateAll((list) => list.map((option) => option.value)),
+    registeredCodes,
+  );
+  const suggested = (
+    await codeSelect.locator("option:checked").innerText()
+  ).split(" ")[0];
+  assert.match(suggested, /^BRG-\d+$/);
+  assert.ok(!catalog.some((item) => item.sku === suggested));
+  let productPosts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname === "/api/products"
+    )
+      productPosts++;
+  });
+  await codeSelect.selectOption(catalog[0].sku);
+  await expect(
+    dialog.getByRole("button", { name: "Catat barang masuk" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Periksa barang" }),
+  ).toBeDisabled();
+  const receiveExisting = dialog.getByRole("button", {
+    name: "Catat barang masuk",
+  });
+  await receiveExisting.focus();
+  await page.keyboard.press("Enter");
+  await expect(
+    dialog.getByRole("heading", { name: "Catat barang masuk" }),
+  ).toBeVisible();
+  await expect(
+    dialog.getByRole("button", { name: "Tutup dialog" }),
+  ).toBeFocused();
+  await page.keyboard.press("Escape");
+  const addProduct = page.getByRole("button", {
+    name: "Tambah barang",
+    exact: true,
+  });
+  await expect(addProduct).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(codeSelect).toBeEnabled();
+  await codeSelect.selectOption(":custom");
+  await dialog.getByLabel("Kode barang baru").fill(" qa- 001 ");
+  await expect(dialog.getByLabel("Kode barang baru")).toHaveValue("QA-001");
   await dialog.getByLabel("Nama barang").fill("Oli pengujian UI");
-  await dialog.getByLabel("Kategori", { exact: true }).selectOption("__new");
+  await dialog
+    .getByLabel("Kategori", { exact: true })
+    .selectOption({ label: "Tambah kategori baru..." });
   await dialog.getByLabel("Nama kategori baru").fill("Perlengkapan uji");
   await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
-  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("35000");
   await dialog.getByLabel("Stok awal", { exact: false }).fill("10");
   await dialog.getByLabel("Batas minimum").fill("3");
   await dialog.getByLabel("Lokasi penyimpanan").fill("Rak QA-1");
+  const review = dialog.getByRole("button", { name: "Periksa barang" });
+  const reviewTitle = dialog.getByRole("heading", {
+    name: "Periksa data barang",
+  });
+  for (const [label, value] of [
+    ["Stok awal", "10"],
+    ["Batas minimum", "3"],
+    ["Harga beli / modal (Rp)", "20000"],
+    ["Harga jual (Rp)", "35000"],
+  ]) {
+    const field = dialog.getByLabel(label);
+    await field.fill("-1");
+    await review.click();
+    await expect(reviewTitle).toHaveCount(0);
+    assert.equal(
+      await field.evaluate((input) => input.validity.rangeUnderflow),
+      true,
+    );
+    await field.fill(value);
+  }
+  for (const label of ["Harga beli / modal (Rp)", "Harga jual (Rp)"]) {
+    const field = dialog.getByLabel(label);
+    for (const [invalid, flags] of [
+      ["", "valueMissing"],
+      ["2999", "rangeUnderflow"],
+      ["35000001", "rangeOverflow"],
+      ["35000.5", "stepMismatch"],
+    ]) {
+      await field.fill(invalid);
+      await review.click();
+      await expect(reviewTitle).toHaveCount(0);
+      assert.equal(
+        await field.evaluate((input, flag) => input.validity[flag], flags),
+        true,
+      );
+      await expect(field).toHaveAttribute("aria-invalid", "true");
+    }
+    await field.fill(label.startsWith("Harga beli") ? "3000" : "35000000");
+  }
+  await review.click();
+  await expect(dialog.getByText("Rp3.000", { exact: true })).toBeVisible();
+  await expect(dialog.getByText("Rp35.000.000", { exact: true })).toBeVisible();
+  const priceCheck = dialog.getByRole("checkbox", {
+    name: "Saya sudah memeriksa harga dan memastikan nominalnya benar.",
+  });
+  await expect(priceCheck).not.toBeChecked();
   await dialog
     .getByRole("button", { name: "Simpan barang", exact: true })
     .click();
+  assert.equal(productPosts, 0);
+  await priceCheck.check();
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("40000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("500000");
+  await review.click();
+  await expect(priceCheck).not.toBeChecked();
+  await expect(dialog.getByText(/Harga jual Rp500.000 mencapai/)).toBeVisible();
+  await dialog
+    .getByRole("button", { name: "Simpan barang", exact: true })
+    .click();
+  assert.equal(productPosts, 0);
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("35000");
+  await review.click();
+  await expect(reviewTitle).toBeVisible();
+  for (const expected of [
+    "QA-001",
+    "Oli pengujian UI",
+    "Perlengkapan uji",
+    "Rak QA-1",
+  ]) {
+    await expect(
+      dialog.getByText(expected, { exact: false }).last(),
+    ).toBeVisible();
+  }
+  const reviewValue = (label) =>
+    dialog.locator("dl > div").filter({ hasText: label }).locator("dd");
+  for (const [label, value] of [
+    ["Harga beli per satuan", "Rp20.000"],
+    ["Harga jual per satuan", "Rp35.000"],
+    ["Stok awal", "10 pcs"],
+    ["Batas minimum", "3 pcs"],
+  ]) {
+    await expect(reviewValue(label)).toHaveText(value);
+  }
+  assert.equal(productPosts, 0);
+  for (const width of [320, 1440]) {
+    await page.setViewportSize({ width, height: width === 320 ? 740 : 1000 });
+    assert.ok(
+      await dialog.evaluate((el) => {
+        const bounds = el.getBoundingClientRect();
+        const body = el.querySelector(".modal-body");
+        return (
+          bounds.left >= 0 &&
+          bounds.right <= innerWidth &&
+          body.scrollWidth <= body.clientWidth + 1
+        );
+      }),
+      `Review barang melebihi lebar ${width}px`,
+    );
+    await dialog
+      .getByRole("button", { name: "Simpan barang" })
+      .scrollIntoViewIfNeeded();
+    await expect(
+      dialog.getByRole("button", { name: "Simpan barang" }),
+    ).toBeInViewport();
+  }
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await expect(dialog.getByLabel("Kode barang baru")).toHaveValue("QA-001");
+  await expect(dialog.getByLabel("Nama kategori baru")).toHaveValue(
+    "Perlengkapan uji",
+  );
+  await expect(dialog.getByLabel("Harga beli / modal (Rp)")).toHaveValue(
+    "20000",
+  );
+  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await review.click();
+  await expect(reviewTitle).toBeVisible();
+  await expect(reviewValue("Harga jual per satuan")).toHaveText("Rp30.000");
+  assert.equal(productPosts, 0);
+  await dialog
+    .getByRole("button", { name: "Simpan barang", exact: true })
+    .dblclick();
   await expect(dialog).toHaveCount(0);
+  assert.equal(productPosts, 1);
+  const created = (await api("snapshot")).body.products.filter(
+    (p) => p.sku === "QA-001",
+  );
+  assert.equal(created.length, 1);
+  assert.equal(created[0].sellPrice, 30000);
   await page
     .getByRole("button", { name: "Tambah barang", exact: true })
     .click();
@@ -297,22 +513,74 @@ try {
       .getByLabel("Kategori", { exact: true })
       .getByRole("option", { name: "Perlengkapan uji", exact: true }),
   ).toHaveCount(1);
+  await dialog.getByLabel("Nama barang").fill("  OLI  pengujian UI ");
+  await dialog
+    .getByLabel("Kategori", { exact: true })
+    .selectOption("Perlengkapan uji");
+  await dialog.getByLabel("Lokasi penyimpanan").fill("  rak   QA-1 ");
+  await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
+  await dialog.getByLabel("Harga jual (Rp)").fill("30000");
+  await review.click();
+  await expect(
+    dialog.getByText(/sudah terdaftar dengan kode QA-001/),
+  ).toBeVisible();
+  await expect(reviewTitle).toHaveCount(0);
+  assert.equal(productPosts, 1);
   await dialog.getByRole("button", { name: "Batal", exact: true }).click();
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
   await page.locator(".master-row").first().click();
   await page.getByRole("button", { name: "Barang masuk", exact: true }).click();
   await dialog.getByLabel("Jumlah diterima").fill("2");
-  await dialog.getByLabel("Harga beli per unit (Rp)").fill("20000");
   await dialog.getByLabel("Supplier").fill("Supplier uji");
+  let receipts = 0;
+  page.on("request", (request) => {
+    if (
+      request.method() === "POST" &&
+      new URL(request.url()).pathname.endsWith("/receive")
+    )
+      receipts++;
+  });
+  const cost = dialog.getByLabel("Harga beli per unit (Rp)");
+  const inspectReceipt = dialog.getByRole("button", {
+    name: "Periksa penerimaan",
+    exact: true,
+  });
+  for (const invalid of ["", "-1", "2999", "35000001"]) {
+    await cost.fill(invalid);
+    await inspectReceipt.click();
+    await expect(
+      dialog.getByRole("heading", { name: "Periksa penerimaan barang" }),
+    ).toHaveCount(0);
+    await expect(cost).toHaveAttribute("aria-invalid", "true");
+  }
+  await cost.fill("200000");
+  await inspectReceipt.click();
+  await expect(priceCheck).not.toBeChecked();
+  await dialog
+    .getByRole("button", { name: "Catat barang masuk", exact: true })
+    .click();
+  assert.equal(receipts, 0);
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await cost.fill("20000");
+  await inspectReceipt.click();
+  await expect(reviewValue("Total pembelian")).toHaveText("Rp40.000");
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await expect(cost).toHaveValue("20000");
+  await expect(dialog.getByLabel("Supplier")).toHaveValue("Supplier uji");
+  await inspectReceipt.click();
+  assert.equal(receipts, 0);
   await dialog
     .getByRole("button", { name: "Catat barang masuk", exact: true })
     .click();
   await expect(dialog).toHaveCount(0);
+  assert.equal(receipts, 1);
   const product = (await api("snapshot")).body.products.find(
     (p) => p.sku === "QA-001",
   );
   assert.equal(product.stock, 12);
-  pass("form tambah barang dan penerimaan memperbarui stok/kas");
+  pass(
+    "kode terpakai, nilai negatif, pemeriksaan rupiah, koreksi, simpan sekali dan penerimaan stok",
+  );
 
   {
     const cashier = await browser.newContext({ reducedMotion: "reduce" });
@@ -334,6 +602,9 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     const dialog = page.getByRole("dialog");
     await page.goto(base + "/kasir?buat=1");
+    await page.getByLabel("Cari barang untuk nota").waitFor();
+    await page.keyboard.press("F2");
+    await expect(page.getByLabel("Cari barang untuk nota")).toBeFocused();
     await page.getByLabel("Cari barang untuk nota").fill("QA-001");
     await page
       .getByRole("button", {
@@ -344,6 +615,12 @@ try {
     await page
       .getByLabel("Nama pelanggan", { exact: true })
       .fill("Pelanggan pengujian UI");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.reload();
+    await expect(
+      page.getByLabel("Nama pelanggan", { exact: true }),
+    ).toHaveValue("Pelanggan pengujian UI");
+    await expect(page.locator(".cart-line")).toHaveCount(1);
     await page
       .getByRole("button", { name: "Tambah jasa", exact: true })
       .click();
@@ -395,10 +672,29 @@ try {
     await dialog.getByLabel("Montir bertugas").selectOption(assigned.id);
     await dialog.getByLabel("Nama pekerjaan").fill("Servis pengujian UI");
     await dialog.getByRole("button", { name: "Tambahkan jasa" }).click();
+    // Let the database commit, then lose the HTTP response. Only the lookup
+    // should be retried. A duplicate POST would dispatch the job twice.
+    let submitted = 0;
+    await page.route("**/api/sales", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      submitted++;
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      await route.abort("connectionreset");
+    });
+    const recovered = page.waitForResponse(
+      "**/api/sales/confirmation?requestKey=*",
+    );
     await page
       .getByRole("button", { name: "Kirim pekerjaan ke montir" })
       .click();
+    assert.equal((await recovered).status(), 200);
     await page.waitForURL("**/kasir?nota=*");
+    assert.equal(submitted, 1);
+    await page.unroute("**/api/sales");
+    pass(
+      "Draf pulih setelah muat ulang dan status dikonfirmasi tanpa transaksi kedua",
+    );
     await expect(
       page.getByRole("button", { name: "Bayar nota" }),
     ).toBeDisabled();
@@ -435,7 +731,20 @@ try {
     await worker.close();
     await page.getByRole("button", { name: "Bayar nota", exact: true }).click();
     await dialog.getByLabel("Uang diterima (Rp)").fill("100000");
+    await page.route(
+      "**/api/sales/*/pay",
+      async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    const recoveredPayment = page.waitForResponse(
+      "**/api/sales/confirmation?saleId=*",
+    );
     await dialog.getByRole("button", { name: /Selesaikan pembayaran/ }).click();
+    assert.equal((await recoveredPayment).status(), 200);
     await expect(dialog).toContainText("Pembayaran berhasil");
     await expect(dialog.locator(".receipt-status")).toHaveText("LUNAS");
     await expect(dialog.locator(".receipt")).not.toContainText(/Rp\s+\d/);
@@ -516,11 +825,6 @@ try {
   await expect(page.locator(".analytics-kpi strong").first()).toContainText(
     "4.637.507.712",
   );
-  await page.screenshot({
-    path: "docs/previews/analisis-historis.png",
-    fullPage: true,
-    caret: "initial",
-  });
   pass("enam KPI historis tetap sesuai populasi DS");
 
   await page

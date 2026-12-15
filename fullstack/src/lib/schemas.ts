@@ -32,25 +32,102 @@ export const registerSchema = loginSchema.extend({
   password: newPasswordSchema,
   role: z.enum(["CASHIER", "MECHANIC"]),
 });
+export const MIN_PRODUCT_PRICE = 3_000;
+export const MAX_PRODUCT_PRICE = 35_000_000;
+
+export function normalizeProductSku(value: string) {
+  return value.replace(/\s+/gu, "").toUpperCase();
+}
+
+export function availableProductCode(codes: string[]) {
+  const used = new Set(codes.map(normalizeProductSku));
+  for (let serial = 1; ; serial++) {
+    const candidate = `BRG-${String(serial).padStart(3, "0")}`;
+    if (!used.has(candidate)) return candidate;
+  }
+}
+
+// Pasted labels can contain invisible formatting characters. Normalize before
+// both validation and duplicate checks so the reviewed and saved text agree.
+const cleanText = (value: string) =>
+  value
+    .replace(/\p{White_Space}/gu, " ")
+    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cc}]/gu, "")
+    .normalize("NFC")
+    .trim()
+    .replace(/ +/g, " ");
+export const catalogTextKey = (value: string) => cleanText(value).toLowerCase();
+const catalogText = (max: number) =>
+  z.string().transform(cleanText).pipe(text(max));
+
+type ProductIdentity = {
+  name: string;
+  category: string;
+  unit: string;
+  location: string;
+};
+export function productIdentityKey(product: ProductIdentity) {
+  return JSON.stringify(
+    [product.name, product.category, product.unit, product.location].map(
+      catalogTextKey,
+    ),
+  );
+}
+
+function productInteger(label: string, maximum: number, minimum = 0) {
+  const message = `${label} harus berupa bilangan bulat dari ${minimum.toLocaleString("id-ID")} sampai ${maximum.toLocaleString("id-ID")}.`;
+  return z
+    .union([z.number(), z.string().trim().regex(/^\d+$/, message)], {
+      error: message,
+    })
+    .pipe(
+      z.coerce
+        .number<string | number>()
+        .int(message)
+        .min(minimum, message)
+        .max(maximum, message),
+    );
+}
+export const productLimits = {
+  price: MAX_PRODUCT_PRICE,
+  initialStock: 1_000_000,
+  minimum: 100_000,
+};
 export const productSchema = z.object({
-  sku: text(40).regex(
-    /^[a-zA-Z0-9_-]+$/,
-    "Kode hanya huruf, angka, garis bawah, dan tanda hubung.",
-  ),
-  name: text(),
-  category: text(60),
-  location: text(60),
-  buyPrice: amount,
-  sellPrice: amount,
-  stock: z.coerce.number().int().min(0).max(1_000_000),
-  minStock: z.coerce.number().int().min(0).max(100000),
-  unit: text(16).default("pcs"),
+  priceConfirmation: z.string().max(2000).optional(),
+  sku: z
+    .string()
+    .transform(normalizeProductSku)
+    .pipe(
+      text(40).regex(
+        /^[A-Z0-9_-]+$/,
+        "Kode hanya boleh mengandung huruf, angka, garis bawah, dan tanda hubung.",
+      ),
+    ),
+  name: catalogText(120),
+  category: catalogText(60),
+  location: catalogText(60),
+  buyPrice: productInteger("Harga beli", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
+  sellPrice: productInteger("Harga jual", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
+  stock: productInteger("Stok awal", productLimits.initialStock),
+  minStock: productInteger("Batas minimum", productLimits.minimum),
+  unit: catalogText(16),
+});
+// Receipts can bring existing stock above the limit for a single opening entry.
+export const editProductSchema = productSchema.extend({
+  stock: productInteger("Stok saat ini", 2_147_483_647),
 });
 export const movementSchema = z.object({
+  priceConfirmation: z.string().max(2000).optional(),
+  requestKey: z.uuid().optional(),
   date: dateSchema.optional(),
-  quantity: z.coerce.number().int().min(1).max(100000),
-  cost: amount,
-  supplier: text(),
+  quantity: productInteger("Jumlah yang diterima", 100_000, 1),
+  cost: productInteger(
+    "Harga beli per unit",
+    MAX_PRODUCT_PRICE,
+    MIN_PRODUCT_PRICE,
+  ),
+  supplier: catalogText(120),
   note: z.string().trim().max(300).default(""),
 });
 export const saleSchema = z.object({

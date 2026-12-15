@@ -1,6 +1,6 @@
 "use client";
 import Image from "next/image";
-import { useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 
 const subscribe = () => () => {};
 const clientReady = () => true;
@@ -20,7 +20,7 @@ export function SplashScreen() {
           alt=""
           width={500}
           height={500}
-          sizes="(max-width: 640px) 64vw, 450px"
+          unoptimized
           preload
         />
         <span className="splash-lens" />
@@ -39,13 +39,29 @@ export function SplashScreen() {
 /** The server and hydration snapshot agree; no artificial loading timeout. */
 export function StartupSplash() {
   const ready = useSyncExternalStore(subscribe, clientReady, serverReady);
+  const overlay = useRef<HTMLDivElement>(null);
+  const [dismissed, setDismissed] = useState(false);
+
+  useEffect(() => {
+    if (!ready || !overlay.current) return;
+    let active = true;
+    // Wait only for the overlay fade. Its decorative children animate indefinitely.
+    const fade = overlay.current.getAnimations().map((animation) => animation.finished);
+    void Promise.allSettled(fade).then(() => {
+      if (active) setDismissed(true);
+    });
+    return () => { active = false; };
+  }, [ready]);
+
   return (
     <>
       <div
+        ref={overlay}
         className={`startup-splash${ready ? " is-ready" : ""}`}
         aria-hidden="true"
+        hidden={dismissed}
       >
-        <SplashScreen />
+        {!dismissed && <SplashScreen />}
       </div>
       <noscript>
         <style>{".startup-splash { display: none; }"}</style>

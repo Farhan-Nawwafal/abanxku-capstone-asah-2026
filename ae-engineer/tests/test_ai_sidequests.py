@@ -149,4 +149,3 @@ def test_new_api_routes_and_openapi_docs(tmp_path):
         assert "/rag/search" in schema["paths"]
         assert "/assistant/chat" in schema["paths"]
         assert schema["info"]["version"] == "2.0.0"
-

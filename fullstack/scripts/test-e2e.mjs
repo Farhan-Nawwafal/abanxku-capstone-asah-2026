@@ -80,6 +80,7 @@ try {
   } else {
     const securityOnly = process.argv.includes("--security-only");
     if (!process.argv.includes("--panels-only") && !securityOnly) {
+      run(["scripts/check-workspace-tools.mjs"]);
       run(["scripts/check-flows.mjs"]);
       run(["scripts/check-secondary-flows.mjs"]);
       run(["scripts/check-design-revision.mjs"]);

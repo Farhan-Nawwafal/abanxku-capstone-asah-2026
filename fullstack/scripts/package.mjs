@@ -1,11 +1,27 @@
 import { spawnSync } from "node:child_process";
-const result = spawnSync(
-  process.platform === "win32" ? "python" : "python3",
-  ["scripts/package.py"],
-  { stdio: "inherit" },
-);
-if (result.error)
-  console.error(
-    "Pengemasan membutuhkan Python 3. Instal Python atau gunakan git archive untuk ZIP kode.",
+const commands =
+  process.platform === "win32"
+    ? [["py", "-3"], ["python"]]
+    : [["python3"], ["python"]];
+for (const [command, ...flags] of commands) {
+  const probe = spawnSync(
+    command,
+    [...flags, "-c", "import sys; sys.exit(sys.version_info < (3, 9))"],
+    {
+      stdio: "ignore",
+      windowsHide: true,
+    },
   );
-process.exit(result.status ?? 1);
+  if (probe.status !== 0) continue;
+  const run = spawnSync(
+    command,
+    [...flags, "scripts/package.py", ...process.argv.slice(2)],
+    {
+      stdio: "inherit",
+      windowsHide: true,
+    },
+  );
+  process.exit(run.status ?? 1);
+}
+console.error("Pengemasan memerlukan Python 3.9 atau lebih baru.");
+process.exit(1);

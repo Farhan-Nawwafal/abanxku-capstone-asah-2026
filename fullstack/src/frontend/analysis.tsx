@@ -1,7 +1,15 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { PeriodComparison } from "./period-comparison";
+import { LoadingRows } from "./loading-rows";
+import { useReadPool } from "./workspace-queries";
 import Link from "next/link";
-import { useSearchParams } from "next/navigation";
+import {
+  archiveEnd,
+  archiveOverlap,
+  archiveStart,
+  type AnalysisSelection,
+} from "@/lib/streamlit";
 import {
   ResponsiveContainer,
   BarChart,
@@ -198,36 +206,59 @@ function subscribeMotion(callback: () => void) {
   query.addEventListener("change", callback);
   return () => query.removeEventListener("change", callback);
 }
-export function Analysis() {
+export function Analysis({
+  selection,
+  onChange,
+}: {
+  selection: AnalysisSelection;
+  onChange: (next: AnalysisSelection) => void;
+}) {
   const reducedMotion = useSyncExternalStore(
     subscribeMotion,
     () => window.matchMedia("(prefers-reduced-motion: reduce)").matches,
     () => true,
   );
   const { data, open, revision, syncStatus } = useWorkshop();
-  const startTab = useSearchParams().get("tab");
-  const [tab, setTab] = useState(
-    startTab === "restock" || startTab === "bundling"
-      ? startTab
-      : "performance",
-  );
-  const [source, setSource] = useState("live");
-  const [from, setFrom] = useState(data.today.slice(0, 7) + "-01");
-  const [to, setTo] = useState(data.today);
-  const [category, setCategory] = useState("");
-  const [status, setStatus] = useState("all");
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
+  const { tab, source, from, to, category, status } = selection;
+  const pool = useReadPool();
   const [version, setVersion] = useState(0);
   const liveRevision = source === "live" ? revision : 0;
-  const [updatedAt, setUpdatedAt] = useState("");
+  const needsReport = tab !== "restock";
+  const query = new URLSearchParams({
+    source,
+    from,
+    to,
+    category,
+    status,
+  }).toString();
+  const [report, setReport] = useState<{
+    query: string;
+    version: number;
+    data?: Analytics;
+    updatedAt?: string;
+    error?: string;
+  }>();
+  const current = report?.query === query ? report : undefined;
+  const updatedAt = needsReport && current?.updatedAt;
+  // A live event may refresh the same figures. Only manual reloads and
+  // changes to the selected period or filters should interrupt the display.
+  const busy = needsReport && current?.version !== version;
+  const error = busy ? "" : (current?.error ?? "");
+  // Keep the chart layout while filters change, without mixing archive and live data.
+  const analytics =
+    current?.data ??
+    (busy && report?.data?.source === source ? report.data : undefined);
+  const overlap = archiveOverlap(from, to);
+  const outsideArchive =
+    source === "historical" && (from < archiveStart || to > archiveEnd);
   const filterError =
     !from || !to
       ? "Lengkapi tanggal awal dan akhir."
       : from > to
-        ? "Tanggal akhir harus setelah tanggal awal."
-        : "";
+        ? "Tanggal akhir tidak boleh mendahului tanggal awal."
+        : outsideArchive
+          ? "Arsip tersedia dari 1 Januari 2024 sampai 31 Desember 2025. Pilih tanggal dalam periode tersebut."
+          : "";
 
   type InsightResult = {
     paragraf: string;
@@ -258,32 +289,36 @@ export function Analysis() {
   const shownInsight = insight?.key === filterKey ? insight : null;
 
   useEffect(() => {
+    if (filterError || !needsReport) return;
     let active = true;
+    const request = pool.acquire<Analytics>(
+      "analytics?" + query,
+      liveRevision,
+      version > 0,
+    );
     async function load() {
-      setBusy(true);
-      setError("");
       try {
-        const q = new URLSearchParams({ source, from, to, category, status });
-        const result = await api<Analytics>(`analytics?${q}`);
+        const data = await request.promise;
         if (active) {
-          setAnalytics(result);
-          setUpdatedAt(
-            new Date().toLocaleTimeString("id-ID", {
+          setReport({
+            data,
+            query,
+            version,
+            updatedAt: new Date().toLocaleTimeString("id-ID", {
               timeZone: "Asia/Jakarta",
             }),
-          );
+          });
         }
       } catch (e) {
-        if (active) setError((e as Error).message);
-      } finally {
-        if (active) setBusy(false);
+        if (active) setReport({ query, version, error: (e as Error).message });
       }
     }
-    if (from && to && from <= to) void load();
+    void load();
     return () => {
       active = false;
+      request.release();
     };
-  }, [source, from, to, category, status, version, liveRevision]);
+  }, [pool, query, version, liveRevision, filterError, needsReport]);
   return (
     <>
       <p className="small muted mb-4" role="status">
@@ -302,7 +337,7 @@ export function Analysis() {
             <button
               key={id}
               className={tab === id ? "active" : ""}
-              onClick={() => setTab(id)}
+              onClick={() => onChange({ ...selection, tab: id })}
             >
               {label}
             </button>
@@ -323,39 +358,58 @@ export function Analysis() {
                 value={source}
                 onChange={(e) => {
                   const next = e.target.value;
-                  setSource(next);
-                  setFrom(
-                    next === "historical"
-                      ? "2024-01-01"
-                      : data.today.slice(0, 7) + "-01",
-                  );
-                  setTo(next === "historical" ? "2025-12-31" : data.today);
-                  setCategory("");
-                  setStatus("all");
+                  onChange({
+                    ...selection,
+                    source: next,
+                    from:
+                      next === "historical"
+                        ? (overlap?.from ?? archiveStart)
+                        : data.today.slice(0, 7) + "-01",
+                    to:
+                      next === "historical"
+                        ? (overlap?.to ?? archiveEnd)
+                        : data.today,
+                    category: "",
+                    status: "all",
+                  });
                 }}
               >
-                <option value="historical">Sintetis tim DS · 2024–2025</option>
+                <option value="historical">Arsip penjualan · 2024–2025</option>
                 <option value="live">Operasional aplikasi</option>
               </select>
             </Field>
             <Field label="Dari tanggal">
               <DateInput
                 value={from}
-                max={to}
-                onChange={(e) => setFrom(e.target.value)}
+                min={source === "historical" ? archiveStart : undefined}
+                max={
+                  source === "historical" && (!to || to > archiveEnd)
+                    ? archiveEnd
+                    : to
+                }
+                onChange={(e) =>
+                  onChange({ ...selection, from: e.target.value })
+                }
               />
             </Field>
             <Field label="Sampai tanggal">
               <DateInput
                 value={to}
-                min={from}
-                onChange={(e) => setTo(e.target.value)}
+                min={
+                  source === "historical" && (!from || from < archiveStart)
+                    ? archiveStart
+                    : from
+                }
+                max={source === "historical" ? archiveEnd : undefined}
+                onChange={(e) => onChange({ ...selection, to: e.target.value })}
               />
             </Field>
             <Field label="Kategori">
               <select
                 value={category}
-                onChange={(e) => setCategory(e.target.value)}
+                onChange={(e) =>
+                  onChange({ ...selection, category: e.target.value })
+                }
               >
                 <option value="">Semua kategori</option>
                 {analytics?.categories.map((c) => (
@@ -367,7 +421,9 @@ export function Analysis() {
               <Field label="Status transaksi">
                 <select
                   value={status}
-                  onChange={(e) => setStatus(e.target.value)}
+                  onChange={(e) =>
+                    onChange({ ...selection, status: e.target.value })
+                  }
                 >
                   <option value="all">
                     Semua status · sesuai referensi DS
@@ -381,20 +437,56 @@ export function Analysis() {
             <button
               className="icon-button"
               aria-label="Muat ulang analisis"
-              disabled={Boolean(filterError)}
+              disabled={Boolean(filterError) || busy}
+              aria-busy={!filterError && busy}
               onClick={() => setVersion((v) => v + 1)}
             >
-              <RefreshCw size={16} className={busy ? "spin" : ""} />
+              <RefreshCw
+                size={16}
+                className={!filterError && busy ? "spin" : ""}
+              />
             </button>
           </div>
-          <FormError error={error || filterError} />
-          {busy && !filterError && (
+          <FormError error={filterError || error} />
+          {overlap && (source === "live" || outsideArchive) && (
+            <div className="archive-suggestion glass">
+              <p>
+                {source === "live" &&
+                  "Laporan ini hanya memuat nota lunas dari aplikasi. "}
+                Arsip sintetis tim DS tersedia untuk {dateLabel(overlap.from)}
+                {overlap.from !== overlap.to &&
+                  ` sampai ${dateLabel(overlap.to)}`}
+                .
+              </p>
+              <Button
+                onClick={() =>
+                  onChange({
+                    ...selection,
+                    source: "historical",
+                    ...overlap,
+                    category: "",
+                    status: "all",
+                  })
+                }
+              >
+                Lihat arsip penjualan
+              </Button>
+            </div>
+          )}
+          {busy && !filterError && !analytics && (
+            <LoadingRows label="Menghitung analisis sesuai filter…" />
+          )}
+          {busy && !filterError && analytics && (
             <p role="status" className="small muted mb-4">
               Menghitung analisis sesuai filter…
             </p>
           )}
           {analytics && !error && !filterError ? (
-            <div aria-busy={busy} style={{ opacity: busy ? 0.55 : 1 }}>
+            <div
+              aria-busy={busy}
+              inert={busy}
+              style={{ opacity: busy ? 0.55 : 1 }}
+            >
               {tab === "bundling" ? (
                 <Bundling analytics={analytics} />
               ) : (
@@ -453,10 +545,21 @@ export function Analysis() {
                       metrik penjualan
                     </span>
                   </div>
+                  {!busy && (
+                    <PeriodComparison
+                      current={analytics}
+                      query={query}
+                      revision={liveRevision}
+                    />
+                  )}
                   {!analytics.transactions && (
                     <Empty
                       title="Tidak ada transaksi pada periode ini"
-                      text="Coba rentang tanggal lain atau buat transaksi melalui kasir."
+                      text={
+                        source === "historical"
+                          ? "Coba tanggal lain atau pilih semua kategori dan status nota."
+                          : "Periksa tanggal pembayaran dan kategori nota yang sudah lunas."
+                      }
                     />
                   )}
                   <div className="chart-grid">
@@ -1049,7 +1152,7 @@ function InsightSummary({
   return (
     <>
       <p className="insight-summary" aria-live="polite">
-        {result ? (
+        {result?.paragraf ? (
           result.paragraf
             .replace(/Rp\s+(?=\d)/g, "Rp")
             .split(/\*\*(.+?)\*\*/g)

@@ -4,8 +4,11 @@ import { AppError } from "../lib/errors";
 import { dayBounds, localDate } from "../lib/format";
 import { dailyWage, totals } from "../lib/business";
 import {
+  availableProductCode,
+  catalogTextKey,
   saleSchema,
   productSchema,
+  editProductSchema,
   movementSchema,
   cashSchema,
   mechanicSchema,
@@ -15,6 +18,12 @@ import { z } from "zod";
 import { payrollPeriod } from "../lib/payroll";
 import { publishOperationalEvent } from "./notifications";
 import { settingsDefaults } from "../lib/settings-contract";
+import {
+  catalogPriceReview,
+  MIN_PRICE_PEERS,
+  receiptPriceReview,
+  requirePriceConfirmation,
+} from "../lib/catalog-price-review";
 import type { User } from "../lib/types";
 type Tx = Prisma.TransactionClient;
 
@@ -57,9 +66,53 @@ async function audit(
   });
   await publishOperationalEvent(tx, event);
 }
+export async function productCodes(includeReview = false) {
+  const products = await db.product.findMany({
+    select: { sku: true, needsReview: true },
+    orderBy: { sku: "asc" },
+  });
+  // Reserved codes remain unavailable even when the cashier cannot see them.
+  return {
+    codes: products
+      .filter((product) => includeReview || !product.needsReview)
+      .map((product) => product.sku),
+    suggested: availableProductCode(products.map((product) => product.sku)),
+  };
+}
+async function checkCatalogEntry(
+  tx: Tx,
+  entry: z.infer<typeof productSchema>,
+  currentId?: string,
+) {
+  const matches = await tx.$queryRaw<{ sameCode: boolean }[]>`
+    SELECT catalog_sku_key(sku) = catalog_sku_key(${entry.sku}) AS "sameCode"
+    FROM "Product" WHERE (
+      catalog_sku_key(sku) = catalog_sku_key(${entry.sku}) OR
+      (active AND catalog_text_key(name) = catalog_text_key(${entry.name})
+              AND catalog_text_key(category) = catalog_text_key(${entry.category})
+              AND catalog_text_key(unit) = catalog_text_key(${entry.unit})
+              AND catalog_text_key(location) = catalog_text_key(${entry.location})))
+    ${currentId ? Prisma.sql`AND id <> ${currentId}` : Prisma.empty}
+    ORDER BY "sameCode" DESC
+    LIMIT 1
+  `;
+  if (matches.length)
+    throw new AppError(
+      matches[0].sameCode
+        ? "Kode barang sudah digunakan. Pilih kode lain."
+        : "Barang dengan nama, kategori, satuan, dan lokasi ini sudah ada. Gunakan penerimaan stok untuk menambah jumlahnya.",
+      409,
+    );
+}
 export async function createProduct(input: unknown, userId: string) {
-  const data = productSchema.parse(input);
+  const { priceConfirmation, ...data } = productSchema.parse(input);
   return transaction(async (tx) => {
+    await checkCatalogEntry(tx, data);
+    const peers = await comparableCatalogPrices(tx, data);
+    requirePriceConfirmation(
+      catalogPriceReview(data, undefined, peers),
+      priceConfirmation,
+    );
     const product = await tx.product.create({ data });
     await tx.stockMovement.create({
       data: {
@@ -74,18 +127,72 @@ export async function createProduct(input: unknown, userId: string) {
     return product;
   });
 }
+async function comparableCatalogPrices(
+  tx: Tx,
+  item: { category: string; unit: string },
+) {
+  const [median] = await tx.$queryRaw<
+    { buyPrice: number; sellPrice: number }[]
+  >`
+    SELECT floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY "buyPrice") + 0.5)::int AS "buyPrice",
+           floor(percentile_cont(0.5) WITHIN GROUP (ORDER BY "sellPrice") + 0.5)::int AS "sellPrice"
+    FROM "Product"
+    WHERE active AND NOT "needsReview"
+      AND catalog_text_key(category) = catalog_text_key(${item.category})
+      AND catalog_text_key(unit) = catalog_text_key(${item.unit})
+    HAVING count(*) >= ${MIN_PRICE_PEERS}
+  `;
+  return median;
+}
 export async function updateProduct(
   id: string,
   input: unknown,
   userId: string,
 ) {
-  const { stock: _stock, ...data } = productSchema.parse(input);
+  const entry = editProductSchema
+    .extend({
+      expectedUpdatedAt: z.string().datetime().optional(),
+    })
+    .parse(input);
+  const {
+    stock: _stock,
+    priceConfirmation,
+    expectedUpdatedAt,
+    ...data
+  } = entry;
   void _stock;
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old || !old.active) throw new AppError("Barang tidak ditemukan.", 404);
-    const product = await tx.product.update({ where: { id }, data });
-    if (old.location !== data.location)
+    if (
+      old.needsReview &&
+      !(await tx.user.findFirst({
+        where: { id: userId, role: "OWNER", status: "ACTIVE" },
+        select: { id: true },
+      }))
+    )
+      throw new AppError(
+        "Hanya pemilik aktif yang dapat mengoreksi barang ini.",
+        403,
+      );
+    if (expectedUpdatedAt && old.updatedAt.toISOString() !== expectedUpdatedAt)
+      throw new AppError(
+        "Data barang berubah. Buka kembali formulir untuk melihat data terbaru.",
+        409,
+      );
+    await checkCatalogEntry(tx, entry, id);
+    const peers = old.needsReview
+      ? await comparableCatalogPrices(tx, data)
+      : undefined;
+    requirePriceConfirmation(
+      catalogPriceReview(data, old.needsReview ? undefined : old, peers),
+      priceConfirmation,
+    );
+    const product = await tx.product.update({
+      where: { id },
+      data: { ...data, needsReview: false },
+    });
+    if (catalogTextKey(old.location) !== catalogTextKey(data.location))
       await tx.stockMovement.create({
         data: {
           productId: id,
@@ -119,11 +226,43 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
     const date = data.date ?? localDate();
     if (date > localDate())
       throw new AppError("Tanggal pembelian tidak boleh di masa mendatang.");
+    const reference = data.requestKey
+      ? `receipt:${data.requestKey}`
+      : undefined;
+    if (reference) {
+      const prior = await tx.stockMovement.findFirst({
+        where: { productId: id, recordedById: userId, kind: "IN", reference },
+      });
+      if (prior) {
+        if (
+          prior.quantity !== data.quantity ||
+          prior.unitCost !== data.cost ||
+          (data.date !== undefined && prior.purchaseDate !== date) ||
+          prior.note !== `${data.supplier}. ${data.note}` ||
+          prior.supplier !== data.supplier
+        ) {
+          throw new AppError(
+            "Penerimaan ini sudah dicatat dengan rincian berbeda. Periksa riwayat barang.",
+            409,
+          );
+        }
+        return tx.product.findUniqueOrThrow({ where: { id } });
+      }
+    }
     await openCashDay(tx, date);
     const existing = await tx.product.findUnique({ where: { id } });
     if (!existing?.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (existing.needsReview)
+      throw new AppError(
+        "Pemilik perlu memperbaiki data katalog barang ini sebelum menerima stok.",
+        409,
+      );
     if (existing.stock + data.quantity > 1_000_000)
       throw new AppError("Jumlah stok melewati batas.");
+    requirePriceConfirmation(
+      receiptPriceReview(existing, data.cost),
+      data.priceConfirmation,
+    );
     // Weighted average cost; sale lines retain immutable cost snapshots.
     const cost = Math.round(
       (existing.stock * existing.buyPrice + amount) /
@@ -137,6 +276,7 @@ export async function receiveStock(id: string, input: unknown, userId: string) {
       data: {
         productId: id,
         kind: "IN",
+        reference,
         supplier: data.supplier,
         purchaseDate: date,
         recordedById: userId,
@@ -167,11 +307,16 @@ export async function moveProduct(
   location: string,
   userId: string,
 ) {
-  const destination = z.string().trim().min(1).max(60).parse(location);
+  const destination = productSchema.shape.location.parse(location);
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old?.active) throw new AppError("Barang tidak ditemukan.", 404);
-    if (old.location === destination)
+    if (old.needsReview)
+      throw new AppError(
+        "Periksa data barang melalui Ubah barang sebelum memindahkan lokasinya.",
+        409,
+      );
+    if (catalogTextKey(old.location) === catalogTextKey(destination))
       throw new AppError("Pilih lokasi yang berbeda.");
     const product = await tx.product.update({
       where: { id },
@@ -214,7 +359,12 @@ async function deductStock(
     a.localeCompare(b),
   )) {
     const changed = await tx.product.updateMany({
-      where: { id, active: true, stock: { gte: line.quantity } },
+      where: {
+        id,
+        active: true,
+        needsReview: false,
+        stock: { gte: line.quantity },
+      },
       data: { stock: { decrement: line.quantity } },
     });
     if (changed.count !== 1)
@@ -235,6 +385,25 @@ async function deductStock(
     });
   }
 }
+// Only the issuing user can recover an unsent receipt by its private key.
+// Assigned cashiers may also finish a shared draft (the same scope as paySale).
+export async function confirmSale(userId: string, input: unknown) {
+  const lookup = z
+    .union([
+      z.object({ requestKey: z.string().uuid() }).strict(),
+      z.object({ saleId: z.string().min(1).max(100) }).strict(),
+    ])
+    .parse(input);
+  const sale = await db.sale.findFirst({
+    where:
+      "requestKey" in lookup
+        ? { requestKey: lookup.requestKey, userId }
+        : { id: lookup.saleId },
+    include: { lines: true },
+  });
+  return { sale };
+}
+
 export async function createSale(
   input: unknown,
   userId: string,
@@ -262,14 +431,38 @@ export async function createSale(
         409,
       );
     if (data.status === "PAID") await openCashDay(tx, date);
+    const quantities = new Map<string, number>();
+    for (const { kind, productId, quantity } of data.lines) {
+      if (kind === "product" && productId)
+        quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+    }
+    const products = quantities.size
+      ? await tx.product.findMany({
+          where: { id: { in: [...quantities.keys()] } },
+        })
+      : [];
+    const catalog = new Map(products.map((product) => [product.id, product]));
     const lines = [];
     for (const line of data.lines) {
       if (line.kind === "product") {
         if (!line.productId) throw new AppError("Pilih barang dari katalog.");
-        const product = await tx.product.findUnique({
-          where: { id: line.productId },
-        });
-        if (!product?.active) throw new AppError("Barang tidak tersedia.");
+        const product = catalog.get(line.productId);
+        if (!product?.active) throw new AppError("Barang tidak tersedia.", 409);
+        if (product.needsReview)
+          throw new AppError(
+            "Barang perlu diperiksa oleh pemilik sebelum ditambahkan ke nota.",
+            409,
+          );
+        if (dispatchService && line.price !== product.sellPrice)
+          throw new AppError(
+            `Harga ${product.name} berubah. Periksa harga terbaru sebelum melanjutkan.`,
+            409,
+          );
+        if ((quantities.get(product.id) ?? 0) > product.stock)
+          throw new AppError(
+            `Stok ${product.name} tidak cukup. Perbarui jumlah barang di nota.`,
+            409,
+          );
         lines.push({
           productId: product.id,
           name: product.name,
@@ -288,7 +481,7 @@ export async function createSale(
             where: { id: line.mechanicId, active: true },
           }))
         )
-          throw new AppError("Pilih montir aktif untuk jasa servis.");
+          throw new AppError("Pilih montir aktif untuk jasa servis.", 409);
         if (line.wage > line.price * line.quantity)
           throw new AppError(
             "Ongkos montir tidak boleh melebihi subtotal jasa.",
@@ -368,6 +561,18 @@ export async function createSale(
     }
     await audit(tx, userId, "CREATE_SALE", sale.id, `${number} ${data.status}`);
     return sale;
+  }).catch(async (error: unknown) => {
+    // Two simultaneous retries can race past the first read under MVCC.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const { sale } = await confirmSale(userId, {
+        requestKey: data.requestKey,
+      });
+      if (sale) return sale;
+    }
+    throw error;
   });
 }
 export async function paySale(id: string, input: unknown, userId: string) {
@@ -375,6 +580,7 @@ export async function paySale(id: string, input: unknown, userId: string) {
     .object({
       method: z.enum(["CASH", "TRANSFER", "QRIS"]),
       tendered: z.coerce.number().int().min(0).max(1_000_000_000),
+      expectedUpdatedAt: z.string().datetime().optional(),
     })
     .parse(input);
   return transaction(async (tx) => {
@@ -385,6 +591,14 @@ export async function paySale(id: string, input: unknown, userId: string) {
     });
     if (!sale) throw new AppError("Nota tidak ditemukan.", 404);
     if (sale.status === "PAID") return sale;
+    if (
+      data.expectedUpdatedAt &&
+      sale.updatedAt.toISOString() !== data.expectedUpdatedAt
+    )
+      throw new AppError(
+        "Nota sudah berubah. Buka kembali dan periksa rincian terbaru.",
+        409,
+      );
     if (sale.status !== "DRAFT" && sale.status !== "COMPLETED")
       throw new AppError("Nota ini tidak dapat dibayar.", 409);
     if (sale.lines.some((l) => l.kind === "service" && l.progress !== "DONE"))
@@ -737,10 +951,11 @@ export async function createCash(input: unknown, userId: string) {
   });
 }
 export async function closeCash(input: unknown, userId: string) {
-  const data = z
+  const { expectedCash, ...data } = z
     .object({
       date: dateSchema,
       counted: z.coerce.number().int().min(0).max(1_000_000_000),
+      expectedCash: z.coerce.number().int().optional(),
       notes: z.string().trim().max(500),
     })
     .parse(input);
@@ -748,15 +963,26 @@ export async function closeCash(input: unknown, userId: string) {
     throw new AppError("Kas tanggal mendatang tidak dapat ditutup.");
   return transaction(async (tx) => {
     await openCashDay(tx, data.date);
+    if (expectedCash !== undefined && data.date !== localDate())
+      throw new AppError(
+        "Tanggal operasional berubah. Segarkan data dan hitung ulang kas hari ini.",
+        409,
+      );
     // Closing is a cumulative cash balance; transfers/QRIS never enter physical cash.
-    const ledger = await tx.cashEntry.findMany({
+    const ledger = await tx.cashEntry.groupBy({
+      by: ["kind"],
       where: { date: { lte: data.date }, method: "CASH" },
-      select: { kind: true, amount: true },
+      _sum: { amount: true },
     });
     const expected = ledger.reduce(
-      (n, row) => n + (row.kind === "INCOME" ? row.amount : -row.amount),
+      (n, row) => n + (row.kind === "INCOME" ? 1 : -1) * (row._sum.amount ?? 0),
       0,
     );
+    if (expectedCash !== undefined && expectedCash !== expected)
+      throw new AppError(
+        "Saldo tunai berubah. Segarkan data dan hitung kembali uang fisik sebelum menutup kas.",
+        409,
+      );
     const close = await tx.cashClose.create({
       data: { ...data, expected, difference: data.counted - expected },
     });
@@ -764,7 +990,11 @@ export async function closeCash(input: unknown, userId: string) {
     return close;
   });
 }
-export async function snapshot(role: string, userId?: string) {
+export async function snapshot(
+  role: string,
+  userId?: string,
+  view: "detail" | "workspace" = "detail",
+) {
   const today = localDate();
   const canReadFinance = role !== "MECHANIC";
   const owner = role === "OWNER";
@@ -785,92 +1015,109 @@ export async function snapshot(role: string, userId?: string) {
     d.setUTCDate(d.getUTCDate() - 6 + index);
     return localDate(d);
   });
-  // A batch shares one MVCC snapshot without an interactive transaction timer.
-  // Aggregate all sales in one indexed query; the 500-row list is only for display.
-  const [
-    products,
-    sales,
-    mechanics,
-    cash,
-    closes,
-    dailyTotals,
-    settings,
-    cashTotals,
-    workCounts,
-  ] = await db.$transaction(
-    [
-      db.product.findMany({
-        where: { active: true },
-        orderBy: { sku: "asc" },
-        include: {
-          movements: { take: 20, orderBy: { createdAt: "desc" } },
-        },
-      }),
-      db.sale.findMany({
-        take: canReadFinance ? 20 : 0,
-        orderBy: { createdAt: "desc" },
-        include: { lines: true },
-      }),
-      db.mechanic.findMany({
-        where: {
-          ...(role === "OWNER" ? {} : { active: true }),
-          ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
-        },
-        orderBy: { name: "asc" },
-        include: {
-          wages: { take: 60, orderBy: { date: "desc" } },
-          lines: {
-            where: {
-              sale: { status: "PAID", paidAt: dayBounds(today) },
-            },
-            include: {
-              sale: {
-                select: { number: true, customer: true, paidAt: true },
-              },
+  // Prisma promises are lazy. Only queries included in the selected batch run.
+  // The workspace reads movements, cash entries and wages from paged histories.
+  const common = [
+    db.product.findMany({
+      where: { active: true, ...(owner ? {} : { needsReview: false }) },
+      orderBy: { sku: "asc" },
+      include: {
+        movements:
+          view === "detail" && canReadFinance
+            ? { take: 20, orderBy: { createdAt: "desc" } }
+            : false,
+      },
+    }),
+    db.mechanic.findMany({
+      where: {
+        ...(role === "OWNER" ? {} : { active: true }),
+        ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
+      },
+      orderBy: { name: "asc" },
+      include: {
+        wages:
+          view === "detail" && role !== "CASHIER"
+            ? { take: 60, orderBy: { date: "desc" } }
+            : false,
+        lines: {
+          where: {
+            sale: { status: "PAID", paidAt: dayBounds(today) },
+          },
+          include: {
+            sale: {
+              select: { number: true, customer: true, paidAt: true },
             },
           },
         },
-      }),
-      db.cashEntry.findMany({
-        where: cashScope,
-        take: 200,
-        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      }),
-      db.cashClose.findMany({
-        orderBy: { date: "desc" },
-        take: canReadFinance ? 30 : 0,
-      }),
-      db.$queryRaw<Array<{ date: string; revenue: number; count: number }>>`
-            SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
-                   SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
-            FROM "Sale"
-            WHERE "status" = 'PAID' AND ${owner}
-              AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-              AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-            GROUP BY 1 ORDER BY 1
-          `,
-      db.workshopSettings.findUnique({
-        where: { id: "workshop" },
-        omit: { photoData: true },
-      }),
-      db.cashEntry.groupBy({
-        by: ["kind", "method"],
-        where: cashScope,
-        _sum: { amount: true },
-      }),
-      db.saleLine.groupBy({
-        by: ["mechanicId", "progress"],
-        where: {
-          kind: "service",
-          sale: { status: "DRAFT" },
-          progress: { not: "DONE" },
-          ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
-        },
-        _count: { _all: true },
-      }),
-    ],
-    { isolationLevel: "RepeatableRead" },
-  );
+      },
+    }),
+    db.workshopSettings.findUnique({
+      where: { id: "workshop" },
+      omit: { photoData: true },
+    }),
+    db.saleLine.groupBy({
+      by: ["mechanicId", "progress"],
+      where: {
+        kind: "service",
+        sale: { status: "DRAFT" },
+        progress: { not: "DONE" },
+        ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
+      },
+      _count: { _all: true },
+    }),
+  ] as const;
+  const finance = [
+    db.sale.findMany({
+      take: 20,
+      orderBy: { createdAt: "desc" },
+      include: { lines: true },
+    }),
+    db.cashClose.findMany({
+      where: owner ? {} : { date: today },
+      orderBy: { date: "desc" },
+      take: owner ? 30 : 1,
+    }),
+    db.cashEntry.groupBy({
+      by: ["kind", "method"],
+      where: cashScope,
+      _sum: { amount: true },
+    }),
+  ] as const;
+  const daily = db.$queryRaw<
+    Array<{ date: string; revenue: number; count: number }>
+  >`
+    SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
+           SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
+    FROM "Sale"
+    WHERE "status" = 'PAID' AND ${owner}
+      AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    GROUP BY 1 ORDER BY 1
+  `;
+  const entries = db.cashEntry.findMany({
+    where: cashScope,
+    take: 200,
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+  });
+  // Keep all reads in one consistent MVCC snapshot, including the aggregates.
+  const options = { isolationLevel: "RepeatableRead" } as const;
+  const [
+    products,
+    mechanics,
+    settings,
+    workCounts,
+    sales = [],
+    closes = [],
+    cashTotals = [],
+    dailyTotals = [],
+    cash = [],
+  ] = await (!canReadFinance
+    ? db.$transaction([...common], options)
+    : view === "detail"
+      ? db.$transaction([...common, ...finance, daily, entries], options)
+      : owner
+        ? db.$transaction([...common, ...finance, daily], options)
+        : db.$transaction([...common, ...finance], options));
   const workloads = new Map<
     string,
     { waiting: number; working: number; finishing: number }
@@ -889,6 +1136,7 @@ export async function snapshot(role: string, userId?: string) {
   }
   const staff = mechanics.map((m) => ({
     ...m,
+    wages: m.wages ?? [],
     workload: workloads.get(m.id) ?? { waiting: 0, working: 0, finishing: 0 },
   }));
   return {

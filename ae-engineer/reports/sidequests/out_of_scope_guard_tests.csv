@@ -1,0 +1,16 @@
+﻿no,pertanyaan,intent_prediksi,confidence,in_scope,hasil
+1,bagaimana cara membuat kue cokelat?,out_of_scope,0.8324,False,PASS
+2,siapa presiden indonesia saat ini?,out_of_scope,0.6399,False,PASS
+3,berapa hasil dua tambah tiga?,out_of_scope,0.5595,False,PASS
+4,bagaimana cuaca di jakarta besok?,out_of_scope,0.7139,False,PASS
+5,rekomendasikan film komedi terbaru,out_of_scope,0.6737,False,PASS
+6,buatkan program python untuk menghitung luas lingkaran,out_of_scope,0.6796,False,PASS
+7,apa resep nasi goreng sederhana?,out_of_scope,0.6195,False,PASS
+8,berapa nilai tukar euro hari ini?,out_of_scope,0.243,False,PASS
+9,jelaskan teori relativitas einstein,out_of_scope,0.6947,False,PASS
+10,carikan hotel murah di bali,out_of_scope,0.6246,False,PASS
+11,apa berita politik terbaru?,out_of_scope,0.6741,False,PASS
+12,bagaimana cara belajar bahasa inggris?,out_of_scope,0.8338,False,PASS
+13,apa rekomendasi tempat wisata di bandung?,out_of_scope,0.6416,False,PASS
+14,bagaimana cara mengatasi sakit kepala?,out_of_scope,0.7701,False,PASS
+15,siapa pemain terbaik di liga inggris?,out_of_scope,0.6769,False,PASS

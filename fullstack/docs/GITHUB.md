@@ -29,7 +29,7 @@ git push -u origin main
 **Konfigurasi oleh ketua tim**
 
 - **AE.** Biarkan `MODEL_SERVICE_URL` dan `MODEL_EXECUTABLE` kosong sampai layanan atau adapter tersedia. Saat tim AE menyerahkan API, ketua mengatur URL internal pada lingkungan server dan worker. Simpan kredensial layanan di lingkungan yang menggunakannya. [Kontrak dan cara menjalankan worker](INTEGRATIONS.md)
-- **DS.** Ketua memasang paket integrasi saat tim DS siap. Pengelola dasbor mengisi koneksi PostgreSQL khusus baca dan kredensial login Google di Streamlit Secrets. Membuka tautan dasbor saja belum menghubungkan transaksi. [Paket dan petunjuk pemasangan](SERAH-TERIMA-STREAMLIT.md)
+- **DS.** Dasbor tim tersedia pada `streamlit/app.py` dan dapat dijalankan dari ZIP. Pengelola memilih ruang kerja Streamlit, memasang koneksi PostgreSQL khusus baca serta login Google, lalu memeriksa satu pelunasan dari aplikasi. [Paket dan petunjuk pemasangan](SERAH-TERIMA-STREAMLIT.md)
 
 Untuk demo lokal, salin `.env.example` menjadi `.env`, isi koneksi PostgreSQL, lalu ikuti [panduan instalasi](SETUP.md).
 

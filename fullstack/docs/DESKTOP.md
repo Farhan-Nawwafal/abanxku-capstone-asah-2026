@@ -1,6 +1,6 @@
 # YONK JAYA Desktop
 
-YONK JAYA Desktop 1.1.0 terhubung ke aplikasi web bengkel versi 1.1.5 melalui HTTPS. Windows menggunakan `.exe`, macOS Apple Silicon menggunakan `.dmg`, dan Linux x64 menggunakan `.AppImage`.
+YONK JAYA Desktop V1.0.0 (prarilis) menampilkan versi aplikasi web yang berjalan di alamat HTTPS bengkel. Saat pengelola memperbarui aplikasi web, pengguna desktop dapat memuat ulang jendela untuk membuka versi tersebut.
 
 ## Arsitektur data
 
@@ -18,11 +18,19 @@ Pola ini mempertahankan satu monolith Next.js beserta aturan akses, transaksi da
 
 ## Memasang dan menghubungkan
 
-1. Unduh installer sesuai sistem operasi dari [GitHub Releases](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.1.0).
-2. Cocokkan SHA-256 file dengan `SHA256SUMS` dari rilis yang sama. Di PowerShell: `Get-FileHash .\YONK-JAYA-1.1.0-win-x64.exe -Algorithm SHA256`.
+| Sistem operasi | Installer | Berkas checksum |
+| --- | --- | --- |
+| Windows x64 | `YONK-JAYA-1.0.0-win-x64.exe` | `SHA256SUMS-win32-x64.txt` |
+| macOS Apple Silicon | `YONK-JAYA-1.0.0-mac-arm64.dmg` | `SHA256SUMS-darwin-arm64.txt` |
+| Linux x64 | `YONK-JAYA-1.0.0-linux-x86_64.AppImage` | `SHA256SUMS-linux-x64.txt` |
+
+1. Unduh installer dan berkas checksum untuk sistem operasi Anda dari halaman rilis yang sama. [Repositori tim](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/releases/tag/desktop-v1.0.0) · [Repositori pribadi](https://github.com/alzakki624-afk/yonk-jaya/releases/tag/desktop-v1.0.0)
+2. Periksa SHA-256 installer. Di Windows, jalankan `Get-FileHash .\YONK-JAYA-1.0.0-win-x64.exe -Algorithm SHA256` dan bandingkan hasilnya dengan berkas checksum. Di macOS, jalankan `shasum -a 256 -c SHA256SUMS-darwin-arm64.txt`. Di Linux, jalankan `sha256sum -c SHA256SUMS-linux-x64.txt`.
 3. Jalankan installer lalu buka **YONK JAYA**.
 4. Isi origin HTTPS resmi bengkel, misalnya `https://bengkel.example.com`. Alamat ini disediakan pengelola server; jangan memasukkan alamat database atau kredensial.
 5. Masuk menggunakan akun yang telah diaktifkan admin. Hak akses kasir, montir, dan pemilik tetap diperiksa server.
+
+Pilih **Aplikasi > Versi aplikasi** untuk melihat versi desktop yang terpasang. Nomor ini dapat disampaikan kepada pengelola saat meminta bantuan.
 
 Menu **Aplikasi > Alamat server bengkel** membuka pengaturan koneksi. Pergantian server membersihkan penyimpanan sesi server sebelumnya pada perangkat tersebut. URL server tersimpan di direktori data aplikasi milik pengguna; kata sandi tidak disimpan pada file konfigurasi desktop.
 
@@ -67,15 +75,13 @@ git tag "desktop-v$desktopVersion"
 git push origin "refs/tags/desktop-v$desktopVersion"
 ```
 
-Repo privat memerlukan akses GitHub untuk mengunduh rilis. Publikasi untuk pengguna umum memerlukan kanal distribusi yang dapat diakses pengguna tersebut; workflow tidak mengubah visibilitas repositori.
-
 Paket awal belum memakai sertifikat code signing Windows atau Apple Developer notarization. Karena itu OS dapat menampilkan peringatan penerbit yang belum terverifikasi. Distribusi produksi memerlukan sertifikat, proses signing/notarization, serta pembaruan Electron rutin. Aplikasi tidak mengunduh atau menjalankan pembaruan otomatis; instal versi baru dari kanal rilis yang dipercaya.
 
 ## Batas keamanan desktop
 
 - Halaman server berjalan tanpa Node.js, tanpa preload atau IPC desktop, dengan sandbox, context isolation, dan web security aktif.
 - Kamera, mikrofon, lokasi, perangkat, webview, dan pop-up tidak diberi akses.
-- Navigasi dan redirect pada jendela aplikasi dibatasi ke origin bengkel yang dikonfigurasi. Halaman setup lokal memakai CSP ketat dan memvalidasi pengirim IPC sampai ke frame utama.
+- Navigasi dan pengalihan jendela utama dibatasi ke alamat server bengkel. Modal Analisis mengizinkan halaman dasbor dan bingkai laporan milik `dashboard-yonk-jaya-terus.streamlit.app`. Pilih **Buka di tab baru** untuk melanjutkan di peramban sistem. Halaman pengaturan lokal memvalidasi pengirim IPC sampai ke bingkai utama.
 - Sertifikat TLS tidak valid tetap ditolak. Tautan `file:`, `javascript:`, custom protocol, dan URL yang membawa kredensial tidak boleh dibuka secara eksternal.
 - Unduhan dibatasi ke origin server, endpoint ekspor, tipe PDF/XLSX/CSV, dan ukuran maksimum 25 MiB. Redirect unduhan ke origin lain ditolak.
 - Perubahan server menghapus sesi lokal lama. Sesudah memakai komputer bersama, keluar dari akun melalui aplikasi web sebelum menutup jendela.
