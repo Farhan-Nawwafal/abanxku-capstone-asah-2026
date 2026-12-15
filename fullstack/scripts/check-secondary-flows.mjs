@@ -153,7 +153,11 @@ try {
   const expected = snapshot.cash
     .filter((e) => e.method === "CASH")
     .reduce((n, e) => n + (e.kind === "INCOME" ? e.amount : -e.amount), 0);
-  await dialog.getByLabel("Jumlah uang fisik (Rp)").fill(String(expected));
+  const counted = dialog.getByLabel("Jumlah uang fisik (Rp)");
+  await counted.fill(String(expected + 1));
+  await expect(dialog).toContainText("Uang fisik lebih Rp1");
+  await counted.fill(String(expected));
+  await expect(dialog).toContainText("Uang fisik sesuai dengan saldo");
   await dialog
     .getByLabel("Catatan selisih / penutupan")
     .fill("Penutupan database pengujian UI");
@@ -179,6 +183,49 @@ try {
     409,
   );
   pass("tutup kas UI dan penolakan perubahan periode tertutup");
+
+  await page.goto(base + "/dashboard");
+  const operations = page.getByRole("region", {
+    name: "Ringkasan operasional",
+  });
+  await operations
+    .getByRole("button", { name: /Tindak lanjut hari ini/ })
+    .click();
+  await expect(operations).toContainText("Arus kas bersih");
+  await operations
+    .getByRole("button", { name: /Periksa kualitas data/ })
+    .click();
+  const filters = operations.getByRole("group", {
+    name: "Pemeriksaan barang aktif",
+  });
+  await expect(
+    filters.getByRole("button", { name: /Stok ≤ 7 hari/ }),
+  ).toHaveAttribute("aria-pressed", "true");
+  await filters.getByRole("button", { name: /Tanpa mutasi/ }).click();
+  await expect(operations).toContainText("Pindah rak tidak dihitung");
+  await filters.getByRole("button", { name: /Periksa data/ }).click();
+  await expect(operations).toContainText("Saldo dihitung dari stok awal");
+  await filters.getByRole("button", { name: /Semua barang/ }).click();
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(operations).toBeVisible();
+  assert.ok(
+    await operations.evaluate((el) => el.scrollWidth <= el.clientWidth + 1),
+  );
+  const items = (await api("operations?view=stock")).body;
+  const first = items.slice(0, 6).find((row) => !row.needsReview);
+  const product = snapshot.products.find((item) => item.id === first.id);
+  await operations
+    .getByRole("button")
+    .filter({ hasText: product.sku })
+    .first()
+    .click();
+  await expect(dialog).toContainText("Riwayat pergerakan stok");
+  await dialog.getByRole("button", { name: "Tutup dialog" }).click();
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  pass(
+    "tindak lanjut, kualitas data, perkiraan stok, mutasi dan riwayat seluler",
+  );
+
   // Public handoff screenshots use fixture identity, never the local owner's profile.
   await page.goto(base + "/pengaturan");
   await page.getByLabel("Nama lengkap", { exact: true }).waitFor();

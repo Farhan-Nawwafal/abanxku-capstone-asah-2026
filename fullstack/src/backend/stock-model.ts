@@ -56,7 +56,7 @@ export function salesFeatures(rows: WeeklySales[], target: string) {
 }
 
 const stockQuestion =
-  /stok|persediaan|laris|permintaan|restok|dipesan|pengadaan/i;
+  /stok|persediaan|laris|permintaan|restock|dipesan|pengadaan/i;
 export function supportsStockQuestion(prompt: string) {
   return stockQuestion.test(prompt) && !/lokasi|\brak\b/i.test(prompt);
 }
@@ -68,13 +68,18 @@ const questionWords = new Set(
   jumlah unit peluang kemungkinan laris paling terlaris barang produk sparepart stok persediaan
   restok restock direstok rekomendasi rekomendasikan perlu sebaiknya harus dibeli dipesan diisi
   kembali ulang pembelian pengadaan ringkas ringkasan rangkuman kondisi status semua seluruh
-  saat ini hari periode pekan minggu sekarang
+  saat ini hari periode pekan minggu sekarang rak lokasi disimpan dimana berada letak ada
+  penyimpanan gudang cari carikan tunjukkan masih sisa sudah ya posisi tersimpan diletakkan
+  perhatian dipantau rendah sedikit daftar cekkan
+  tempat menyimpan bagian mengambil menemukan bisa ketersediaan saldo fisik kosong
   penjualan bengkel yang dan di untuk dari pada dengan menipis habis minimum kritis segera tersedia`.split(
     /\s+/,
   ),
 );
 
-function stockSubject(prompt: string) {
+export function stockSubject(prompt: string) {
+  const spacedCode = prompt.match(/\bbrg\s+(\d{3,})\b/i);
+  if (spacedCode) return { text: "BRG-" + spacedCode[1], skuOnly: true };
   const marked = prompt.match(
     /\b(?:sku|kode(?:\s+barang)?)\b[\s:=]+["“]?([a-z\d_-]+)/i,
   );
@@ -95,12 +100,25 @@ const productFields = {
   id: true,
   sku: true,
   name: true,
+  location: true,
+  unit: true,
   category: true,
   stock: true,
   minStock: true,
   buyPrice: true,
   sellPrice: true,
 } satisfies Prisma.ProductSelect;
+
+type CatalogProduct = Prisma.ProductGetPayload<{ select: typeof productFields }>;
+
+// Keep the request bounded, but rank against each item's own reorder point.
+// A stock of 50 with a minimum of 100 takes priority over 1 with a minimum of 0.
+function restockPriorities() {
+  return db.$queryRaw<CatalogProduct[]>`
+    SELECT id, sku, name, location, unit, category, stock, "minStock", "buyPrice", "sellPrice"
+    FROM "Product" WHERE active AND NOT "needsReview"
+    ORDER BY ("minStock" - stock) DESC, stock, sku LIMIT 5`;
+}
 
 async function findStockProducts(
   productId: string | undefined,
@@ -117,12 +135,10 @@ async function findStockProducts(
       take: 5,
       select: productFields,
     });
-  type ProductMatch = Prisma.ProductGetPayload<{
-    select: typeof productFields;
-  }> & { priority: number };
+  type ProductMatch = CatalogProduct & { priority: number };
   // Prefer an exact SKU, then an exact name. POSITION treats underscores and percent signs literally.
   const matches = await db.$queryRaw<ProductMatch[]>`
-    SELECT id, sku, name, category, stock, "minStock", "buyPrice", "sellPrice",
+    SELECT id, sku, name, location, unit, category, stock, "minStock", "buyPrice", "sellPrice",
            CASE WHEN lower(sku) = lower(${subject.text}) THEN 1
                 WHEN lower(name) = lower(${subject.text}) THEN 2 ELSE 3 END AS priority
       FROM "Product" WHERE active AND NOT "needsReview" AND (lower(sku) = lower(${subject.text})
@@ -135,10 +151,26 @@ function catalogReply(answer: string): ModelOutput {
   return { version: "1", modelVersion: "katalog", answer, findings: [] };
 }
 
+export async function catalogAnswer(prompt: string) {
+  const subject = stockSubject(prompt);
+  if (!subject.text)
+    return "Sebutkan kode atau nama barang, misalnya “Di rak mana SKU BRG-001?”";
+  const rows = await findStockProducts(undefined, subject);
+  if (!rows.length)
+    return "Barang aktif belum ditemukan. Periksa kode atau nama di Stok & Lokasi.";
+  return rows
+    .map(
+      (p) =>
+        `${p.sku} · ${p.name}\n${p.location || "Lokasi belum tercatat"} · ${number(p.stock)} ${p.unit} (minimum ${number(p.minStock)})`,
+    )
+    .join("\n\n");
+}
+
 // Only catalog and aggregated unit counts cross the service boundary.
 export async function runStockModel(job: {
   prompt?: string;
   productId?: string;
+  actor?: { role?: string };
 }): Promise<ModelOutput> {
   const prompt = job.prompt ?? "";
   const today = localDate();
@@ -158,7 +190,19 @@ export async function runStockModel(job: {
     );
   const target = targetWeek(today, historical ? -1 : 0);
   const subject = stockSubject(prompt);
-  const products = await findStockProducts(job.productId, subject);
+  const path = /laris/i.test(prompt)
+    ? "/predict/laris"
+    : /permintaan/i.test(prompt)
+      ? "/predict/demand"
+      : "/recommend/restock";
+  const prioritize =
+    path === "/recommend/restock" && !job.productId && !subject.text;
+  const products = await (prioritize
+    ? restockPriorities()
+    : findStockProducts(job.productId, subject));
+  const scope = prioritize
+    ? "Prioritas pengadaan berdasarkan selisih terhadap stok minimum (maksimal 5 barang).\n"
+    : "";
   if (!products.length)
     return catalogReply(
       subject.text
@@ -198,12 +242,11 @@ export async function runStockModel(job: {
     };
     return { p, fields, restock };
   });
-  const path = /laris/i.test(prompt)
-    ? "/predict/laris"
-    : /permintaan/i.test(prompt)
-      ? "/predict/demand"
-      : "/recommend/restock";
-  if (path === "/recommend/restock" && /ringkas|rangkuman/i.test(prompt)) {
+  if (
+    path === "/recommend/restock" &&
+    /ringkas|rangkuman/i.test(prompt) &&
+    (!job.actor || job.actor.role === "OWNER")
+  ) {
     const response = await requestModel("/generate/stock-summary", {
       items: catalog.map((row) => row.restock),
     });
@@ -221,6 +264,7 @@ export async function runStockModel(job: {
         version: "1",
         modelVersion: summary.items[0].model,
         answer:
+          scope +
           (summary.sumber_teks === "gemini"
             ? "Ringkasan AI"
             : "Ringkasan otomatis") +
@@ -295,6 +339,7 @@ export async function runStockModel(job: {
     version: "1",
     modelVersion: results.find((r) => r.model)?.model ?? "katalog",
     answer:
+      scope +
       "Pekan " +
       target +
       "\n" +

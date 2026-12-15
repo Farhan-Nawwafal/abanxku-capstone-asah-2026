@@ -1,5 +1,8 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
+import { PeriodComparison } from "./period-comparison";
+import { LoadingRows } from "./loading-rows";
+import { useReadPool } from "./workspace-queries";
 import Link from "next/link";
 import { archiveEnd, archiveOverlap, archiveStart, type AnalysisSelection } from "@/lib/streamlit";
 import {
@@ -209,6 +212,7 @@ export function Analysis({ selection, onChange }: {
   );
   const { data, open, revision, syncStatus } = useWorkshop();
   const { tab, source, from, to, category, status } = selection;
+  const pool = useReadPool();
   const [version, setVersion] = useState(0);
   const liveRevision = source === "live" ? revision : 0;
   const needsReport = tab !== "restock";
@@ -240,11 +244,12 @@ export function Analysis({ selection, onChange }: {
           : "";
   useEffect(() => {
     if (filterError || !needsReport) return;
-    const controller = new AbortController();
+    let active = true;
+    const request = pool.acquire<Analytics>("analytics?" + query, liveRevision, version > 0);
     async function load() {
       try {
-        const data = await api<Analytics>(`analytics?${query}`, "GET", undefined, controller.signal);
-        if (!controller.signal.aborted) {
+        const data = await request.promise;
+        if (active) {
           setReport({
             data, query, version,
             updatedAt: new Date().toLocaleTimeString("id-ID", {
@@ -253,13 +258,16 @@ export function Analysis({ selection, onChange }: {
           });
         }
       } catch (e) {
-        if (!controller.signal.aborted)
+        if (active)
           setReport({ query, version, error: (e as Error).message });
       }
     }
     void load();
-    return () => controller.abort();
-  }, [query, version, liveRevision, filterError, needsReport]);
+    return () => {
+      active = false;
+      request.release();
+    };
+  }, [pool, query, version, liveRevision, filterError, needsReport]);
   return (
     <>
       <p className="small muted mb-4" role="status">
@@ -380,7 +388,8 @@ export function Analysis({ selection, onChange }: {
               </Button>
             </div>
           )}
-          {busy && !filterError && (
+          {busy && !filterError && !analytics && <LoadingRows label="Menghitung analisis sesuai filter…" />}
+          {busy && !filterError && analytics && (
             <p role="status" className="small muted mb-4">
               Menghitung analisis sesuai filter…
             </p>
@@ -445,6 +454,7 @@ export function Analysis({ selection, onChange }: {
                       metrik penjualan
                     </span>
                   </div>
+                  {!busy && <PeriodComparison current={analytics} query={query} revision={liveRevision} />}
                   {!analytics.transactions && (
                     <Empty
                       title="Tidak ada transaksi pada periode ini"

@@ -149,8 +149,17 @@ export async function updateProduct(
   input: unknown,
   userId: string,
 ) {
-  const entry = editProductSchema.parse(input);
-  const { stock: _stock, priceConfirmation, ...data } = entry;
+  const entry = editProductSchema
+    .extend({
+      expectedUpdatedAt: z.string().datetime().optional(),
+    })
+    .parse(input);
+  const {
+    stock: _stock,
+    priceConfirmation,
+    expectedUpdatedAt,
+    ...data
+  } = entry;
   void _stock;
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
@@ -165,6 +174,11 @@ export async function updateProduct(
       throw new AppError(
         "Hanya pemilik aktif yang dapat mengoreksi barang ini.",
         403,
+      );
+    if (expectedUpdatedAt && old.updatedAt.toISOString() !== expectedUpdatedAt)
+      throw new AppError(
+        "Data barang berubah. Buka kembali formulir untuk melihat data terbaru.",
+        409,
       );
     await checkCatalogEntry(tx, entry, id);
     const peers = old.needsReview
@@ -345,7 +359,12 @@ async function deductStock(
     a.localeCompare(b),
   )) {
     const changed = await tx.product.updateMany({
-      where: { id, active: true, stock: { gte: line.quantity } },
+      where: {
+        id,
+        active: true,
+        needsReview: false,
+        stock: { gte: line.quantity },
+      },
       data: { stock: { decrement: line.quantity } },
     });
     if (changed.count !== 1)
@@ -366,6 +385,25 @@ async function deductStock(
     });
   }
 }
+// Only the issuing user can recover an unsent receipt by its private key.
+// Assigned cashiers may also finish a shared draft (the same scope as paySale).
+export async function confirmSale(userId: string, input: unknown) {
+  const lookup = z
+    .union([
+      z.object({ requestKey: z.string().uuid() }).strict(),
+      z.object({ saleId: z.string().min(1).max(100) }).strict(),
+    ])
+    .parse(input);
+  const sale = await db.sale.findFirst({
+    where:
+      "requestKey" in lookup
+        ? { requestKey: lookup.requestKey, userId }
+        : { id: lookup.saleId },
+    include: { lines: true },
+  });
+  return { sale };
+}
+
 export async function createSale(
   input: unknown,
   userId: string,
@@ -393,17 +431,36 @@ export async function createSale(
         409,
       );
     if (data.status === "PAID") await openCashDay(tx, date);
+    const quantities = new Map<string, number>();
+    for (const { kind, productId, quantity } of data.lines) {
+      if (kind === "product" && productId)
+        quantities.set(productId, (quantities.get(productId) ?? 0) + quantity);
+    }
+    const products = quantities.size
+      ? await tx.product.findMany({
+          where: { id: { in: [...quantities.keys()] } },
+        })
+      : [];
+    const catalog = new Map(products.map((product) => [product.id, product]));
     const lines = [];
     for (const line of data.lines) {
       if (line.kind === "product") {
         if (!line.productId) throw new AppError("Pilih barang dari katalog.");
-        const product = await tx.product.findUnique({
-          where: { id: line.productId },
-        });
-        if (!product?.active) throw new AppError("Barang tidak tersedia.");
+        const product = catalog.get(line.productId);
+        if (!product?.active) throw new AppError("Barang tidak tersedia.", 409);
         if (product.needsReview)
           throw new AppError(
             "Barang perlu diperiksa oleh pemilik sebelum ditambahkan ke nota.",
+            409,
+          );
+        if (dispatchService && line.price !== product.sellPrice)
+          throw new AppError(
+            `Harga ${product.name} berubah. Periksa harga terbaru sebelum melanjutkan.`,
+            409,
+          );
+        if ((quantities.get(product.id) ?? 0) > product.stock)
+          throw new AppError(
+            `Stok ${product.name} tidak cukup. Perbarui jumlah barang di nota.`,
             409,
           );
         lines.push({
@@ -424,7 +481,7 @@ export async function createSale(
             where: { id: line.mechanicId, active: true },
           }))
         )
-          throw new AppError("Pilih montir aktif untuk jasa servis.");
+          throw new AppError("Pilih montir aktif untuk jasa servis.", 409);
         if (line.wage > line.price * line.quantity)
           throw new AppError(
             "Ongkos montir tidak boleh melebihi subtotal jasa.",
@@ -504,6 +561,18 @@ export async function createSale(
     }
     await audit(tx, userId, "CREATE_SALE", sale.id, `${number} ${data.status}`);
     return sale;
+  }).catch(async (error: unknown) => {
+    // Two simultaneous retries can race past the first read under MVCC.
+    if (
+      error instanceof Prisma.PrismaClientKnownRequestError &&
+      error.code === "P2002"
+    ) {
+      const { sale } = await confirmSale(userId, {
+        requestKey: data.requestKey,
+      });
+      if (sale) return sale;
+    }
+    throw error;
   });
 }
 export async function paySale(id: string, input: unknown, userId: string) {
@@ -511,6 +580,7 @@ export async function paySale(id: string, input: unknown, userId: string) {
     .object({
       method: z.enum(["CASH", "TRANSFER", "QRIS"]),
       tendered: z.coerce.number().int().min(0).max(1_000_000_000),
+      expectedUpdatedAt: z.string().datetime().optional(),
     })
     .parse(input);
   return transaction(async (tx) => {
@@ -521,6 +591,14 @@ export async function paySale(id: string, input: unknown, userId: string) {
     });
     if (!sale) throw new AppError("Nota tidak ditemukan.", 404);
     if (sale.status === "PAID") return sale;
+    if (
+      data.expectedUpdatedAt &&
+      sale.updatedAt.toISOString() !== data.expectedUpdatedAt
+    )
+      throw new AppError(
+        "Nota sudah berubah. Buka kembali dan periksa rincian terbaru.",
+        409,
+      );
     if (sale.status !== "DRAFT" && sale.status !== "COMPLETED")
       throw new AppError("Nota ini tidak dapat dibayar.", 409);
     if (sale.lines.some((l) => l.kind === "service" && l.progress !== "DONE"))
@@ -873,10 +951,11 @@ export async function createCash(input: unknown, userId: string) {
   });
 }
 export async function closeCash(input: unknown, userId: string) {
-  const data = z
+  const { expectedCash, ...data } = z
     .object({
       date: dateSchema,
       counted: z.coerce.number().int().min(0).max(1_000_000_000),
+      expectedCash: z.coerce.number().int().optional(),
       notes: z.string().trim().max(500),
     })
     .parse(input);
@@ -884,15 +963,26 @@ export async function closeCash(input: unknown, userId: string) {
     throw new AppError("Kas tanggal mendatang tidak dapat ditutup.");
   return transaction(async (tx) => {
     await openCashDay(tx, data.date);
+    if (expectedCash !== undefined && data.date !== localDate())
+      throw new AppError(
+        "Tanggal operasional berubah. Segarkan data dan hitung ulang kas hari ini.",
+        409,
+      );
     // Closing is a cumulative cash balance; transfers/QRIS never enter physical cash.
-    const ledger = await tx.cashEntry.findMany({
+    const ledger = await tx.cashEntry.groupBy({
+      by: ["kind"],
       where: { date: { lte: data.date }, method: "CASH" },
-      select: { kind: true, amount: true },
+      _sum: { amount: true },
     });
     const expected = ledger.reduce(
-      (n, row) => n + (row.kind === "INCOME" ? row.amount : -row.amount),
+      (n, row) => n + (row.kind === "INCOME" ? 1 : -1) * (row._sum.amount ?? 0),
       0,
     );
+    if (expectedCash !== undefined && expectedCash !== expected)
+      throw new AppError(
+        "Saldo tunai berubah. Segarkan data dan hitung kembali uang fisik sebelum menutup kas.",
+        409,
+      );
     const close = await tx.cashClose.create({
       data: { ...data, expected, difference: data.counted - expected },
     });

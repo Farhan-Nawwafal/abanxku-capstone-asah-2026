@@ -22,6 +22,7 @@ import {
 } from "@/lib/schemas";
 import type { Product } from "@/lib/types";
 import { Button, Field, FormError, Modal } from "./ui";
+import { AppError } from "@/lib/errors";
 import { ProductNumberField } from "./product-number-field";
 import { useQuery } from "./use-query";
 import { useWorkshop } from "./workshop";
@@ -33,6 +34,16 @@ export function ProductModal({ product }: { product?: Product }) {
   const { data, reviewProducts, revision, open, close, notify, refresh } =
     useWorkshop();
   const [attempt, setAttempt] = useState(0);
+  const [originalVersion] = useState(product?.updatedAt);
+  const currentVersion = product
+    ? [...data.products, ...reviewProducts].find(
+        (item) => item.id === product.id,
+      )?.updatedAt
+    : undefined;
+  const conflict =
+    originalVersion && originalVersion !== currentVersion
+      ? "Data barang berubah. Tutup formulir ini dan buka kembali barang untuk memeriksa data terbaru."
+      : "";
   const catalog = useQuery<{ codes: string[]; suggested: string }>(
     "products/codes",
     revision + attempt,
@@ -129,7 +140,7 @@ export function ProductModal({ product }: { product?: Product }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!review || saving.current) return;
+    if (!review || saving.current || conflict) return;
     const confirmation = new FormData(event.currentTarget).get(
       "priceConfirmation",
     );
@@ -140,10 +151,18 @@ export function ProductModal({ product }: { product?: Product }) {
       await api(
         product ? `products/${product.id}` : "products",
         product ? "PATCH" : "POST",
-        { ...review, priceConfirmation: confirmation ?? undefined },
+        {
+          ...review,
+          priceConfirmation: confirmation ?? undefined,
+          expectedUpdatedAt: originalVersion,
+        },
       );
     } catch (cause) {
       if (cause instanceof PriceReviewRequired) setPriceReview(cause.review);
+      if (product && cause instanceof AppError && cause.status === 409)
+        void refresh().catch(() =>
+          notify("Muat ulang daftar barang saat tersambung kembali.", true),
+        );
       setError((cause as Error).message);
       setAttempt((n) => n + 1);
       setBusy(false);
@@ -390,7 +409,7 @@ export function ProductModal({ product }: { product?: Product }) {
             </div>
           </div>
         </fieldset>
-        <FormError error={error} />
+        <FormError error={conflict || error} />
         <div className="modal-footer">
           <Button type="button" onClick={close}>
             Batal
@@ -399,7 +418,7 @@ export function ProductModal({ product }: { product?: Product }) {
             ref={reviewButton}
             className="button primary"
             type="submit"
-            disabled={!catalog.data || taken}
+            disabled={!catalog.data || taken || !!conflict}
           >
             Periksa barang
           </button>
@@ -435,7 +454,7 @@ export function ProductModal({ product }: { product?: Product }) {
             ))}
           </dl>
           <CatalogPriceWarning review={priceReview} />
-          <FormError error={error} />
+          <FormError error={conflict || error} />
           <div className="modal-footer">
             <Button
               type="button"
@@ -448,7 +467,12 @@ export function ProductModal({ product }: { product?: Product }) {
             >
               Kembali mengubah
             </Button>
-            <Button type="submit" busy={busy} variant="primary">
+            <Button
+              type="submit"
+              busy={busy}
+              disabled={!!conflict}
+              variant="primary"
+            >
               {product ? "Simpan perubahan" : "Simpan barang"}
             </Button>
           </div>

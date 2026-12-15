@@ -1,4 +1,5 @@
 type ModelEndpoint =
+  | "/assistant/chat"
   | "/predict/demand"
   | "/predict/laris"
   | "/recommend/restock"
@@ -32,20 +33,29 @@ export function modelOrigin(
   return url.origin;
 }
 
-export function requestModel(endpoint: ModelEndpoint, body: unknown) {
+export function requestModel(endpoint: "/health"): Promise<Response>;
+export function requestModel(
+  endpoint: ModelEndpoint,
+  body: unknown,
+): Promise<Response>;
+export function requestModel(
+  endpoint: ModelEndpoint | "/health",
+  body?: unknown,
+) {
   const origin = modelOrigin(process.env.MODEL_SERVICE_URL ?? "");
   const token = process.env.MODEL_SERVICE_TOKEN;
+  const check = endpoint === "/health";
   return fetch(origin + endpoint, {
-    method: "POST",
+    method: check ? "GET" : "POST",
     redirect: "error",
     cache: "no-store",
     signal: AbortSignal.timeout(
-      endpoint.startsWith("/generate/") ? 65_000 : 15_000,
+      check ? 5_000 : endpoint.startsWith("/generate/") ? 65_000 : 15_000,
     ),
     headers: {
-      "Content-Type": "application/json",
+      ...(!check && { "Content-Type": "application/json" }),
       ...(token && { Authorization: `Bearer ${token}` }),
     },
-    body: JSON.stringify(body),
+    body: check ? undefined : JSON.stringify(body),
   });
 }

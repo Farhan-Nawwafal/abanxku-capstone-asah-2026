@@ -38,15 +38,19 @@ export const assistantPrompts = {
     "Barang apa yang perlu dipesan kembali?",
     "Ringkas kondisi bengkel",
     "Bagaimana perkembangan penjualan?",
+    "Bagaimana menentukan jumlah restok?",
+    "Apa arti prediksi permintaan?",
   ],
   CASHIER: [
     "Barang apa yang perlu dipesan kembali?",
     "Bantu cek lokasi sparepart",
     "Ringkas nota dan kas saya hari ini",
+    "Apa kegunaan riwayat penjualan?",
   ],
   MECHANIC: [
     "Bantu cek lokasi sparepart",
     "Ringkas pekerjaan saya",
     "Apakah ongkos saya sudah dibayar?",
+    "Apa itu stok minimum?",
   ],
 };

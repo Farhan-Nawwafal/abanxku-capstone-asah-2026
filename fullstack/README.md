@@ -54,6 +54,13 @@ Di **Pengaturan > Akses tim bengkel**, pemilik dapat membuat, mencari, mengubah,
 
 Pada perangkat pribadi, pilihan **Tetap masuk 30 hari** memungkinkan pengguna membuka kembali aplikasi selama sesinya masih berlaku. Pada perangkat bersama, biarkan pilihan itu kosong dan keluar setelah selesai. Perubahan akses atau kata sandi mencabut sesi aktif pengguna.
 
+## Bekerja di bengkel
+
+- **Cari** atau **Ctrl+K** membuka pencarian halaman, barang, rak, dan montir. Pemilik dan kasir juga bisa mencari nomor nota, kendaraan, dan pelanggan. Gunakan panah atas atau bawah dan Enter untuk membuka hasil.
+- **Tindak lanjut hari ini** menampilkan nota tertunda, arus kas sesuai akses, dan pemeriksaan stok. Estimasi kecukupan menggunakan penjualan lunas hingga 30 hari. Tanpa riwayat penjualan yang memadai, periksa mutasi barang sebelum memutuskan jumlah pesanan.
+- Saat membuat nota, gunakan **F2** untuk mencari barang, **F4** untuk jasa, dan **F8** untuk rincian. Draf sementara berlaku dua jam pada tab dan akun yang sama. Jika koneksi putus, periksa status nota sebelum mengulangi pembayaran.
+- Pemilik dapat membandingkan dua periode berdurasi sama di **Analisis**, menyaring **Jejak aktivitas**, serta menguji koneksi layanan di **Pengaturan**. Waktu sinkronisasi di bagian atas menunjukkan kapan aplikasi terakhir berhasil memuat data bengkel.
+
 ## Analisis dan data
 
 Enam KPI mencakup pendapatan, transaksi unik, unit terjual, estimasi profit kotor, margin, dan rata-rata nilai transaksi. Delapan visualisasi meliputi pendapatan kategori, item terlaris, status stok, arus kas bulanan, transaksi per hari, kesibukan per jam, matriks keterkaitan pembelian, dan **Key Insight**.

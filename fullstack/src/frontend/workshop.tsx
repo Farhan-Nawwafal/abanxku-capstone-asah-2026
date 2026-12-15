@@ -31,6 +31,7 @@ import {
   X,
   RefreshCw,
   ShieldCheck,
+  Search,
 } from "lucide-react";
 import type {
   Snapshot,
@@ -42,10 +43,13 @@ import type {
 } from "@/lib/types";
 import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
+import { clearCheckoutStorage } from "@/lib/checkout-storage";
+import { WorkspaceQueries } from "./workspace-queries";
+import { LoadingRows } from "./loading-rows";
+import "./workspace-tools.css";
 import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
 import { archiveEnd, archiveStart, streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
-import { StreamlitModal } from "./streamlit-modal";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
@@ -60,14 +64,22 @@ import {
 } from "./notification-inbox";
 import { Settings, Guide } from "./settings";
 
+const StreamlitModal = dynamic(() => import("./streamlit-modal").then(m => m.StreamlitModal));
+const WorkspaceSearch = dynamic(() => import("./workspace-search").then(m => m.WorkspaceSearch), {
+  loading: () => <LoadingRows label="Menyiapkan pencarian" />,
+});
+const clock = new Intl.DateTimeFormat("id-ID", {
+  timeZone: "Asia/Jakarta", timeStyle: "medium", hour12: false,
+});
 const Analysis = dynamic(() => import("./analysis").then((m) => m.Analysis), {
   // Mount the filters with their handlers so an early source selection is retained.
   ssr: false,
-  loading: () => <p role="status" className="route-loading">Memuat analisis…</p>,
+  loading: () => <LoadingRows label="Memuat analisis" />,
 });
 
 export type ModalRequest = {
   kind: string;
+  opener?: HTMLElement | null;
   product?: Product;
   sale?: Sale;
   mechanic?: Mechanic;
@@ -144,7 +156,7 @@ export function Workshop({
   user: User;
   initialData: Snapshot;
 }) {
-  const { data, revision, syncStatus, refresh, inboxRevision } =
+  const { data, revision, syncStatus, lastSynced, refresh, inboxRevision } =
     useWorkshopSync(initialData);
   const [refreshing, setRefreshing] = useState(false);
   const operationalData = useMemo(
@@ -161,7 +173,14 @@ export function Workshop({
         : [],
     [data.products, user.role],
   );
-  const [modal, setModal] = useState<ModalRequest | null>(null);
+  const [modal, showModal] = useState<ModalRequest | null>(null);
+  const setModal = useCallback((next: ModalRequest | null) => {
+    // Save focus before the first dynamic import or a transition between dialogs.
+    const element = document.activeElement;
+    const opener = element instanceof HTMLElement && element !== document.body &&
+      !element.closest('[role="dialog"]') ? element : null;
+    showModal((current) => next && { ...next, opener: current?.opener ?? opener });
+  }, []);
   const [theme, setTheme] = useState("clear");
   const [toast, setToast] = useState<{
     message: string;
@@ -181,6 +200,17 @@ export function Workshop({
     };
   });
   const creatingInvoice = module === "kasir" && params.get("buat") === "1";
+  useEffect(() => {
+    const keyboard = (event: KeyboardEvent) => {
+      if (event.isComposing || event.altKey || event.shiftKey || event.defaultPrevented ||
+          !(event.ctrlKey || event.metaKey) || event.key.toLowerCase() !== "k") return;
+      if (document.querySelector('[role="dialog"]')) return;
+      event.preventDefault();
+      setModal({ kind: "search" });
+    };
+    window.addEventListener("keydown", keyboard);
+    return () => window.removeEventListener("keydown", keyboard);
+  }, [setModal]);
   useEffect(() => {
     const saved = localStorage.getItem("yonk-theme") ?? "clear";
     document.documentElement.dataset.theme = saved;
@@ -215,20 +245,20 @@ export function Workshop({
     refresh,
     refreshAfterSave,
     notify,
-  }), [operationalData, reviewProducts, revision, syncStatus, user, refresh, refreshAfterSave, notify]);
+  }), [operationalData, reviewProducts, revision, syncStatus, user, refresh, refreshAfterSave, notify, setModal]);
   // Keep the active page mounted and stable when only the toolbar or a dialog changes.
   const content = useMemo(() => {
     switch (module) {
       case "dashboard": return <Overview />;
-      case "stok": return <Inventory />;
-      case "kasir": return <Cashier />;
-      case "montir": return <Mechanics />;
+      case "stok": return <Inventory key={params.get("q")} />;
+      case "kasir": return <Cashier key={params.get("nota")} />;
+      case "montir": return <Mechanics key={params.get("montir")} />;
       case "keuangan": return <Finance />;
       case "analisis": return <Analysis selection={selection} onChange={setSelection} />;
       case "pengaturan": return <Settings />;
       case "panduan": return <Guide />;
     }
-  }, [module, selection]);
+  }, [module, selection, params]);
   const toggleTheme = () => {
     const next = theme === "clear" ? "tinted" : "clear";
     setTheme(next);
@@ -238,6 +268,7 @@ export function Workshop({
   const logout = async () => {
     try {
       await api("auth/logout", "POST");
+      clearCheckoutStorage();
       router.replace("/login");
       router.refresh();
     } catch (e) {
@@ -355,6 +386,7 @@ export function Workshop({
   }
   return (
     <Context.Provider value={context}>
+      <WorkspaceQueries key={user.id + ":" + user.role}>
       <div className="app-container">
         <header className="topbar">
           <Link href="/dashboard" className="brand">
@@ -466,8 +498,18 @@ export function Workshop({
           <section className="page-heading">
             <div className="heading-left">
               <div>
-                <div className="breadcrumb">
+                <div className="breadcrumb workspace-trail">
                   Ruang kerja <span>/</span> {data.settings.name}
+                  <button type="button" className="workspace-lookup" onClick={() => setModal({ kind: "search" })}
+                    aria-label="Pencarian global" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
+                    <Search size={13} /> Cari <kbd>Ctrl K</kbd>
+                  </button>
+                  <span className="workspace-sync" data-paused={syncStatus !== "Pembaruan langsung aktif"}
+                    title={syncStatus + (lastSynced ? " · " + dateLabel(lastSynced) : "")}>
+                    {syncStatus === "Pembaruan langsung aktif" ? "Sinkron" :
+                      syncStatus.startsWith("Menghubungkan") ? "Menghubungkan" : syncStatus}
+                    {lastSynced && <time dateTime={lastSynced.toISOString()} aria-label={"Sinkronisasi terakhir " + clock.format(lastSynced) + " WIB"}>{clock.format(lastSynced)} WIB</time>}
+                  </span>
                 </div>
                 <h1>{title}</h1>
                 <p>{subtitle}</p>
@@ -533,8 +575,13 @@ export function Workshop({
           Lainnya
         </button>
       </nav>
-      {modal && (
-        <ModalSequence>
+      {modal?.kind === "search" && (
+        <Modal title="Pencarian global" description="Cari di ruang kerja sesuai akses akun Anda." onClose={() => setModal(null)}>
+          <WorkspaceSearch close={() => setModal(null)} />
+        </Modal>
+      )}
+      {modal && !["search", "menu", "notifications", "assistant", "profile-menu", "streamlit"].includes(modal.kind) && (
+        <ModalSequence opener={modal.opener}>
           <BusinessModals request={modal} />
         </ModalSequence>
       )}
@@ -646,6 +693,7 @@ export function Workshop({
           </button>
         </div>
       )}
+      </WorkspaceQueries>
     </Context.Provider>
   );
 }

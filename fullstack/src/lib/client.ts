@@ -1,4 +1,5 @@
 import { PriceReviewRequired } from "./catalog-price-review";
+import { AppError } from "./errors";
 
 export async function api<T>(
   path: string,
@@ -16,6 +17,9 @@ export async function api<T>(
   if (!res.ok && result.priceReview)
     throw new PriceReviewRequired(result.priceReview);
   if (!res.ok)
-    throw new Error(result.error ?? "Terjadi gangguan. Silakan coba lagi.");
+    throw new AppError(
+      result.error ?? "Terjadi gangguan. Silakan coba lagi.",
+      res.status,
+    );
   return result as T;
 }

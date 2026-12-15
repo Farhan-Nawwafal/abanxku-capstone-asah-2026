@@ -24,6 +24,7 @@ import {
   Pagination,
 } from "./ui";
 import { money, dateLabel } from "@/lib/format";
+import { LoadingRows } from "./loading-rows";
 import { useQuery } from "./use-query";
 import type { Serialized } from "@/lib/types";
 import type { financeHistory } from "@/backend/history";
@@ -77,11 +78,7 @@ export function Finance() {
   return (
     <>
       <FormError error={result.error ?? ""} />
-      {result.loading && (
-        <p role="status" className="small muted">
-          Memuat laporan…
-        </p>
-      )}
+      {result.loading && <LoadingRows label="Memuat laporan…" />}
       <div
         className="kpi-grid"
         aria-busy={result.loading}

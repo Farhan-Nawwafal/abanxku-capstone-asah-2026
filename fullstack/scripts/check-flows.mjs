@@ -602,6 +602,9 @@ try {
     page.on("pageerror", (e) => errors.push(e.message));
     const dialog = page.getByRole("dialog");
     await page.goto(base + "/kasir?buat=1");
+    await page.getByLabel("Cari barang untuk nota").waitFor();
+    await page.keyboard.press("F2");
+    await expect(page.getByLabel("Cari barang untuk nota")).toBeFocused();
     await page.getByLabel("Cari barang untuk nota").fill("QA-001");
     await page
       .getByRole("button", {
@@ -612,6 +615,12 @@ try {
     await page
       .getByLabel("Nama pelanggan", { exact: true })
       .fill("Pelanggan pengujian UI");
+    page.once("dialog", (dialog) => dialog.accept());
+    await page.reload();
+    await expect(
+      page.getByLabel("Nama pelanggan", { exact: true }),
+    ).toHaveValue("Pelanggan pengujian UI");
+    await expect(page.locator(".cart-line")).toHaveCount(1);
     await page
       .getByRole("button", { name: "Tambah jasa", exact: true })
       .click();
@@ -663,10 +672,29 @@ try {
     await dialog.getByLabel("Montir bertugas").selectOption(assigned.id);
     await dialog.getByLabel("Nama pekerjaan").fill("Servis pengujian UI");
     await dialog.getByRole("button", { name: "Tambahkan jasa" }).click();
+    // Let the database commit, then lose the HTTP response. Only the lookup
+    // should be retried. A duplicate POST would dispatch the job twice.
+    let submitted = 0;
+    await page.route("**/api/sales", async (route) => {
+      if (route.request().method() !== "POST") return route.continue();
+      submitted++;
+      const response = await route.fetch();
+      assert.equal(response.status(), 201);
+      await route.abort("connectionreset");
+    });
+    const recovered = page.waitForResponse(
+      "**/api/sales/confirmation?requestKey=*",
+    );
     await page
       .getByRole("button", { name: "Kirim pekerjaan ke montir" })
       .click();
+    assert.equal((await recovered).status(), 200);
     await page.waitForURL("**/kasir?nota=*");
+    assert.equal(submitted, 1);
+    await page.unroute("**/api/sales");
+    pass(
+      "Draf pulih setelah muat ulang dan status dikonfirmasi tanpa transaksi kedua",
+    );
     await expect(
       page.getByRole("button", { name: "Bayar nota" }),
     ).toBeDisabled();
@@ -703,7 +731,20 @@ try {
     await worker.close();
     await page.getByRole("button", { name: "Bayar nota", exact: true }).click();
     await dialog.getByLabel("Uang diterima (Rp)").fill("100000");
+    await page.route(
+      "**/api/sales/*/pay",
+      async (route) => {
+        const response = await route.fetch();
+        assert.equal(response.status(), 200);
+        await route.abort("connectionreset");
+      },
+      { times: 1 },
+    );
+    const recoveredPayment = page.waitForResponse(
+      "**/api/sales/confirmation?saleId=*",
+    );
     await dialog.getByRole("button", { name: /Selesaikan pembayaran/ }).click();
+    assert.equal((await recoveredPayment).status(), 200);
     await expect(dialog).toContainText("Pembayaran berhasil");
     await expect(dialog.locator(".receipt-status")).toHaveText("LUNAS");
     await expect(dialog.locator(".receipt")).not.toContainText(/Rp\s+\d/);
