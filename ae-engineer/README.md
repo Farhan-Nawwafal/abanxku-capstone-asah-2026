@@ -11,7 +11,7 @@ Model AI, REST API (FastAPI), dan fitur generatif (Gemini) untuk modul **persedi
 1. [Permasalahan](#1-permasalahan) · 2. [Tujuan](#2-tujuan) · 3. [Ruang lingkup](#3-ruang-lingkup) · 4. [Data & sumber](#4-data--sumber) ·
 5. [Preprocessing](#5-preprocessing) · 6. [Pemodelan](#6-pemodelan) · 7. [Fitur generatif](#7-fitur-generatif-gemini) ·
 8. [Hasil](#8-hasil-perbandingan-model) · 9. [Keterbatasan](#9-keterbatasan) · 10. [REST API](#10-rest-api) ·
-11. [Menjalankan](#11-menjalankan) · 12. [Pengujian](#12-pengujian) · 13. [Side quest](#13-side-quest-ae-imbalance-uji-data-baru-model-tambahan) · 14. [Struktur repo](#14-struktur-repo) · 15. [Referensi](#15-referensi)
+11. [Menjalankan](#11-menjalankan) · 12. [Pengujian](#12-pengujian) · 13. [Side quest model data](#13-side-quest-model-data-1-3-4) · 14. [Side quest asisten AI](#14-side-quest-asisten-ai-2-5-6-7-8-10) · 15. [Struktur repo](#15-struktur-repo) · 16. [Referensi](#16-referensi)
 
 ## 1. Permasalahan
 Bengkel Terus Jaya Motor menjual sparepart dan jasa servis, tetapi pengelolaan persediaan masih manual. Dari analisis tim DS:
@@ -187,6 +187,9 @@ Dokumentasi interaktif (Swagger): `http://localhost:8000/docs`
 | `POST /predict/laris` | probabilitas barang laris minggu depan |
 | `POST /recommend/restock` | status stok + jumlah beli yang disarankan |
 | `POST /generate/stock-summary` | ringkasan generatif untuk 1–30 barang (Gemini, dengan fallback) |
+| `POST /classify-intent` | klasifikasi maksud pertanyaan ke 7 kategori |
+| `POST /rag/search` | pencarian dokumen bisnis melalui vector store SQLite |
+| `POST /assistant/chat` | intent guard + retrieval + structured prompt + Gemini/fallback |
 
 **Input barang** (dibentuk backend FS dari Firestore). `penjualan_8_minggu_terakhir` urut **terlama → terbaru** (elemen terakhir = minggu lalu).
 
@@ -235,15 +238,16 @@ curl -s -X POST localhost:8000/recommend/restock -H 'Content-Type: application/j
 python -m venv .venv && source .venv/bin/activate      # Windows: .venv\Scripts\activate
 pip install -r requirements.txt
 
-python -m src.train                    # opsional: latih ulang -> models/, reports/
-cp .env.example .env                   # isi GEMINI_API_KEY (https://aistudio.google.com/apikey)
-uvicorn api.main:app --reload --port 8000
+python -m src.train                    # opsional: latih ulang model permintaan/laris
+python -m src.train_intent             # latih model klasifikasi intent percakapan
+cp -n .env.example .env                   # isi GEMINI_API_KEY bila ingin mengaktifkan Gemini
+uvicorn api.main:app --port 8000
 ```
 **Uji Gemini dengan key asli:** isi `GEMINI_API_KEY`, jalankan API, lalu kirim `POST /generate/stock-summary`; respons harus berisi `"sumber_teks": "gemini"`. Bila `peringatan` menyebut nama model tidak ditemukan, sesuaikan `GEMINI_MODEL` dengan daftar model di dokumentasi Gemini API.
 
 **Colab:** `git clone <repo>` → `%cd <repo>` → `!pip install -r requirements.txt` → buka `notebooks/01_preprocessing_dan_modeling.ipynb`.
 
-> Artefak model (`models/*.joblib`) bergantung pada versi scikit-learn (tercatat di `models/metadata.json`: 1.8.0). Jika versi berbeda, jalankan `python -m src.train` agar model dibuat ulang. Versi di `requirements.txt` dikunci (==) dan sudah diuji: latih ulang + 53 tes lolos tanpa warning.
+> Artefak model (`models/*.joblib`) bergantung pada versi scikit-learn (tercatat di `models/metadata.json`: 1.8.0). Jika versi berbeda, jalankan `python -m src.train` agar model dibuat ulang. Versi di `requirements.txt` dikunci (==) dan sudah diuji: latih ulang + 62 tes otomatis lulus pada verifikasi project hasil integrasi.
 
 ## 12. Pengujian
 ```bash
@@ -254,9 +258,9 @@ python -m pytest -q
 | `tests/test_model.py` | split waktu tidak tumpang-tindih; tidak ada kebocoran (lag_1 = permintaan minggu sebelumnya); cleaning; **model diuji pada periode test yang tidak dipakai training** (MAE lebih baik dari baseline minggu-lalu & rata-rata 4 minggu, tidak lebih buruk dari konstanta; probabilitas valid); **fitur API identik dengan fitur training** |
 | `tests/test_api.py` | input **valid** (semua endpoint, logika restock); input **tidak valid** (field hilang, tipe salah, negatif, di luar batas, panjang riwayat salah, kategori asing, field asing, JSON rusak, path/metode salah, model tak tersedia → 503); **error handling generatif** (sukses, tanpa key, rate limit + retry, key salah tanpa retry, nama model salah, error sementara lalu sukses, respons kosong, timeout, validasi input, prompt injection) |
 
-## 13. Side quest (AE): imbalance, uji data baru, model tambahan
+## 13. Side quest model data (#1, #3, #4)
 Dijalankan dengan `python -m src.sidequests` (hasil di `reports/sidequests/*.csv`, kode di `src/sidequests.py`, uji di `tests/test_sidequests.py`).
-Tuning hyperparameter (side quest #2) **sengaja ditunda**.
+Side Quest #1, #3, dan #4 pada bagian ini dipertahankan sebagai eksperimen sebelumnya. Tuning hyperparameter #2 dan side quest asisten AI didokumentasikan pada §14.
 
 **#1 Ketidakseimbangan kelas.** Kelas "laris" (permintaan ≥ 4/minggu) berprevalensi 26,1% (train), 26,6% (val), 26,6% (test); rasio sekitar 1 : 2,8 dan stabil antar-kategori (23,6%-29,7%). Ini imbalance ringan-sedang. Empat strategi dibandingkan pada 3 model (tanpa penanganan, `class_weight='balanced'`, random oversampling, threshold optimal F1 di validasi), dengan metrik yang tidak bergantung pada threshold (ROC-AUC, PR-AUC, balanced accuracy):
 * Tanpa penanganan, model **tidak pernah** memprediksi "laris" (recall 0). Threshold "optimal F1" hanya mengubah model menjadi "selalu laris" (F1 0,42 = baseline trivial).
@@ -267,28 +271,108 @@ Tuning hyperparameter (side quest #2) **sengaja ditunda**.
 
 **#4 Model tambahan.** Lima kandidat dari tabel yang belum dipakai diuji dengan protokol dan kriteria tetap (RMSE ≥ 5% lebih baik dari baseline terbaik untuk regresi, ROC-AUC ≥ 0,60 untuk klasifikasi): ongkos montir per pekerjaan, status pekerjaan servis, jumlah pekerjaan servis mingguan, jumlah transaksi mingguan, dan pendapatan mingguan (backtest expanding-window; minggu pertama/terakhir yang tidak penuh dibuang). **Tidak ada yang lolos** (−1% sampai −9%; ROC-AUC 0,51), sehingga tidak ada model tambahan yang dirilis. Menambahkan model yang tidak melampaui baseline hanya menambah beban pemeliharaan.
 
-## 14. Struktur repo
-```
+## 14. Side quest asisten AI (#2, #5, #6, #7, #8, #10)
+
+Bagian ini menambahkan fitur AI percakapan di atas pipeline prediksi persediaan yang sudah ada. Side Quest #1, #3, dan #4 tidak diubah.
+
+### #2 — Peningkatan performa model (hyperparameter tuning)
+
+Kode: `src/hyperparameter_tuning.py`; jalankan `python -m src.hyperparameter_tuning`.
+
+* Tuning menggunakan `RandomizedSearchCV` pada model HistGradientBoosting regresi Poisson dan klasifikasi.
+* Validasi silang bersifat kronologis: expanding window, 3 fold, setiap fold memvalidasi 8 minggu utuh. Pencarian parameter hanya memakai periode TRAIN.
+* Data validasi dan test dipakai untuk evaluasi setelah tuning; data test tidak dipakai memilih parameter.
+* Kandidat disimpan terpisah di `models/candidates/`, tidak otomatis mengganti artefak produksi.
+
+Hasil run pada dataset project:
+
+| Target | Model | Validasi | Test | Pembanding |
+|---|---|---:|---:|---:|
+| Regresi | RMSE model awal | 2.3644 | 2.3256 | — |
+| Regresi | RMSE hasil tuning | 2.3640 | 2.3226 | baseline konstan: 2.3636 / 2.3217 |
+| Klasifikasi laris | ROC-AUC model awal | 0.5025 | 0.5313 | baseline acak: 0.5000 |
+| Klasifikasi laris | ROC-AUC hasil tuning | 0.5163 | 0.5352 | baseline acak: 0.5000 |
+
+Interpretasi: tuning memberi kenaikan kecil pada ROC-AUC klasifikasi, tetapi diskriminasi model masih lemah. Untuk regresi, kandidat tuning belum mengungguli baseline konstan pada validasi dan test. Oleh karena itu, model produksi tidak ditimpa. Detail parameter dan skor tersimpan di `reports/sidequests/hyperparameter_tuning.csv` dan `.json`.
+
+### #5 — Retrieval-Augmented Generation (RAG)
+
+Kode: `api/rag_service.py`.
+
+* Dokumen diambil dari master barang, ringkasan pekerjaan servis tanpa identitas orang, dan aturan bisnis/keterbatasan model.
+* Dokumen diubah menjadi **TF-IDF sparse vectors** secara lokal dan disimpan pada SQLite (`data/rag/knowledge_base.sqlite3`). Vectorizer disimpan di `models/rag_vectorizer.joblib`.
+* Pencarian mendukung filter intent dan normalisasi istilah seperti "MP X" menjadi "MPX". Boost pencocokan nama/kode barang membantu hasil exact match.
+* Implementasi ini menggunakan sparse lexical embeddings, bukan neural dense embeddings. Tidak ada isi dataset yang dikirim ke layanan eksternal saat retrieval.
+* Saldo stok aktual tidak tersedia pada master barang; API harus menggunakan stok aktual dari aplikasi/Firestore.
+
+### #6 — Klasifikasi intent minimal empat kategori
+
+Kode: `src/train_intent.py`, `api/intent_service.py`; jalankan `python -m src.train_intent`.
+
+Classifier percakapan dipisahkan dari classifier prediksi barang laris. Dataset kurasi berisi 230 contoh pertanyaan pada 7 kategori: `inventory_stock`, `product_location`, `sales_transaction`, `finance_summary`, `service_mechanic`, `restock_recommendation`, dan `out_of_scope`.
+
+Evaluasi holdout 25% pada data kurasi: accuracy 0.8966, macro-F1 0.8953, weighted-F1 0.8965. Nilai ini mengukur holdout dari contoh sintetis/kurasi, bukan akurasi pada percakapan pelanggan nyata. Model disimpan sebagai `models/intent_classifier.joblib`; metrik ada di `reports/sidequests/intent_classifier_metrics.json`.
+
+### #7 — Structured prompt
+
+Kode: `api/prompt_templates.py`, `api/assistant_service.py`.
+
+Prompt memiliki bagian terstruktur untuk peran sistem, tugas, intent, confidence, pertanyaan pengguna, konteks hasil retrieval, aturan respons, dan format output. Prompt melarang AI mengarang saldo stok, harga, nilai keuangan, atau fakta yang tidak terdapat di konteks. Dokumen retrieval diperlakukan sebagai data, bukan instruksi. Versi prompt: `btjm-assistant-v1.0`.
+
+### #8 — Membatasi chatbot di luar konteks usaha
+
+Endpoint `POST /assistant/chat` menjalankan klasifikasi intent sebelum retrieval. Pertanyaan `out_of_scope` diblokir dan tidak diteruskan ke RAG/LLM. Ambang confidence rendah juga diarahkan ke guard di luar konteks agar pertanyaan ambigu tidak dipaksa menjadi intent bengkel.
+
+Sebanyak 15 skenario pertanyaan di luar konteks (resep, cuaca, kurs mata uang, film, pemrograman, wisata, olahraga, dan lainnya) diuji otomatis; seluruh 15 skenario ditolak. Bukti: `reports/sidequests/out_of_scope_guard_tests.csv` dan `tests/test_ai_sidequests.py`.
+
+
+### #10 — Dokumentasi Swagger/OpenAPI
+
+FastAPI menerbitkan dokumentasi interaktif pada `/docs` dan schema pada `/openapi.json`. Informasi API diperbarui ke versi 2.0.0, dengan tag, ringkasan, deskripsi, contoh request, serta tiga endpoint baru: `/classify-intent`, `/rag/search`, dan `/assistant/chat`.
+
+### Endpoint baru
+
+| Metode | Path | Fungsi |
+|---|---|---|
+| POST | `/classify-intent` | Klasifikasikan pertanyaan; body `{"text":"berapa stok oli?"}` |
+| POST | `/rag/search` | Cari dokumen; body `{"query":"lokasi Oli MPX 0.8","top_k":3,"intent":"product_location"}` |
+| POST | `/assistant/chat` | Tanya jawab; body `{"question":"Oli MPX 0.8 disimpan di rak mana?"}` |
+
+### Pengujian
+
+Suite project setelah penambahan fitur: `python -m pytest -q` — **62 test lulus** pada environment verifikasi ini. Test mencakup model lama, API lama, retrieval persistence, intent, 15 skenario out-of-scope, structured prompt, dan OpenAPI. Panggilan Gemini memerlukan API key yang valid pada file .env.
+
+## 15. Struktur repo
+```text
 ├── README.md
 ├── requirements.txt · .env.example · .gitignore
-├── data/raw/                 # dataset bersih dari tim DS
-├── notebooks/01_preprocessing_dan_modeling.ipynb
+├── data/
+│   ├── raw/                  # dataset bersih dari tim DS
+│   ├── intent/               # contoh pertanyaan berlabel untuk intent classifier
+│   └── rag/                  # SQLite vector store; dapat dibangun ulang dari data/raw
+├── notebooks/                # preprocessing, modeling, dan side quest
 ├── src/
-│   ├── preprocessing.py      # cleaning, panel mingguan, fitur (dipakai juga oleh API)
-│   ├── modeling.py           # katalog model, metrik, perbandingan, simpan artefak
-│   ├── train.py              # python -m src.train
-│   └── sidequests.py         # python -m src.sidequests
+│   ├── preprocessing.py      # cleaning, panel mingguan, fitur train/serve
+│   ├── modeling.py           # katalog model, metrik, perbandingan, artefak
+│   ├── train.py              # model permintaan dan klasifikasi laris
+│   ├── sidequests.py         # eksperimen side quest data #1, #3, #4
+│   ├── hyperparameter_tuning.py # tuning time-aware untuk side quest #2
+│   └── train_intent.py       # training classifier intent percakapan
 ├── api/
-│   ├── main.py               # FastAPI + error handler
-│   ├── schemas.py            # kontrak request/response (Pydantic)
-│   ├── model_service.py      # muat model, prediksi, aturan restock
-│   └── genai_service.py      # Gemini + retry + fallback
-├── models/                   # regressor.joblib, classifier.joblib, metadata.json
-├── reports/                  # metrics_*.csv, cleaning_report.csv, figures/
-└── tests/
+│   ├── main.py               # FastAPI + Swagger/OpenAPI
+│   ├── schemas.py            # kontrak request/response Pydantic
+│   ├── model_service.py      # prediksi dan aturan restock
+│   ├── genai_service.py      # Gemini + retry + fallback ringkasan stok
+│   ├── intent_service.py     # klasifikasi intent pengguna
+│   ├── rag_service.py        # TF-IDF sparse vector store + SQLite
+│   ├── prompt_templates.py   # structured prompt
+│   ├── assistant_service.py  # intent guard + RAG + jawaban
+├── models/                   # model produksi, intent, vectorizer, kandidat tuning
+├── reports/                  # metrik model, sidequests, smoke test, figures
+└── tests/                    # unit, API, modeling, dan side quest tests
 ```
 
-## 15. Referensi
+## 16. Referensi
 * Dokumen *Asah 2026 — Use Case UMKM AbanXku* dan *Project Plan A26-CS049* (Dicoding Asah 2026).
 * Dataset sintetis Bengkel Terus Jaya Motor dan notebook analisis tim DS (wrangling, EDA).
 * scikit-learn: https://scikit-learn.org · FastAPI: https://fastapi.tiangolo.com · Pydantic: https://docs.pydantic.dev

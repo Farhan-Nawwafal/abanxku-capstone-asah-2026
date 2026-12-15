@@ -1,0 +1,42 @@
+{
+  "protocol": "RandomizedSearchCV; 3 expanding-window folds; each validation fold = 8 whole weeks; search only on train.",
+  "dataset": {
+    "train_rows": 13090,
+    "validation_rows": 2431,
+    "test_rows": 2431,
+    "train_weeks": 70,
+    "laris_threshold": 4
+  },
+  "regression": {
+    "best_params": {
+      "m__min_samples_leaf": 100,
+      "m__max_leaf_nodes": 15,
+      "m__max_iter": 200,
+      "m__learning_rate": 0.03,
+      "m__l2_regularization": 0.0
+    },
+    "cv_rmse": 2.348322161382242,
+    "validation_rmse": 2.3640424104698696,
+    "test_rmse": 2.3226450045873652,
+    "baseline_validation_rmse": 2.3635960408634116,
+    "baseline_test_rmse": 2.321715021105295,
+    "beats_constant_baseline_on_validation_and_test": false,
+    "candidate_artifact": "models/candidates/regressor_tuned_candidate.joblib"
+  },
+  "classification": {
+    "best_params": {
+      "m__min_samples_leaf": 20,
+      "m__max_leaf_nodes": 11,
+      "m__max_iter": 75,
+      "m__learning_rate": 0.03,
+      "m__l2_regularization": 2.0
+    },
+    "cv_roc_auc": 0.509023517183333,
+    "validation_roc_auc": 0.5162590732887582,
+    "test_roc_auc": 0.5352047939919002,
+    "random_baseline_roc_auc": 0.5,
+    "above_random_on_validation_and_test": true,
+    "candidate_artifact": "models/candidates/classifier_tuned_candidate.joblib"
+  },
+  "deployment_note": "Kandidat tuning disimpan terpisah. Jangan mengganti artefak produksi bila metrik tidak mengungguli baseline secara konsisten."
+}

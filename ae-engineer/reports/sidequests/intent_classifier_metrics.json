@@ -1,0 +1,160 @@
+{
+  "model": "models/intent_classifier.joblib",
+  "dataset": "data/intent/intent_examples.csv",
+  "examples_total": 230,
+  "examples_train": 172,
+  "examples_holdout": 58,
+  "class_counts": {
+    "finance_summary": 30,
+    "inventory_stock": 30,
+    "out_of_scope": 50,
+    "product_location": 30,
+    "restock_recommendation": 30,
+    "sales_transaction": 30,
+    "service_mechanic": 30
+  },
+  "labels": [
+    "finance_summary",
+    "inventory_stock",
+    "out_of_scope",
+    "product_location",
+    "restock_recommendation",
+    "sales_transaction",
+    "service_mechanic"
+  ],
+  "holdout_accuracy": 0.896551724137931,
+  "holdout_macro_f1": 0.8953375196232339,
+  "holdout_weighted_f1": 0.8970092838196287,
+  "classification_report": {
+    "finance_summary": {
+      "precision": 0.7142857142857143,
+      "recall": 0.7142857142857143,
+      "f1-score": 0.7142857142857143,
+      "support": 7.0
+    },
+    "inventory_stock": {
+      "precision": 1.0,
+      "recall": 0.8571428571428571,
+      "f1-score": 0.9230769230769231,
+      "support": 7.0
+    },
+    "out_of_scope": {
+      "precision": 0.9166666666666666,
+      "recall": 0.8461538461538461,
+      "f1-score": 0.88,
+      "support": 13.0
+    },
+    "product_location": {
+      "precision": 0.875,
+      "recall": 0.875,
+      "f1-score": 0.875,
+      "support": 8.0
+    },
+    "restock_recommendation": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 8.0
+    },
+    "sales_transaction": {
+      "precision": 1.0,
+      "recall": 1.0,
+      "f1-score": 1.0,
+      "support": 8.0
+    },
+    "service_mechanic": {
+      "precision": 0.7777777777777778,
+      "recall": 1.0,
+      "f1-score": 0.875,
+      "support": 7.0
+    },
+    "accuracy": 0.896551724137931,
+    "macro avg": {
+      "precision": 0.8976757369614513,
+      "recall": 0.8989403453689169,
+      "f1-score": 0.8953375196232339,
+      "support": 58.0
+    },
+    "weighted avg": {
+      "precision": 0.9027777777777777,
+      "recall": 0.896551724137931,
+      "f1-score": 0.8970092838196287,
+      "support": 58.0
+    }
+  },
+  "confusion_matrix": [
+    [
+      5,
+      0,
+      0,
+      0,
+      0,
+      0,
+      2
+    ],
+    [
+      0,
+      6,
+      0,
+      1,
+      0,
+      0,
+      0
+    ],
+    [
+      2,
+      0,
+      11,
+      0,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      1,
+      7,
+      0,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      8,
+      0,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      8,
+      0
+    ],
+    [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0,
+      7
+    ]
+  ],
+  "confusion_matrix_labels": [
+    "finance_summary",
+    "inventory_stock",
+    "out_of_scope",
+    "product_location",
+    "restock_recommendation",
+    "sales_transaction",
+    "service_mechanic"
+  ],
+  "note": "Evaluasi holdout berasal dari contoh pertanyaan kurasi/sintetis; bukan estimasi akurasi percakapan pelanggan nyata."
+}

@@ -2,16 +2,14 @@
 from __future__ import annotations
 
 from datetime import date
-from typing import Literal, Optional
+from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 
 class ItemInput(BaseModel):
     """Data satu barang. Semua nilai bisa diambil FS dari Firestore (master barang + riwayat penjualan)."""
-
     model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
-
     kode_barang: Optional[str] = Field(None, max_length=50, examples=["BRG-019"])
     nama_barang: Optional[str] = Field(None, max_length=120, examples=["Oli Texal 1 liter"])
     kategori: str = Field(..., min_length=1, max_length=50, examples=["Oli"])
@@ -20,17 +18,12 @@ class ItemInput(BaseModel):
     stok_minimum: int = Field(..., ge=0, le=100_000, examples=[4])
     penjualan_8_minggu_terakhir: list[float] = Field(
         ..., min_length=8, max_length=8,
-        description="Unit terjual per minggu, 8 minggu terakhir, URUT dari yang TERLAMA ke TERBARU "
-                    "(elemen terakhir = minggu lalu). Minggu tanpa penjualan diisi 0.",
+        description="Unit terjual per minggu, 8 minggu terakhir, URUT dari yang TERLAMA ke TERBARU (elemen terakhir = minggu lalu). Minggu tanpa penjualan diisi 0.",
         examples=[[2, 0, 3, 4, 1, 2, 5, 3]],
     )
-    rata_rata_mingguan_historis: float = Field(
-        ..., ge=0, le=10_000, allow_inf_nan=False,
-        description="Rata-rata unit terjual per minggu sejak barang mulai dijual.", examples=[2.4],
-    )
-    tanggal_target: Optional[date] = Field(
-        None, description="Tanggal apa pun di minggu yang ingin diprediksi. Default: hari ini (minggu berjalan)."
-    )
+    rata_rata_mingguan_historis: float = Field(..., ge=0, le=10_000, allow_inf_nan=False,
+                                               description="Rata-rata unit terjual per minggu sejak barang mulai dijual.", examples=[2.4])
+    tanggal_target: Optional[date] = Field(None, description="Tanggal apa pun di minggu yang ingin diprediksi. Default: hari ini.")
 
     @field_validator("penjualan_8_minggu_terakhir")
     @classmethod
@@ -46,7 +39,7 @@ class ItemInput(BaseModel):
 
 
 class RestockInput(ItemInput):
-    stok_saat_ini: int = Field(..., ge=0, le=1_000_000, examples=[3])
+    stok_saat_ini: int = Field(..., ge=0, le=1_000_000, examples=[3], description="Saldo stok aktual dari database aplikasi.")
     lead_time_minggu: int = Field(1, ge=1, le=8, description="Lama pesanan sampai barang tiba (minggu).")
     cakupan_minggu: int = Field(4, ge=1, le=12, description="Pesanan diisi sampai cukup untuk N minggu permintaan.")
 
@@ -56,7 +49,65 @@ class StockSummaryRequest(BaseModel):
     items: list[RestockInput] = Field(..., min_length=1, max_length=30)
 
 
-# ------------------------------- response ------------------------------- #
+class IntentClassificationRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    text: str = Field(..., min_length=1, max_length=1000,
+                      description="Pertanyaan Bahasa Indonesia untuk diklasifikasikan.",
+                      examples=["berapa stok oli mp x saat ini"])
+
+
+class IntentClassificationResponse(BaseModel):
+    intent: str
+    predicted_intent: str
+    confidence: float
+    in_scope: bool
+    probabilities: dict[str, float]
+    low_confidence_routed_out_of_scope: bool = False
+
+
+class RAGSearchRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    query: str = Field(..., min_length=1, max_length=1000,
+                       examples=["di mana lokasi oli MPX 0.8?"])
+    top_k: int = Field(5, ge=1, le=10)
+    intent: Optional[str] = Field(None, description="Filter intent, mis. product_location atau restock_recommendation.")
+
+
+class RAGSearchResult(BaseModel):
+    id: str
+    title: str
+    content: str
+    intent: str
+    source: str
+    metadata: dict[str, Any]
+    score: float
+
+
+class RAGSearchResponse(BaseModel):
+    query: str
+    results: list[RAGSearchResult]
+    embedding_type: str = "TF-IDF sparse vectors"
+
+
+class AssistantChatRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    question: str = Field(..., min_length=1, max_length=1000,
+                          examples=["Oli MPX 0.8 disimpan di rak mana?"])
+    top_k: int = Field(4, ge=1, le=5)
+
+
+class AssistantChatResponse(BaseModel):
+    answer: str
+    intent: str
+    confidence: float
+    in_scope: bool
+    mode: Literal["guard", "rag_fallback", "gemini_rag"]
+    sources: list[dict[str, Any]]
+    prompt_version: str
+    warning: Optional[str] = None
+
+
+# ------------------------------- response model lama ------------------------------- #
 class DemandResponse(BaseModel):
     kode_barang: Optional[str]
     nama_barang: Optional[str]
@@ -102,4 +153,6 @@ class HealthResponse(BaseModel):
     status: Literal["ok", "degraded"]
     model_loaded: bool
     genai_configured: bool
+    intent_model_loaded: bool = False
+    rag_loaded: bool = False
     detail: Optional[str] = None

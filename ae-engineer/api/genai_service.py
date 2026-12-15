@@ -98,12 +98,20 @@ class StockSummaryGenerator:
         return self._client
 
     def _call(self, prompt: str) -> str:
-        from google.genai import types
+        if self._client is None:
+            from google.genai import types
+            config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.3,
+                                                 max_output_tokens=700)
+        else:
+            # Dependency injection for tests/local stubs must not require the Gemini SDK.
+            try:
+                from google.genai import types
+                config = types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.3,
+                                                     max_output_tokens=700)
+            except ImportError:
+                config = {"system_instruction": SYSTEM_PROMPT, "temperature": 0.3, "max_output_tokens": 700}
         resp = self._get_client().models.generate_content(
-            model=self.model,
-            contents=prompt,
-            config=types.GenerateContentConfig(system_instruction=SYSTEM_PROMPT, temperature=0.3,
-                                               max_output_tokens=700),
+            model=self.model, contents=prompt, config=config,
         )
         text = (getattr(resp, "text", None) or "").strip()
         if not text:

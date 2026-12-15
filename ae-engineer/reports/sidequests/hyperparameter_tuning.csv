@@ -1,0 +1,5 @@
+target,model,cv_score,rmse_validasi,rmse_test,baseline_konstan_rmse_validasi,baseline_konstan_rmse_test,roc_auc_validasi,roc_auc_test,baseline_acak_roc_auc
+regresi,Model awal (parameter tetap),,2.3644137758480523,2.3255517761918076,2.3635960408634116,2.321715021105295,,,
+regresi,Model hasil RandomizedSearchCV,2.348322161382242,2.3640424104698696,2.3226450045873652,2.3635960408634116,2.321715021105295,,,
+klasifikasi_laris,Model awal (parameter tetap),,,,,,0.5025114689838783,0.531317914162569,0.5
+klasifikasi_laris,Model hasil RandomizedSearchCV,0.509023517183333,,,,,0.5162590732887582,0.5352047939919002,0.5

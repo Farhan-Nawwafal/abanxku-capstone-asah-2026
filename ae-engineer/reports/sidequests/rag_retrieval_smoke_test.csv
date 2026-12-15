@@ -1,0 +1,6 @@
+﻿query,intent_filter,top_document_id,top_document_title,similarity_score,source
+di mana lokasi penyimpanan oli mp x 0.8,product_location,barang-BRG-001,Lokasi dan master barang: Oli MPX 0.8,1.0414,data/raw/barang_clean.csv
+bagaimana menentukan barang yang perlu direstok?,restock_recommendation,policy-restock,Kebijakan rekomendasi restock,0.0866,aturan bisnis pada api/model_service.py
+berapa ongkos kerja servis cvt?,service_mechanic,servis-156a84d829f6,Data pekerjaan servis: Servis CVT,0.4451,data/raw/pekerjaan_servis_clean.csv
+bagaimana membaca rekomendasi permintaan mingguan?,inventory_stock,policy-demand-model,Makna prediksi permintaan mingguan,0.1815,README.md bagian pemodelan
+apa batasan data keuangan pada project ini?,finance_summary,policy-finance-data,Batasan informasi keuangan,0.3593,README.md bagian ruang lingkup
