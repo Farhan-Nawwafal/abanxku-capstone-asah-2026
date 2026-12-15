@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import assert from "node:assert/strict";
 import { writeFile } from "node:fs/promises";
 import { chromium, expect } from "@playwright/test";
@@ -147,14 +148,12 @@ try {
           width: screen,
           height: screen === 1440 ? 1000 : 844,
         });
-        await page.screenshot({
+        await captureWorkspace(page, {
           path: `docs/previews/keuangan-${screen}.png`,
-          fullPage: true,
         });
         await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
-        await page.screenshot({
+        await captureWorkspace(page, {
           path: `docs/previews/keuangan-tinted-${screen}.png`,
-          fullPage: true,
         });
         await page.getByRole("button", { name: "Gunakan tema terang" }).click();
       }

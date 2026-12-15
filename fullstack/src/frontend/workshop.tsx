@@ -25,7 +25,8 @@ import {
   Moon,
   Plus,
   CircleHelp,
-  Menu,
+  Ellipsis,
+  ChevronUp,
   LogOut,
   CheckCircle2,
   X,
@@ -348,6 +349,14 @@ export function Workshop({
       : id === "montir" && user.role === "MECHANIC"
         ? "Pekerjaan saya"
         : fallback;
+  const mobileNav = allowedNav.filter(({ id }) =>
+    id !== "analisis" && (id !== "montir" || user.role === "MECHANIC"),
+  );
+  const inMore = !mobileNav.some(({ id }) => id === module);
+  const moreLabel = module === "pengaturan" ? "Setelan" : module === "panduan"
+    ? "Panduan" : module === "montir" ? "Montir" : "Analisis";
+  const MoreIcon = module === "pengaturan" ? Settings2 : module === "panduan"
+    ? CircleHelp : module === "montir" ? Wrench : ChartNoAxesCombined;
   const [title, subtitle] =
     module === "dashboard"
       ? user.role === "MECHANIC"
@@ -597,35 +606,34 @@ export function Workshop({
         </footer>
       </div>
       <nav className="mobile-nav" aria-label="Navigasi ponsel">
-        {(user.role === "MECHANIC"
-          ? allowedNav
-          : [navigation[0], navigation[1], navigation[2], navigation[4]]
-        ).map((n) => (
+        {mobileNav.map((n) => (
           <Link
             key={n.id}
             href={`/${n.id}`}
             aria-current={module === n.id ? "page" : undefined}
-            className={`${module === n.id ? "active" : ""} ${n.id === "kasir" ? "central" : ""}`}
           >
-            <n.icon size={19} />
-            {n.id === "stok"
-              ? "Stok"
-              : n.id === "kasir"
-                ? "Kasir"
-                : navLabel(n.id, n.label)}
+            <n.icon size={21} aria-hidden="true" />
+            <span>
+              {n.id === "stok" ? "Stok" : n.id === "kasir" ? "Kasir"
+                : n.id === "montir" ? "Tugas saya" : navLabel(n.id, n.label)}
+            </span>
           </Link>
         ))}
         <button
-          className={
-            ["analisis", "pengaturan", "panduan"].includes(module) ||
-            (module === "montir" && user.role !== "MECHANIC")
-              ? "active"
-              : ""
-          }
+          type="button"
+          aria-haspopup="dialog"
+          aria-expanded={modal?.kind === "menu"}
+          aria-current={inMore ? "location" : undefined}
+          aria-label={inMore ? `${moreLabel}, buka menu Lainnya` : "Lainnya"}
           onClick={() => setModal({ kind: "menu" })}
         >
-          <Menu size={19} />
-          Lainnya
+          {inMore ? (
+            <>
+              <MoreIcon size={21} aria-hidden="true" />
+              <ChevronUp className="menu-cue" size={12} aria-hidden="true" />
+            </>
+          ) : <Ellipsis size={21} aria-hidden="true" />}
+          <span>{inMore ? moreLabel : "Lainnya"}</span>
         </button>
       </nav>
       {modal?.kind === "search" && (
@@ -714,20 +722,21 @@ export function Workshop({
       {modal?.kind === "menu" && (
         <Modal title="Menu bengkel" onClose={() => setModal(null)}>
           <div className="mobile-menu-grid">
-            {allowedNav.map((n) => (
-              <Link key={n.id} href={`/${n.id}`} onClick={() => setModal(null)}>
-                <n.icon size={19} />
-                {navLabel(n.id, n.label)}
+            {([
+              ...allowedNav,
+              { id: "pengaturan", label: "Pengaturan", icon: Settings2 },
+              { id: "panduan", label: "Panduan", icon: CircleHelp },
+            ] as const).map((n) => (
+              <Link
+                key={n.id}
+                href={`/${n.id}`}
+                aria-current={module === n.id ? "page" : undefined}
+                onClick={() => setModal(null)}
+              >
+                <n.icon size={19} aria-hidden="true" />
+                <span>{navLabel(n.id, n.label)}</span>
               </Link>
             ))}
-            <Link href="/pengaturan">
-              <Settings2 size={19} />
-              Pengaturan
-            </Link>
-            <Link href="/panduan">
-              <CircleHelp size={19} />
-              Panduan
-            </Link>
           </div>
         </Modal>
       )}

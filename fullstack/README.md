@@ -56,10 +56,16 @@ Pada perangkat pribadi, pilihan **Tetap masuk 30 hari** memungkinkan pengguna me
 
 ## Bekerja di bengkel
 
+Di ponsel, ikon ungu yang sedikit terangkat menandai halaman aktif. Ketuk **Lainnya** untuk membuka menu sesuai peran. Saat Anda membuka halaman seperti Analisis, posisi terakhir menampilkan ikon dan nama halaman tersebut. Ketuk lagi untuk berpindah modul. [Lihat tema Clear](docs/previews/dashboard-390.png) · [Lihat tema Tinted](docs/previews/dashboard-tinted-390.png)
+
+- **Stok & Lokasi** membantu menemukan barang di batas minimum, membandingkan harga dan menyalin daftar belanja per rak. Jumlah usulan cukup untuk melewati batas minimum satu unit. Sesuaikan dengan kebutuhan bengkel sebelum memesan.
+- **Kasir** menampilkan nota yang belum lunas untuk nomor kendaraan yang sama di antara 20 nota terbaru. Petugas dapat membuka rincian dan membayar nota yang sudah siap tanpa mengganti draf baru. Bila tidak ada tagihan yang cocok, petugas dapat mengambil barang dari nota lunas kendaraan sebagai acuan. Periksa harga dan jumlah tersedia pada katalog saat ini. Gunakan saran beban teringan untuk membantu memilih montir.
+- **Keuangan** membandingkan penerimaan QRIS atau transfer dengan angka yang Anda salin dari bank. Pemeriksaan ini tidak membukukan penerimaan baru.
+
 - **Cari** pada bilah alat atau **Ctrl+K** membuka pencarian halaman, barang, rak, dan montir. Pemilik dan kasir juga bisa mencari nomor nota, kendaraan, dan pelanggan. Gunakan panah atas atau bawah dan Enter untuk membuka hasil.
 - **Peta rak stok** menampilkan lokasi yang tercatat di katalog. Cari nama atau kode barang, saring barang yang menipis atau habis, lalu salin daftar cek untuk menghitung stok fisik.
 - Di **Montir**, saring beban kerja lalu pilih **Buat nota servis**. Periksa nama montir dan ubah jasa sebelum mengirim pekerjaan. Nomor kendaraan yang cocok dengan nota belum lunas pada daftar terbaru memunculkan tautan untuk memeriksanya.
-- Pemilik dapat menelusuri selisih penutupan hingga ke buku kas tunai pada tanggal yang dipilih. Di **Analisis**, pilih periode cepat atau tanggal sendiri. Dasbor Streamlit menyediakan petunjuk sesuai laporan dan opsi mengatur ulang filter.
+- Pemilik dapat menelusuri selisih penutupan hingga ke buku kas tunai pada tanggal yang dipilih. Di **Analisis**, pilih periode cepat atau tanggal sendiri. Dasbor Streamlit menyediakan petunjuk sesuai laporan dan opsi mengatur ulang filter. Di **Persediaan saat ini**, aktifkan **Ringkasan per lokasi** untuk menyalin daftar belanja tanpa harga sesuai filter.
 - **Pengaturan → Profil & keamanan → Sesi masuk akun saya** menampilkan batas waktu sesi dan jumlah sesi lain. Gunakan kata sandi saat ini untuk mengakhiri sesi lain jika diperlukan.
 - **Tindak lanjut hari ini** menampilkan nota tertunda, arus kas sesuai akses, dan pemeriksaan stok. Estimasi kecukupan menggunakan penjualan lunas hingga 30 hari. Tanpa riwayat penjualan yang memadai, periksa mutasi barang sebelum memutuskan jumlah pesanan.
 - Saat membuat nota, gunakan **F2** untuk mencari barang, **F4** untuk jasa, dan **F8** untuk rincian. Draf sementara berlaku dua jam pada tab dan akun yang sama. Jika koneksi putus, periksa status nota sebelum mengulangi pembayaran.
@@ -69,7 +75,7 @@ Pada perangkat pribadi, pilihan **Tetap masuk 30 hari** memungkinkan pengguna me
 
 Enam KPI mencakup pendapatan, transaksi unik, unit terjual, estimasi profit kotor, margin, dan rata-rata nilai transaksi. Delapan visualisasi meliputi pendapatan kategori, item terlaris, status stok, arus kas bulanan, transaksi per hari, kesibukan per jam, matriks keterkaitan pembelian, dan **Key Insight**.
 
-Di **Key Insight**, pemilik dapat membuat ringkasan AI sesuai filter. Buka **Asisten bengkel → Riwayat jawaban** untuk meninjau hingga 20 hasil dalam tujuh hari terakhir. Riwayat mengikuti akun dan peran aktif. Layanan tim AE juga mendukung prediksi permintaan, peluang barang laris, saran pengadaan, dan panduan bengkel. [Integrasi layanan](docs/INTEGRATIONS.md) · [Pemodelan dan evaluasi tim AE](docs/AI-ENGINEERING.md)
+Di **Key Insight**, pemilik dapat membuat ringkasan AI sesuai filter. Buka **Asisten bengkel → Riwayat jawaban** untuk meninjau hingga 20 hasil dalam tujuh hari terakhir. Riwayat mengikuti akun dan peran aktif. Jika jawaban dibuat pada beberapa hari berbeda, pilih **Tanggal dibuat (WIB)** untuk menyaring tanggal jawaban, terlepas dari periode penjualan. Pilih **Perlu diperiksa kembali** untuk meninjau jawaban lama atau jawaban yang mendahului perubahan katalog. Layanan tim AE juga mendukung prediksi permintaan, peluang barang laris, saran pengadaan, dan panduan bengkel. [Integrasi layanan](docs/INTEGRATIONS.md) · [Pemodelan dan evaluasi tim AE](docs/AI-ENGINEERING.md)
 
 Di Streamlit, buka **Cara menggunakan dasbor dan filter** dan pilih **Coba contoh filter oli** untuk mencoba arsip Januari 2024. Bila hasil kosong, tampilkan semua nota pada periode yang sama atau gunakan **Atur ulang filter** untuk kembali ke pilihan awal.
 

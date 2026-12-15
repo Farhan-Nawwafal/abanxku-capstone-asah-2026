@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import "dotenv/config";
 import { chromium } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -78,9 +79,8 @@ try {
       const slug = route.replace(/[^a-z0-9]+/gi, "-");
       // Profile screenshots are captured by the isolated fixture runner.
       if (route !== "pengaturan")
-        await page.screenshot({
+        await captureWorkspace(page, {
           path: `docs/previews/${slug}-${width}.png`,
-          fullPage: true,
           caret: "initial",
         });
       let violations = [];

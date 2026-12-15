@@ -20,10 +20,18 @@ def report_help(report):
                     "untuk membuka panel. Hasil berubah setiap kali Anda memilih filter.")
         if report == "Persediaan saat ini":
             st.markdown(
-                "1. Ketik sebagian kode, nama, kategori, atau lokasi rak di **Cari barang**.\n"
-                "2. Pilih **Kondisi stok**. *Menipis* berarti stok masih ada dan paling banyak "
-                "sebesar batas minimum. *Habis* berarti stok nol.\n"
-                "3. Periksa jumlah dan nilai stok hasil pencarian. Klik **Atur ulang filter** "
+                "1. Ketik satu atau beberapa kata di **Cari barang**, misalnya `busi rak 2`. "
+                "Setiap kata harus cocok dengan kode, nama, kategori, atau rak. "
+                "Pilih **Lokasi penyimpanan** untuk membatasi pencarian ke satu rak.\n"
+                "2. Klik **Lihat stok habis dan menipis** untuk memeriksa kedua kondisi sekaligus. "
+                "Gunakan **Kondisi stok** untuk memilih satu kondisi. *Menipis* berarti stok positif "
+                "dan tidak melebihi batas minimum. *Habis* berarti stok nol.\n"
+                "3. Aktifkan **Ringkasan per lokasi**. Periksa rak dengan barang habis terlebih dahulu. "
+                "Kolom **Tambah** dihitung per barang. Jika stok 2 dan batas minimum 3, "
+                "tambahan 2 membuat stok menjadi 4.\n"
+                "4. Buka **Salin daftar belanja per rak** dan ketuk ikon salin. Daftar hanya memuat "
+                "barang habis atau menipis sesuai filter, tanpa harga.\n"
+                "5. Periksa jumlah dan nilai stok hasil pencarian. Klik **Atur ulang filter** "
                 "untuk melihat semua barang aktif yang lolos pemeriksaan."
             )
             st.markdown("Data diperbarui setiap **2 detik**. Pencarian hanya berlaku di tampilan ini. "

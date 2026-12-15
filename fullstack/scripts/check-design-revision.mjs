@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import "dotenv/config";
 import { chromium, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -323,9 +324,8 @@ try {
         ),
         0,
       );
-      await page.screenshot({
+      await captureWorkspace(page, {
         path: `docs/previews/analisis-historis-${theme}-${width}.png`,
-        fullPage: true,
         caret: "initial",
       });
     }

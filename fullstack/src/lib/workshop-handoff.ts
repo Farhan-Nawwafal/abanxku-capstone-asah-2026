@@ -20,16 +20,24 @@ function plateKey(plate: string) {
   return plate.toUpperCase().replace(/[\s.-]+/g, "");
 }
 
-export function recentUnpaidInvoice<T extends Pick<Sale, "status" | "plate">>(
+export function recentUnpaidInvoices<T extends Pick<Sale, "status" | "plate">>(
   sales: readonly T[],
   plate: string,
 ) {
   const key = plateKey(plate);
-  if (!key) return undefined;
-  return sales.find(
+  if (!key) return [];
+  return sales.filter(
     (sale) =>
       (sale.status === "DRAFT" || sale.status === "COMPLETED") &&
       plateKey(sale.plate) === key,
+  );
+}
+
+export function hasUnfinishedService(
+  lines: readonly Pick<Sale["lines"][number], "kind" | "progress">[],
+) {
+  return lines.some(
+    (line) => line.kind === "service" && line.progress !== "DONE",
   );
 }
 

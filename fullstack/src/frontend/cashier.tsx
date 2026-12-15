@@ -20,17 +20,22 @@ import {
   UserRound,
 } from "lucide-react";
 import { availability } from "@/lib/service-work";
-import { recentPaidInvoice, recentUnpaidInvoice } from "@/lib/workshop-handoff";
+import {
+  hasUnfinishedService,
+  recentPaidInvoice,
+  recentUnpaidInvoices,
+} from "@/lib/workshop-handoff";
 import { catalogMatch } from "@/lib/stock-locations";
 import styles from "./workshop-handoff.module.css";
 import { useWorkshop } from "./workshop";
 import { InvoiceList, OperatingKpis } from "./overview";
 import { Button, Field, Modal, FormError, Badge, Empty } from "./ui";
-import { money } from "@/lib/format";
+import { dateLabel, money } from "@/lib/format";
 import { api } from "@/lib/client";
 import type { CartLine, Sale } from "@/lib/types";
 import { PaymentFields } from "./workshop-modals";
 import { validCash } from "@/lib/cash-tools";
+import { compareAssignments, repeatItems } from "@/lib/counter-review";
 import {
   checkoutDraft,
   matchesCheckout,
@@ -123,25 +128,14 @@ function Checkout() {
   }
   const [customer, setCustomer] = useState(draft?.customer ?? "");
   const [plate, setPlate] = useState(draft?.plate ?? "");
-  const previous =
-    recentUnpaidInvoice(data.sales, plate) ??
-    recentPaidInvoice(data.sales, plate);
+  const unpaid = recentUnpaidInvoices(data.sales, plate);
+  const previous = unpaid.length
+    ? undefined
+    : recentPaidInvoice(data.sales, plate);
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [discount, setDiscount] = useState(draft?.discount ?? 0);
   const assignable = useMemo(
-    () =>
-      data.mechanics
-        .filter((m) => m.active)
-        .sort((a, b) => {
-          const load = (m: typeof a) =>
-            m.workload.waiting + m.workload.working + m.workload.finishing;
-          return (
-            Number(load(a) > 0) - Number(load(b) > 0) ||
-            load(a) - load(b) ||
-            b.workload.finishing - a.workload.finishing ||
-            a.name.localeCompare(b.name, "id")
-          );
-        }),
+    () => data.mechanics.filter((m) => m.active).sort(compareAssignments),
     [data.mechanics],
   );
   const hasService = cart.some((line) => line.kind === "service");
@@ -257,6 +251,10 @@ function Checkout() {
   const inventory = useMemo(
     () => new Map(data.products.map((item) => [item.id, item])),
     [data.products],
+  );
+  const repeat = useMemo(
+    () => (previous ? repeatItems(previous.lines, inventory) : []),
+    [previous, inventory],
   );
   const categories = useMemo(
     () => [...new Set(data.products.map((p) => p.category))].sort(),
@@ -691,11 +689,61 @@ function Checkout() {
                 maxLength={20}
               />
             </Field>
+            {unpaid.length > 0 && (
+              <div className="small">
+                <p role="status">
+                  Ada {unpaid.length} nota belum lunas untuk kendaraan ini di
+                  daftar terbaru.
+                </p>
+                <p className="muted">
+                  Pembayaran nota lama tidak mengubah isi nota baru.
+                </p>
+                <ul className="grid max-h-56 gap-2 overflow-y-auto p-1">
+                  {unpaid.map((sale) => {
+                    const waiting = hasUnfinishedService(sale.lines);
+                    return (
+                      <li
+                        key={sale.id}
+                        className="row space-between flex-wrap gap-2"
+                      >
+                        <div className="min-w-0 wrap-anywhere">
+                          <button
+                            type="button"
+                            className="text-link"
+                            onClick={() => open({ kind: "receipt", sale })}
+                          >
+                            Periksa {sale.number}
+                          </button>
+                          <p>
+                            {sale.customer} · {money(sale.total)}
+                          </p>
+                          <p className="muted">
+                            {dateLabel(sale.createdAt)} ·{" "}
+                            {waiting
+                              ? "Servis belum selesai"
+                              : sale.status === "COMPLETED"
+                                ? "Selesai"
+                                : "Draf"}
+                          </p>
+                        </div>
+                        {!waiting && (
+                          <Button
+                            type="button"
+                            aria-label={`Bayar nota ${sale.number}`}
+                            onClick={() => open({ kind: "payment", sale })}
+                          >
+                            Bayar nota
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </div>
+            )}
             {previous && (
               <div className="small" role="status">
-                {previous.status === "PAID"
-                  ? "Ada nota lunas kendaraan ini di daftar terbaru."
-                  : "Kendaraan ini memiliki nota yang belum dibayar."}{" "}
+                Ada nota lunas kendaraan ini di daftar terbaru.{" "}
                 <button
                   className="text-link"
                   onClick={() => open({ kind: "receipt", sale: previous })}
@@ -703,6 +751,56 @@ function Checkout() {
                   Periksa {previous.number}
                 </button>
               </div>
+            )}
+            {previous && repeat.length > 0 && (
+              <details key={previous.id} className="small">
+                <summary className="cursor-pointer py-2 font-semibold">
+                  Beli ulang barang dari nota {previous.number}
+                </summary>
+                <p className="muted">
+                  Pastikan kendaraannya sesuai. Tambahkan satu unit dengan harga
+                  saat ini. Jasa dan diskon lama tidak disalin.
+                </p>
+                <ul className="grid max-h-56 gap-2 overflow-y-auto p-1">
+                  {repeat.map(([id, { item, name }]) => {
+                    const quantity =
+                      cart.find((line) => line.productId === id)?.quantity ?? 0;
+                    return (
+                      <li
+                        key={id}
+                        className="row space-between flex-wrap gap-2"
+                      >
+                        <div className="min-w-0 wrap-anywhere">
+                          <strong>{item?.name ?? name}</strong>
+                          <p className="muted">
+                            {item
+                              ? `${item.sku} · ${money(item.sellPrice)} · ${quantity} di nota`
+                              : "Tidak tersedia"}
+                          </p>
+                        </div>
+                        {item && (
+                          <Button
+                            type="button"
+                            disabled={
+                              quantity >= item.stock ||
+                              quantity >= 1000 ||
+                              (!quantity && cart.length >= 100)
+                            }
+                            aria-label={`Beli ulang satu ${item.name} (${item.sku})`}
+                            onClick={() => add(id)}
+                          >
+                            {item.stock === 0
+                              ? "Stok habis"
+                              : quantity >= item.stock
+                                ? "Stok maksimal"
+                                : "Tambah 1"}
+                          </Button>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              </details>
             )}
           </div>
           <div className="cart-lines">

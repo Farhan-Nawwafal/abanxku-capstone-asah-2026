@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { availability, workLabels, type WorkStage } from "@/lib/service-work";
 import { matchesWorkload, serviceMatch } from "@/lib/workshop-handoff";
+import { compareAssignments } from "@/lib/counter-review";
 import styles from "./workshop-handoff.module.css";
 import { useRef, useState } from "react";
 import {
@@ -57,6 +58,9 @@ export function Mechanics() {
       (active === "all" || m.active === (active === "active")),
   );
   const mechanic = mechanics.find((m) => m.id === selected) ?? mechanics[0];
+  const activeTeam = mechanics.filter((member) => member.active);
+  const suggested =
+    activeTeam.length > 1 ? activeTeam.sort(compareAssignments)[0] : undefined;
   if (user.role === "MECHANIC") {
     const profile = data.mechanics[0];
     if (!profile)
@@ -212,7 +216,20 @@ export function Mechanics() {
       <section className="ink-panel workspace-panel">
         <div className="panel-topline">
           <h2>Tim bengkel · {mechanics.length} montir</h2>
-          <span className="small text-white/70">Profil & pekerjaan</span>
+          {suggested ? (
+            <button
+              type="button"
+              className="small min-h-11 text-left wrap-anywhere font-semibold text-white underline underline-offset-4"
+              onClick={() => {
+                setSelection({ requested, id: suggested.id });
+                setMobile(true);
+              }}
+            >
+              Beban teringan di daftar · {suggested.name}
+            </button>
+          ) : (
+            <span className="small text-white/70">Profil & pekerjaan</span>
+          )}
         </div>
         {mechanic ? (
           <div className={`master-detail ${mobile ? "has-selection" : ""}`}>
@@ -312,13 +329,19 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const [error, setError] = useState("");
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState("all");
+  const [invoice, setInvoice] = useState("");
   const result = useQuery<Awaited<ReturnType<typeof openServiceWork>>>(
     `mechanics/${mechanic.id}/work?page=${page}`,
     revision,
   );
   const jobs = result.data?.rows ?? [];
-  const filtered = Boolean(search.trim()) || stage !== "all";
-  const visible = filtered ? jobs.filter(serviceMatch(search, stage)) : jobs;
+  const invoices = new Map(jobs.map((job) => [job.sale.id, job.sale.number]));
+  const filtered = Boolean(search.trim() || invoice) || stage !== "all";
+  const visible = filtered
+    ? jobs
+        .filter(serviceMatch(search, stage))
+        .filter((job) => !invoice || job.sale.id === invoice)
+    : jobs;
   const pages = Math.max(1, Math.ceil((result.data?.count ?? 0) / 10));
   // openServiceWork returns newest invoices first, ten jobs per page.
   const oldestWaiting = visible.findLast((job) => job.progress === "PENDING");
@@ -386,11 +409,29 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               </option>
             ))}
           </select>
+          {(invoice || (invoices.size > 1 && jobs.length > invoices.size)) && (
+            <select
+              aria-label="Fokus nota pada halaman ini"
+              value={invoice}
+              onChange={(event) => setInvoice(event.target.value)}
+            >
+              <option value="">Semua nota</option>
+              {invoice && !invoices.has(invoice) && (
+                <option value={invoice}>Nota di luar halaman ini</option>
+              )}
+              {[...invoices].map(([id, number]) => (
+                <option key={id} value={id}>
+                  {number}
+                </option>
+              ))}
+            </select>
+          )}
           {filtered && (
             <Button
               onClick={() => {
                 setSearch("");
                 setStage("all");
+                setInvoice("");
               }}
             >
               Hapus filter
@@ -419,7 +460,10 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               type="button"
               className={`text-link ${styles.queueJump}`}
               disabled={result.loading}
-              onClick={() => setPage(page === pages ? 1 : pages)}
+              onClick={() => {
+                setInvoice("");
+                setPage(page === pages ? 1 : pages);
+              }}
             >
               {page === pages ? "Ke halaman pertama" : "Ke halaman terakhir"}
             </button>
@@ -498,7 +542,10 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
           page={page}
           pages={pages}
           count={result.data.count}
-          onChange={setPage}
+          onChange={(next) => {
+            setInvoice("");
+            setPage(next);
+          }}
         />
       )}
     </section>

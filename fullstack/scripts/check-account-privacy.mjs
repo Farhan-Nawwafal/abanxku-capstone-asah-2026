@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import "dotenv/config";
 import { chromium, expect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -170,15 +171,13 @@ try {
       .withTags(["wcag2a", "wcag2aa", "wcag21aa"])
       .analyze();
     assert.equal(axe.violations.length, 0);
-    await page.screenshot({
+    await captureWorkspace(page, {
       path: `docs/previews/pengaturan-${width}.png`,
-      fullPage: true,
     });
     await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
-    await page.screenshot({
+    await captureWorkspace(page, {
       path: `docs/previews/pengaturan-tinted-${width}.png`,
-      fullPage: true,
     });
     await page.getByRole("button", { name: "Gunakan tema terang" }).click();
     await manage.click();

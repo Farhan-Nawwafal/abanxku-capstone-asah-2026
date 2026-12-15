@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 ﻿import "dotenv/config";
 import { chromium, expect as baseExpect } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -242,6 +243,21 @@ try {
         : ["dashboard", "montir", "stok", "pengaturan", "panduan"]) {
         await rolePage.goto(base + "/" + path);
         await expect(rolePage.locator("h1")).toBeVisible();
+        if (width === 320) {
+          const bar = rolePage.getByRole("navigation", { name: "Navigasi ponsel" });
+          const current = bar.locator("[aria-current]");
+          await expect(current).toHaveCount(1);
+          const direct = bar.locator(`a[href="/${path}"]`);
+          if (await direct.count()) {
+            await expect(direct).toHaveAttribute("aria-current", "page");
+          } else {
+            await expect(bar.getByRole("button")).toHaveAttribute("aria-current", "location");
+          }
+          const targetSizes = await bar.locator("a, button").evaluateAll((items) =>
+            items.map((node) => [node.clientWidth, node.clientHeight, node.scrollWidth]),
+          );
+          assert.ok(targetSizes.every(([w, h, sw]) => w >= 44 && h >= 44 && sw <= w + 1));
+        }
         if (path === "keuangan")
           await expect(
             rolePage.locator('.kpi-grid[aria-busy="false"]'),
@@ -282,10 +298,8 @@ try {
         );
         if ((path === "dashboard" || path === "pengaturan") && width !== 834) {
           await rolePage.evaluate(() => document.fonts.ready);
-          await rolePage.screenshot({
+          await captureWorkspace(rolePage, {
             path: `docs/previews/${path === "dashboard" ? "dasbor" : "profil"}-${workspace}-${width}.png`,
-            fullPage: true,
-            animations: "disabled",
           });
         }
       }
