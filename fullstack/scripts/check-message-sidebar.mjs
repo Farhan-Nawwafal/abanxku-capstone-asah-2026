@@ -148,25 +148,50 @@ try {
   await page.setViewportSize({ width: 390, height: 420 });
   await page.getByRole("button", { name: "Buka asisten bengkel" }).click();
   const dialog = page.getByRole("dialog");
+  const send = dialog.getByRole("button", { name: "Kirim pertanyaan" });
   await expect(dialog.getByRole("textbox")).toBeInViewport();
-  await expect(
-    dialog.getByRole("button", { name: "Kirim pertanyaan" }),
-  ).toBeInViewport();
-  await page.route("**/api/assistant", (route) =>
-    route.fulfill({
+  await expect(send).toBeInViewport();
+  const pending = Promise.withResolvers();
+  let requests = 0;
+  await page.route("**/api/assistant", async (route) => {
+    requests++;
+    await pending.promise;
+    await route.fulfill({
       status: 503,
       contentType: "application/json",
       body: JSON.stringify({ error: "Layanan sedang tidak tersedia." }),
-    }),
-  );
+    });
+  });
   await dialog.getByRole("textbox").fill("Ringkas kondisi bengkel");
-  await dialog.getByRole("button", { name: "Kirim pertanyaan" }).click();
+  try {
+    await send.dblclick();
+    await expect(send).toHaveAttribute("aria-busy", "true");
+    await expect(send).toBeDisabled();
+    await expect(send.locator("svg")).toHaveCount(1);
+    await expect(send.locator("svg.spin")).toBeVisible();
+    await expect(dialog.locator(".chat-bubble.user")).toHaveCount(1);
+    const centered = await send.evaluate((button) => {
+      const icon = button.querySelector("svg").getBoundingClientRect();
+      const box = button.getBoundingClientRect();
+      return (
+        Math.abs(icon.left + icon.right - box.left - box.right) < 2 &&
+        Math.abs(icon.top + icon.bottom - box.top - box.bottom) < 2
+      );
+    });
+    assert.ok(centered, "Indikator pengiriman harus di tengah tombol.");
+  } finally {
+    pending.resolve();
+  }
   await expect(dialog.getByRole("alert")).toBeVisible();
+  assert.equal(requests, 1);
+  await expect(send).toBeEnabled();
+  await expect(send).toHaveAttribute("aria-busy", "false");
+  await expect(send.locator("svg:not(.spin)")).toBeVisible();
   await expect(dialog.getByRole("textbox")).toHaveValue(
     "Ringkas kondisi bengkel",
   );
   await page.unroute("**/api/assistant");
-  await dialog.getByRole("button", { name: "Kirim pertanyaan" }).click();
+  await send.click();
   await expect(
     dialog.getByText("Ringkasan aturan", { exact: true }),
   ).toBeVisible();

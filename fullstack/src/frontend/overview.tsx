@@ -506,6 +506,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
   const result = useQuery<Serialized<Awaited<ReturnType<typeof saleHistory>>>>(
     `sales?${search}`,
     revision,
+    query,
   );
   const filtered = result.data?.items ?? [];
   const sale =

@@ -209,12 +209,25 @@ export function Analysis({ selection, onChange }: {
   );
   const { data, open, revision, syncStatus } = useWorkshop();
   const { tab, source, from, to, category, status } = selection;
-  const [analytics, setAnalytics] = useState<Analytics | null>(null);
-  const [error, setError] = useState("");
-  const [busy, setBusy] = useState(true);
   const [version, setVersion] = useState(0);
   const liveRevision = source === "live" ? revision : 0;
-  const [updatedAt, setUpdatedAt] = useState("");
+  const needsReport = tab !== "restock";
+  const query = new URLSearchParams({ source, from, to, category, status }).toString();
+  const [report, setReport] = useState<{
+    query: string;
+    version: number;
+    data?: Analytics;
+    updatedAt?: string;
+    error?: string;
+  }>();
+  const current = report?.query === query ? report : undefined;
+  const updatedAt = needsReport && current?.updatedAt;
+  // A live event may refresh the same figures. Only manual reloads and
+  // changes to the selected period or filters should interrupt the display.
+  const busy = needsReport && current?.version !== version;
+  const error = busy ? "" : current?.error ?? "";
+  // Keep the chart layout while filters change, without mixing archive and live data.
+  const analytics = current?.data ?? (busy && report?.data?.source === source ? report.data : undefined);
   const overlap = archiveOverlap(from, to);
   const outsideArchive = source === "historical" && (from < archiveStart || to > archiveEnd);
   const filterError =
@@ -226,32 +239,27 @@ export function Analysis({ selection, onChange }: {
           ? "Arsip tersedia dari 1 Januari 2024 sampai 31 Desember 2025. Pilih tanggal dalam periode tersebut."
           : "";
   useEffect(() => {
-    let active = true;
+    if (filterError || !needsReport) return;
+    const controller = new AbortController();
     async function load() {
-      setBusy(true);
-      setError("");
       try {
-        const q = new URLSearchParams({ source, from, to, category, status });
-        const result = await api<Analytics>(`analytics?${q}`);
-        if (active) {
-          setAnalytics(result);
-          setUpdatedAt(
-            new Date().toLocaleTimeString("id-ID", {
+        const data = await api<Analytics>(`analytics?${query}`, "GET", undefined, controller.signal);
+        if (!controller.signal.aborted) {
+          setReport({
+            data, query, version,
+            updatedAt: new Date().toLocaleTimeString("id-ID", {
               timeZone: "Asia/Jakarta",
             }),
-          );
+          });
         }
       } catch (e) {
-        if (active) setError((e as Error).message);
-      } finally {
-        if (active) setBusy(false);
+        if (!controller.signal.aborted)
+          setReport({ query, version, error: (e as Error).message });
       }
     }
-    if (!filterError) void load();
-    return () => {
-      active = false;
-    };
-  }, [source, from, to, category, status, version, liveRevision, filterError]);
+    void load();
+    return () => controller.abort();
+  }, [query, version, liveRevision, filterError, needsReport]);
   return (
     <>
       <p className="small muted mb-4" role="status">
@@ -350,10 +358,11 @@ export function Analysis({ selection, onChange }: {
             <button
               className="icon-button"
               aria-label="Muat ulang analisis"
-              disabled={Boolean(filterError)}
+              disabled={Boolean(filterError) || busy}
+              aria-busy={!filterError && busy}
               onClick={() => setVersion((v) => v + 1)}
             >
-              <RefreshCw size={16} className={busy ? "spin" : ""} />
+              <RefreshCw size={16} className={!filterError && busy ? "spin" : ""} />
             </button>
           </div>
           <FormError error={filterError || error} />
@@ -377,7 +386,7 @@ export function Analysis({ selection, onChange }: {
             </p>
           )}
           {analytics && !error && !filterError ? (
-            <div aria-busy={busy} style={{ opacity: busy ? 0.55 : 1 }}>
+            <div aria-busy={busy} inert={busy} style={{ opacity: busy ? 0.55 : 1 }}>
               {tab === "bundling" ? (
                 <Bundling analytics={analytics} />
               ) : (

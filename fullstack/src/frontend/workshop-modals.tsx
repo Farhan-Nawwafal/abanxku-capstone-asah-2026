@@ -920,6 +920,7 @@ function WageForm({
   const result = useQuery<Serialized<Awaited<ReturnType<typeof payrollQuote>>>>(
     `mechanics/${mechanic.id}/quote?${new URLSearchParams({ date, bonus: String(bonus) })}`,
     revision,
+    bonus,
   );
   const quote = result.data;
   return (
@@ -1327,6 +1328,7 @@ export function Assistant() {
   >([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);
   const [error, setError] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -1338,7 +1340,8 @@ export function Assistant() {
     });
   }, [messages, busy]);
   async function send(text: string) {
-    if (!text.trim() || busy) return;
+    if (!text.trim() || sending.current) return;
+    sending.current = true;
     setBusy(true);
     setError("");
     setPrompt("");
@@ -1392,6 +1395,7 @@ export function Assistant() {
       setError((e as Error).message);
       setPrompt(text);
     } finally {
+      sending.current = false;
       setBusy(false);
       input.current?.focus();
     }
@@ -1494,10 +1498,11 @@ export function Assistant() {
           type="submit"
           variant="primary"
           busy={busy}
-          disabled={busy || !prompt.trim()}
+          disabled={!prompt.trim()}
+          aria-busy={busy}
           aria-label="Kirim pertanyaan"
         >
-          <Send size={18} />
+          {!busy && <Send size={18} />}
         </Button>
       </form>
       <p className="chat-disclaimer">

@@ -4,31 +4,34 @@ const rupiah = new Intl.NumberFormat("id-ID", {
   maximumFractionDigits: 0,
 });
 export const money = (value: number) => rupiah.format(value).replace(/\s+/gu, "");
-export const compact = (value: number) =>
-  new Intl.NumberFormat("id-ID", {
-    notation: "compact",
-    maximumFractionDigits: 1,
-  }).format(value);
-export const number = (value: number) =>
-  new Intl.NumberFormat("id-ID").format(value);
+const compactFormat = new Intl.NumberFormat("id-ID", {
+  notation: "compact",
+  maximumFractionDigits: 1,
+});
+const numberFormat = new Intl.NumberFormat("id-ID");
+const dateFormat = new Intl.DateTimeFormat("id-ID", {
+  dateStyle: "medium",
+  timeZone: "Asia/Jakarta",
+});
+const timeFormat = new Intl.DateTimeFormat("id-ID", {
+  hour: "2-digit",
+  minute: "2-digit",
+  timeZone: "Asia/Jakarta",
+});
+const dayFormat = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Asia/Jakarta",
+  year: "numeric",
+  month: "2-digit",
+  day: "2-digit",
+});
+export const compact = (value: number) => compactFormat.format(value);
+export const number = (value: number) => numberFormat.format(value);
 export const dateLabel = (value: string | Date) =>
-  new Intl.DateTimeFormat("id-ID", {
-    dateStyle: "medium",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(value));
+  dateFormat.format(new Date(value));
 export const timeLabel = (value: string | Date) =>
-  new Intl.DateTimeFormat("id-ID", {
-    hour: "2-digit",
-    minute: "2-digit",
-    timeZone: "Asia/Jakarta",
-  }).format(new Date(value));
+  timeFormat.format(new Date(value));
 export function localDate(value = new Date()) {
-  return new Intl.DateTimeFormat("en-CA", {
-    timeZone: "Asia/Jakarta",
-    year: "numeric",
-    month: "2-digit",
-    day: "2-digit",
-  }).format(value);
+  return dayFormat.format(value);
 }
 export function dayBounds(date: string) {
   const start = new Date(`${date}T00:00:00+07:00`);

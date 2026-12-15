@@ -10,7 +10,6 @@ export function useWorkshopSync(initialData: Snapshot) {
   const [data, setData] = useState(initialData);
   const [revision, setRevision] = useState(0);
   const [inboxUpdates, setInboxUpdates] = useState(0);
-  const [refreshing, setRefreshing] = useState(false);
   const [syncStatus, setSyncStatus] = useState(
     "Menghubungkan pembaruan langsung…",
   );
@@ -18,21 +17,37 @@ export function useWorkshopSync(initialData: Snapshot) {
   const needsRetry = useRef(false);
   const active = useRef<Promise<void> | undefined>(undefined);
   const queued = useRef(false);
+  const scheduled = useRef<ReturnType<typeof setTimeout> | undefined>(
+    undefined,
+  );
+  const initial = useRef<Snapshot | undefined>(initialData);
+  const dirty = useRef(false);
 
-  const refresh = useCallback(() => {
+  const readWorkspace = useCallback((initialCheck = false) => {
+    // A foreground read also covers any change already waiting for the timer.
+    clearTimeout(scheduled.current);
+    scheduled.current = undefined;
+    dirty.current = false;
     const read = async () => {
-      setRefreshing(true);
       try {
         const snapshot = await api<Snapshot>("snapshot?view=workspace");
         lastDay.current = snapshot.today;
         needsRetry.current = false;
+        // Close the SSR-to-subscription gap, but don't reload every open list
+        // on an identical first snapshot. Later events may affect history only.
+        const first = initial.current;
+        initial.current = undefined;
+        if (
+          initialCheck &&
+          first &&
+          JSON.stringify(snapshot) === JSON.stringify(first)
+        )
+          return;
         setData(snapshot);
         setRevision((n) => n + 1);
       } catch (error) {
         needsRetry.current = true;
         throw error;
-      } finally {
-        setRefreshing(false);
       }
     };
     const start = () => {
@@ -54,12 +69,13 @@ export function useWorkshopSync(initialData: Snapshot) {
     }
     return active.current;
   }, []);
+  const refresh = useCallback(() => readWorkspace(), [readWorkspace]);
 
   useEffect(() => {
     let source: EventSource;
-    let timer: ReturnType<typeof setTimeout> | undefined;
     let lastSignal = 0;
     let mounted = true;
+    let connectedOnce = false;
     const healthy = () =>
       source.readyState === EventSource.OPEN &&
       Date.now() - lastSignal < 45_000;
@@ -68,15 +84,18 @@ export function useWorkshopSync(initialData: Snapshot) {
     const signal = () => {
       lastSignal = Date.now();
     };
-    const queue = () => {
-      if (timer !== undefined) return;
-      timer = setTimeout(() => {
-        timer = undefined;
+    const queue = (initialCheck = false) => {
+      if (!initialCheck) dirty.current = true;
+      if (scheduled.current !== undefined) return;
+      scheduled.current = setTimeout(() => {
+        scheduled.current = undefined;
         if (document.hidden) {
+          dirty.current = true;
           setInboxUpdates((n) => n + 1);
           return;
         }
-        void refresh().then(
+        const compareInitial = !dirty.current && !active.current;
+        void readWorkspace(compareInitial).then(
           () => {
             if (mounted && healthy()) setSyncStatus("Pembaruan langsung aktif");
           },
@@ -93,7 +112,8 @@ export function useWorkshopSync(initialData: Snapshot) {
       source.addEventListener("ready", () => {
         signal();
         setSyncStatus("Pembaruan langsung aktif");
-        queue();
+        queue(!connectedOnce);
+        connectedOnce = true;
       });
       source.addEventListener("change", () => {
         signal();
@@ -107,10 +127,17 @@ export function useWorkshopSync(initialData: Snapshot) {
       source.onerror = () =>
         setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
     };
-    const resume = () => {
+    const resume = (event: Event) => {
       if (document.hidden) return;
       if (source.readyState === EventSource.CLOSED) connect();
-      queue();
+      if (
+        event.type === "online" ||
+        dirty.current ||
+        !healthy() ||
+        needsRetry.current ||
+        lastDay.current !== localDate()
+      )
+        queue();
     };
     connect();
     const fallback = setInterval(() => {
@@ -128,17 +155,17 @@ export function useWorkshopSync(initialData: Snapshot) {
     return () => {
       mounted = false;
       source.close();
-      clearTimeout(timer);
+      clearTimeout(scheduled.current);
+      scheduled.current = undefined;
       clearInterval(fallback);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
     };
-  }, [refresh, router]);
+  }, [readWorkspace, router]);
 
   return {
     data,
     refresh,
-    refreshing,
     revision,
     syncStatus,
     inboxRevision: revision + inboxUpdates,
