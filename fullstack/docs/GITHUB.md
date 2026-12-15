@@ -28,7 +28,7 @@ git push -u origin main
 
 **Konfigurasi oleh ketua tim**
 
-- **AE.** Biarkan `MODEL_SERVICE_URL` dan `MODEL_EXECUTABLE` kosong sampai layanan atau adapter tersedia. Saat tim AE menyerahkan API, ketua mengatur URL internal pada lingkungan server dan worker. Simpan kredensial layanan di lingkungan yang menggunakannya. [Kontrak dan cara menjalankan worker](INTEGRATIONS.md)
+- **AE.** Produksi resmi YONK JAYA memakai layanan tim jika belum ada pengaturan model khusus. Untuk lingkungan lain, tetapkan URL dan host di server dan worker sesuai panduan integrasi. Berkas `.env.example` tidak mengaktifkan pengiriman data ke layanan eksternal pada instalasi lokal. Simpan kredensial layanan di lingkungan yang menggunakannya. [Kontrak dan cara menjalankan worker](INTEGRATIONS.md)
 - **DS.** Dasbor tim tersedia pada `streamlit/app.py` dan dapat dijalankan dari ZIP. Pengelola memilih ruang kerja Streamlit, memasang koneksi PostgreSQL khusus baca serta login Google, lalu memeriksa satu pelunasan dari aplikasi. [Paket dan petunjuk pemasangan](SERAH-TERIMA-STREAMLIT.md)
 
 Untuk demo lokal, salin `.env.example` menjadi `.env`, isi koneksi PostgreSQL, lalu ikuti [panduan instalasi](SETUP.md).

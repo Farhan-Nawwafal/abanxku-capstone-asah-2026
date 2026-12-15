@@ -2,6 +2,7 @@
 import Link from "next/link";
 import { useRef, useState } from "react";
 import { largestDifference, reviewCloses } from "@/lib/workshop-handoff";
+import { settlementDelta } from "@/lib/counter-review";
 import {
   Wallet,
   TrendingUp,
@@ -30,6 +31,58 @@ import { LoadingRows } from "./loading-rows";
 import { useQuery } from "./use-query";
 import type { Serialized } from "@/lib/types";
 import type { financeHistory } from "@/backend/history";
+
+function SettlementCheck({
+  income,
+  method,
+  from,
+  to,
+}: {
+  income: number;
+  method: string;
+  from: string;
+  to: string;
+}) {
+  const [amount, setAmount] = useState("");
+  const delta = settlementDelta(income, amount);
+  const label = method === "QRIS" ? "QRIS" : "transfer";
+  return (
+    <details className="glass mb-4 px-4 py-2">
+      <summary className="cursor-pointer py-3 text-sm font-semibold">
+        Cocokkan penerimaan {label} dengan laporan bank
+      </summary>
+      <p className="small muted mb-3">
+        Pemasukan {label} di semua halaman dari {dateLabel(from)} sampai{" "}
+        {dateLabel(to)} sebesar {money(income)}. Bandingkan transaksi pada
+        tanggal yang sama sebelum potongan biaya. Perhitungan ini tidak mengubah
+        buku kas.
+      </p>
+      <Field
+        label="Total penerimaan menurut laporan bank (Rp)"
+        error={
+          amount && delta === null
+            ? "Masukkan angka bulat tanpa tanda pemisah."
+            : ""
+        }
+      >
+        <input
+          type="text"
+          autoComplete="off"
+          inputMode="numeric"
+          value={amount}
+          onChange={(event) => setAmount(event.target.value)}
+        />
+      </Field>
+      <div role="status" className="small mt-2">
+        {delta !== null &&
+          (delta === 0
+            ? "Jumlah penerimaan sesuai dengan buku kas."
+            : `Laporan bank lebih ${delta > 0 ? "besar" : "kecil"} ${money(Math.abs(delta))}. Periksa biaya dan waktu pencairan.`)}
+      </div>
+    </details>
+  );
+}
+
 export function Finance() {
   const { data, user, open, revision } = useWorkshop();
   const owner = user.role === "OWNER";
@@ -278,6 +331,19 @@ export function Finance() {
           <option value="EXPENSE">Pengeluaran</option>
         </select>
       </div>
+      {owner &&
+        result.data &&
+        !query.trim() &&
+        kind !== "EXPENSE" &&
+        (method === "QRIS" || method === "TRANSFER") && (
+          <SettlementCheck
+            key={[method, from, to].join(":")}
+            method={method}
+            income={income}
+            from={from}
+            to={to}
+          />
+        )}
       {view === "summary" ? (
         <section className="ink-panel workspace-panel">
           <div className="panel-topline">

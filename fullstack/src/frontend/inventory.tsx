@@ -16,6 +16,7 @@ import {
   ArrowRightLeft,
   PackagePlus,
   LayoutGrid,
+  Copy,
 } from "lucide-react";
 import { useWorkshop } from "./workshop";
 import { Kpi, Badge, Button, Empty, Field, Modal } from "./ui";
@@ -23,8 +24,14 @@ import { NotchedPanel } from "./notched-panel";
 import { money, number } from "@/lib/format";
 import { stockState } from "@/lib/business";
 import { catalogMatch } from "@/lib/stock-locations";
+import {
+  catalogChecks,
+  matchesCatalogCheck,
+  shoppingList,
+} from "@/lib/catalog-check";
 export function Inventory() {
-  const { data, reviewProducts, user, open } = useWorkshop();
+  const { data, reviewProducts, user, open, notify, syncStatus } =
+    useWorkshop();
   const params = useSearchParams();
   const [query, setQuery] = useState(params.get("q") ?? "");
   const [category, setCategory] = useState("");
@@ -34,6 +41,9 @@ export function Inventory() {
   const [mobile, setMobile] = useState(false);
   const [filters, setFilters] = useState(false);
   const [maxPrice, setMaxPrice] = useState("");
+  const [check, setCheck] = useState("");
+  const canWrite = user.role !== "MECHANIC";
+  const activeCheck = canWrite ? check : "";
   const { categories, locations } = useMemo(
     () => ({
       categories: [...new Set(data.products.map((p) => p.category))].sort(),
@@ -50,6 +60,7 @@ export function Inventory() {
         match(p) &&
         (!category || p.category === category) &&
         (!location || p.location === location) &&
+        matchesCatalogCheck(p, activeCheck) &&
         (!maxPrice || p.sellPrice <= Number(maxPrice)),
     );
     return {
@@ -57,7 +68,7 @@ export function Inventory() {
       low: all.filter((p) => p.stock > 0 && p.stock <= p.minStock),
       empty: all.filter((p) => p.stock === 0),
     };
-  }, [data.products, query, category, location, maxPrice]);
+  }, [data.products, query, category, location, maxPrice, activeCheck]);
   const products =
     status === "empty"
       ? matches.empty
@@ -65,7 +76,22 @@ export function Inventory() {
         ? matches.low
         : matches.all;
   const product = products.find((p) => p.id === selected) ?? products[0];
-  const canWrite = user.role !== "MECHANIC";
+  const list = useMemo(
+    () =>
+      activeCheck === "restock" && products.length
+        ? shoppingList(products)
+        : null,
+    [products, activeCheck],
+  );
+  async function copyList() {
+    if (!list?.text) return;
+    try {
+      await navigator.clipboard.writeText(list.text);
+      notify("Daftar belanja sesuai filter disalin tanpa harga.");
+    } catch {
+      notify("Izinkan akses papan klip untuk menyalin daftar belanja.", true);
+    }
+  }
   const reset = () => {
     setMobile(false);
     setQuery("");
@@ -73,6 +99,7 @@ export function Inventory() {
     setLocation("");
     setStatus("all");
     setMaxPrice("");
+    setCheck("");
   };
   return (
     <>
@@ -170,9 +197,14 @@ export function Inventory() {
           Filter aktif{" "}
           <span className="filter-count">
             {
-              [query, category, location, status !== "all", maxPrice].filter(
-                Boolean,
-              ).length
+              [
+                query,
+                category,
+                location,
+                status !== "all",
+                maxPrice,
+                activeCheck,
+              ].filter(Boolean).length
             }
           </span>
         </div>
@@ -226,6 +258,63 @@ export function Inventory() {
           <SlidersHorizontal size={17} />
         </button>
       </div>
+      {activeCheck && (
+        <section
+          className="glass mb-4 grid gap-3 p-4"
+          aria-label="Hasil pemeriksaan katalog"
+        >
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <strong className="small" role="status">
+              {catalogChecks[activeCheck as keyof typeof catalogChecks]} ·{" "}
+              {number(products.length)} jenis
+            </strong>
+            <Button
+              onClick={() => {
+                setCheck("");
+                setMobile(false);
+              }}
+            >
+              Hapus pemeriksaan
+            </Button>
+          </div>
+          {list ? (
+            <>
+              <p className="small muted">
+                {number(list.empty)} jenis habis di antara {number(list.racks)}{" "}
+                lokasi terpilih. Target belanja satu unit di atas batas minimum.
+                Periksa stok fisik sebelum memesan.
+              </p>
+              <details className="small">
+                <summary className="cursor-pointer py-2 font-semibold">
+                  Lihat daftar belanja per rak
+                </summary>
+                <p
+                  className="mb-3 max-h-64 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  tabIndex={0}
+                >
+                  {list.text}
+                </p>
+                {syncStatus === "Luring" ||
+                syncStatus === "Data belum diperbarui" ? (
+                  <p role="status">
+                    Tunggu sinkronisasi sebelum menyalin daftar belanja.
+                  </p>
+                ) : (
+                  <Button onClick={copyList}>
+                    <Copy size={15} aria-hidden /> Salin daftar belanja
+                  </Button>
+                )}
+              </details>
+            </>
+          ) : activeCheck !== "restock" && product ? (
+            <p className="small muted">
+              {product.sku} · Beli {money(product.buyPrice)} · Jual{" "}
+              {money(product.sellPrice)}. Cocokkan harga per {product.unit}{" "}
+              dengan bukti pembelian sebelum mengubahnya.
+            </p>
+          ) : null}
+        </section>
+      )}
       <NotchedPanel>
         <div className="panel-topline">
           <h2>
@@ -266,6 +355,7 @@ export function Inventory() {
                 location,
                 status,
                 maxPrice,
+                activeCheck,
               ])}
             >
               {(p) => (
@@ -442,6 +532,24 @@ export function Inventory() {
           onClose={() => setFilters(false)}
         >
           <div className="stack">
+            {canWrite && (
+              <Field
+                label="Pemeriksaan katalog"
+                hint="Pilih daftar belanja lintas rak atau periksa selisih harga."
+              >
+                <select
+                  value={check}
+                  onChange={(e) => setCheck(e.target.value)}
+                >
+                  <option value="">Tanpa pemeriksaan tambahan</option>
+                  {Object.entries(catalogChecks).map(([value, label]) => (
+                    <option key={value} value={value}>
+                      {label}
+                    </option>
+                  ))}
+                </select>
+              </Field>
+            )}
             <Field label="Harga jual maksimum (Rp)">
               <input
                 type="number"

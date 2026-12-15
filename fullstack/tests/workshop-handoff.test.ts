@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  hasUnfinishedService,
   matchesWorkload,
   largestDifference,
   rackRestock,
   recentPaidInvoice,
-  recentUnpaidInvoice,
+  recentUnpaidInvoices,
   reviewCloses,
   serviceMatch,
 } from "../src/lib/workshop-handoff";
@@ -32,15 +33,50 @@ test("peringatan kendaraan hanya mengambil nota belum lunas dari nomor lengkap",
     { status: "DRAFT", plate: "D 123 AB" },
     { status: "DRAFT", plate: "" },
   ] as const;
-  assert.equal(recentUnpaidInvoice(records, "d-123-a"), records[2]);
-  assert.equal(recentUnpaidInvoice(records, "D.123 AB"), records[3]);
+  assert.deepEqual(recentUnpaidInvoices(records, "d-123-a"), [records[2]]);
+  assert.deepEqual(recentUnpaidInvoices(records, "D.123 AB"), [records[3]]);
   for (const value of ["D 12", "D 123", "D 123 ABC", " ", "-", ""]) {
-    assert.equal(recentUnpaidInvoice(records, value), undefined);
+    assert.deepEqual(recentUnpaidInvoices(records, value), []);
   }
-  assert.equal(recentUnpaidInvoice(records.slice(0, 2), "D123A"), undefined);
+  assert.deepEqual(recentUnpaidInvoices(records.slice(0, 2), "D123A"), []);
   assert.equal(recentPaidInvoice(records, "D-123-A"), records[1]);
   assert.equal(recentPaidInvoice(records, "D-123-AB"), undefined);
   assert.equal(recentPaidInvoice(records, ""), undefined);
+});
+
+test("kasir dapat memeriksa semua nota belum lunas dengan pelat yang sama dalam urutan daftar", () => {
+  const records = [
+    { id: 1, status: "PAID", plate: "D.123.A" },
+    { id: 2, status: "DRAFT", plate: "D 123 A" },
+    { id: 3, status: "VOID", plate: "D123A" },
+    { id: 4, status: "COMPLETED", plate: "D123AB" },
+    { id: 5, status: "COMPLETED", plate: "D-123-A" },
+    { id: 6, status: "DRAFT", plate: "" },
+  ] as const;
+  assert.deepEqual(recentUnpaidInvoices(records, "d.123a"), [
+    records[1],
+    records[4],
+  ]);
+  assert.deepEqual(recentUnpaidInvoices(records, "D123"), []);
+  assert.deepEqual(recentUnpaidInvoices(records, " .-"), []);
+});
+
+test("bayar nota lama menunggu semua jasa selesai, barang tidak memerlukan progres", () => {
+  const product = { kind: "product", progress: null } as const;
+  const done = { kind: "service", progress: "DONE" } as const;
+  assert.equal(hasUnfinishedService([product]), false);
+  assert.equal(hasUnfinishedService([product, done]), false);
+  for (const progress of [
+    null,
+    "PENDING",
+    "IN_PROGRESS",
+    "FINISHING",
+  ] as const) {
+    assert.equal(
+      hasUnfinishedService([product, done, { kind: "service", progress }]),
+      true,
+    );
+  }
 });
 
 test("penutupan kas yang kurang dan lebih tidak saling meniadakan", () => {

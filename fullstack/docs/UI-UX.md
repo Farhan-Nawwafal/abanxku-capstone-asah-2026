@@ -6,7 +6,7 @@ YONK JAYA menggunakan navigasi konsisten untuk enam modul utama, panel daftar/de
 
 - Desktop: area kerja maksimal 1600px, navigasi kapsul, ringkasan KPI, filter, dan panel daftar/detail.
 - Tablet: navigasi menempati baris tersendiri dan grid menyesuaikan ruang yang tersedia.
-- Ponsel: navigasi bawah, akses modul tambahan melalui Lainnya, serta pergantian daftar/detail. Kasir memisahkan pemilihan barang dan rincian nota.
+- Di ponsel, bilah bawah mengikuti tema Clear atau Tinted. Ikon halaman aktif sedikit terangkat dengan latar ungu. Nama halaman tetap sejajar dengan label lainnya. Pembaca layar mengenalinya melalui penanda `aria-current`. Mengarahkan penunjuk memberi garis bawah. Fokus papan ketik ditandai garis tepi. Saat membuka halaman melalui **Lainnya**, posisi terakhir menampilkan ikon dan nama halaman dengan panah untuk membuka kembali menu. Kasir memisahkan pemilihan barang dan rincian nota.
 - Login dan pendaftaran: ilustrasi dan formulir berdampingan pada layar besar; formulir menjadi fokus pada layar kecil.
 
 ## Token visual

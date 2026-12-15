@@ -137,31 +137,79 @@ def read_report(load):
 
 
 def clear_stock_filters():
-    st.session_state.update(stock_query="", stock_condition="Semua kondisi")
+    st.session_state.update(stock_query="", stock_condition="Semua kondisi", stock_location=None)
+
+
+def choose_attention():
+    st.session_state.stock_condition = "Habis dan menipis"
 
 
 def filter_inventory(stock):
-    search, condition = st.columns([2, 1])
+    # Retain a selected rack emptied by a move while the report is open.
+    # A live refresh must never silently broaden that selection to all racks.
+    locations = set(stock.location)
+    previous = st.session_state.get("stock_location")
+    if previous:
+        locations.add(previous)
+    search, rack, condition = st.columns([1.6, 1, 1])
     keyword = search.text_input("Cari barang", key="stock_query", max_chars=100,
-                                placeholder="Kode, nama, kategori, atau lokasi rak").strip().casefold()
-    selected = condition.selectbox("Kondisi stok", ["Semua kondisi", "Habis", "Menipis", "Aman"],
+                                placeholder="Kode, nama, kategori, atau rak").strip().casefold()
+    location = rack.selectbox("Lokasi penyimpanan", sorted(locations, key=str.casefold), index=None,
+                              placeholder="Semua lokasi", key="stock_location")
+    selected = condition.selectbox("Kondisi stok", ["Semua kondisi", "Habis dan menipis", "Habis", "Menipis", "Aman"],
                                    key="stock_condition")
-    if not keyword and selected == "Semua kondisi":
-        return stock
-
-    st.button("Atur ulang filter", key="reset_inventory", on_click=clear_stock_filters)
+    if location is not None:
+        stock = stock.loc[stock.location.eq(location)]
     if keyword:
-        match = pd.Series(False, index=stock.index)
-        for field in ("sku", "name", "category", "location"):
-            match |= stock[field].str.casefold().str.contains(keyword, regex=False, na=False)
-        stock = stock.loc[match]
-    if selected == "Habis":
-        stock = stock.loc[stock.stock.eq(0)]
-    elif selected == "Menipis":
-        stock = stock.loc[stock.stock.gt(0) & stock.stock.le(stock.minimum)]
-    elif selected == "Aman":
-        stock = stock.loc[stock.stock.gt(stock.minimum)]
+        terms = set(keyword.split())
+        text = (stock.sku + " " + stock.name + " " + stock.category + " " + stock.location).str.casefold()
+        stock = stock.loc[text.map(lambda line: all(term in line for term in terms)).astype(bool)]
+    with st.container(horizontal=True, vertical_alignment="center"):
+        if selected != "Habis dan menipis":
+            st.button("Lihat stok habis dan menipis", key="stock_attention", on_click=choose_attention)
+        if keyword or location is not None or selected != "Semua kondisi":
+            st.button("Atur ulang filter", key="reset_inventory", on_click=clear_stock_filters)
+        st.toggle("Ringkasan per lokasi", key="stock_by_rack")
+    if selected == "Habis dan menipis":
+        stock = stock.loc[stock.stock.le(stock.minimum)]
+    elif selected != "Semua kondisi":
+        stock = stock.loc[stock.status.eq(selected)]
     return stock.copy()
+
+
+def inventory_review(stock):
+    """Use only the already authorized, filtered snapshot. Count SKUs, never mixed units."""
+    counts = stock.groupby(["location", "status"]).size().unstack(fill_value=0)
+    counts = counts.reindex(columns=["Habis", "Menipis", "Aman"], fill_value=0)
+    counts["Jenis barang"] = counts.sum(axis=1)
+    counts = counts.sort_values(["Habis", "Menipis"], ascending=False, kind="stable")
+    st.markdown("**Prioritas pemeriksaan rak**")
+    st.caption("Jumlah jenis barang sesuai filter, diurutkan dari lokasi dengan jenis barang habis terbanyak.")
+    st.dataframe(counts.rename_axis("Lokasi").reset_index(), hide_index=True)
+    needs = stock.loc[stock.stock.le(stock.minimum), ["location", "sku", "name", "stock", "minimum", "unit"]].copy()
+    if needs.empty:
+        st.caption("Semua barang yang ditampilkan masih di atas batas minimum.")
+        return
+    needs["Tambah"] = needs.minimum - needs.stock + 1
+    needs = needs.sort_values(["location", "stock", "sku"])
+    st.markdown("**Jumlah tambahan per barang**")
+    st.caption("Kolom Tambah menunjukkan jumlah agar stok satu satuan di atas batas minimum. "
+               "Cocokkan dengan Hitung stok fisik di peta rak YONK JAYA sebelum memesan. "
+               "Laporan ini tidak mengubah stok atau mengirim pesanan.")
+    st.dataframe(needs.rename(columns={
+        "location": "Lokasi", "sku": "SKU", "name": "Nama barang", "stock": "Stok",
+        "minimum": "Batas minimum", "unit": "Satuan",
+    }), hide_index=True)
+    with st.expander("Salin daftar belanja per rak"):
+        st.caption(f"Gunakan ikon salin untuk menyalin {len(needs)} jenis barang sesuai filter, tanpa harga.")
+        racks = []
+        for location, items in needs.groupby("location", sort=False):
+            lines = [location]
+            for item in items.itertuples(index=False):
+                lines.append(f"• {item.sku} · {item.name} · {location} | Sisa {item.stock} · "
+                             f"Minimum {item.minimum} | Tambah {item.Tambah} {item.unit}")
+            racks.append("\n".join(lines))
+        st.code("\n\n".join(racks), language=None, wrap_lines=True)
 
 
 @st.fragment(run_every="2s")
@@ -175,19 +223,23 @@ def inventory():
         return
     total = len(stock)
     if total:
+        stock.loc[stock.stock.eq(0), "status"] = "Habis"
+        stock.loc[stock.stock.gt(0) & stock.stock.le(stock.minimum), "status"] = "Menipis"
         stock = filter_inventory(stock)
     totals = st.columns(2)
     totals[0].metric("Jenis barang aktif" if len(stock) == total else "Jenis barang terpilih", len(stock))
     totals[1].metric("Nilai stok (harga beli)", rupiah(sum(map(int, stock.stock_value))))
     checked_at = datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB")
     st.caption(f"Menampilkan {len(stock)} dari {total} jenis barang. Nilai stok mengikuti filter. "
-               f"Diperbarui pukul {checked_at}. Barang yang terakhir berubah tampil paling atas.")
+               f"Diperbarui pukul {checked_at}.")
     if stock.empty:
-        st.info("Tidak ada barang yang cocok. Periksa kata kunci atau pilih Semua kondisi."
+        st.info("Tidak ada barang yang cocok. Periksa kata kunci, lokasi, atau kondisi stok. "
+                "Klik Atur ulang filter untuk melihat seluruh persediaan."
                 if total else "Belum ada barang aktif dalam persediaan.")
         return
-    stock.loc[stock.stock.eq(0), "status"] = "Habis"
-    stock.loc[stock.stock.gt(0) & stock.stock.le(stock.minimum), "status"] = "Menipis"
+    if st.session_state.stock_by_rack:
+        inventory_review(stock)
+    st.markdown("**Rincian stok menurut perubahan terbaru**")
     for field in ("buy_price", "sell_price", "stock_value"):
         stock[field] = stock[field].map(rupiah)
     st.dataframe(stock.rename(columns={

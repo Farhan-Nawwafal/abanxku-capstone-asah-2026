@@ -154,6 +154,7 @@ export function StreamlitModal({ address, selection, onClose }: {
           ref={frame}
           className="streamlit-frame"
           title="Dasbor kinerja Bengkel Terus Jaya Motor"
+          allow={`clipboard-write ${streamlitOrigin}`}
           referrerPolicy="no-referrer"
           src={src}
         />

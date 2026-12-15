@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import "dotenv/config";
 import { chromium, expect } from "@playwright/test";
 import assert from "node:assert/strict";
@@ -121,6 +122,34 @@ try {
   );
   pass("pindah rak, riwayat, peta rak dan edit barang");
 
+  const boundaryStock = await api("products", "POST", {
+    sku: "QA-BELANJA",
+    name: "Busi batas minimum uji UI",
+    category: "Busi uji UI",
+    location: "Rak QA-3",
+    unit: "pcs",
+    buyPrice: 10000,
+    sellPrice: 15000,
+    stock: 2,
+    minStock: 2,
+  });
+  assert.equal(boundaryStock.status, 201);
+  await page.goto(base + "/stok");
+  await page.getByLabel("Cari barang", { exact: true }).fill("QA-BELANJA");
+  await page.getByRole("button", { name: "Filter lanjutan barang" }).click();
+  await dialog.getByLabel("Pemeriksaan katalog").selectOption("restock");
+  await dialog.getByRole("button", { name: "Tampilkan 1 barang", exact: true }).click();
+  const shopping = page.getByRole("region", { name: "Hasil pemeriksaan katalog" });
+  await shopping.getByText("Lihat daftar belanja per rak").click();
+  const list = shopping.locator("details p[tabindex]");
+  await expect(list).toBeVisible();
+  await expect(list).toContainText("QA-BELANJA · Busi batas minimum uji UI · Rak QA-3 | Sisa 2 · Minimum 2 | Tambah 1 pcs");
+  await expect(list).not.toContainText(/Rp|QA-001/);
+  await shopping.getByRole("button", { name: "Hapus pemeriksaan" }).click();
+  await expect(shopping).toHaveCount(0);
+  await expect(page.getByLabel("Cari barang", { exact: true })).toHaveValue("QA-BELANJA");
+  pass("belanja di batas minimum sesuai pencarian, tanpa harga");
+
   await page.goto(base + "/montir");
   await page
     .getByRole("button", { name: "Tambah montir", exact: true })
@@ -173,6 +202,34 @@ try {
   await expect(dialog).toContainText("Pilih rentang tanggal");
   await dialog.getByRole("button", { name: "Tutup dialog" }).click();
   pass("form kas, rentang dan ekspor CSV");
+
+  const today = (await api("snapshot")).body.today;
+  const channel = `finance/history?from=${today.slice(0, 7)}-01&to=${today}&method=QRIS`;
+  const before = await api(channel);
+  assert.equal(before.status, 200);
+  const deposit = await api("cash", "POST", {
+    kind: "INCOME", category: "Lainnya", description: "Setoran uji UI",
+    amount: 26500, date: today, method: "QRIS",
+  });
+  assert.equal(deposit.status, 201);
+  const receipts = before.body.income + 26500;
+  const paymentMethod = page.getByLabel("Metode pembayaran laporan");
+  await paymentMethod.selectOption("QRIS");
+  await page.getByText("Cocokkan penerimaan QRIS dengan laporan bank").click();
+  const statement = page.getByLabel("Total penerimaan menurut laporan bank (Rp)");
+  await statement.fill("-1");
+  await expect(page.getByText("Masukkan angka bulat tanpa tanda pemisah.", { exact: true })).toBeVisible();
+  await statement.fill(String(receipts - 500));
+  await expect(page.getByText(/Laporan bank lebih kecil Rp500\./)).toBeVisible();
+  await statement.fill(String(receipts));
+  await expect(page.getByText("Jumlah penerimaan sesuai dengan buku kas.")).toBeVisible();
+  const after = await api(channel);
+  assert.equal(after.status, 200);
+  assert.equal(after.body.income, receipts);
+  assert.equal(after.body.total, before.body.total + 1);
+  await paymentMethod.selectOption("all");
+  await expect(statement).toHaveCount(0);
+  pass("pencocokan QRIS mengenali selisih dan tidak mencatat penerimaan kedua");
 
   await page
     .getByRole("button", { name: "Tutup kas hari ini", exact: true })
@@ -272,9 +329,8 @@ try {
   await page.getByLabel("Nama lengkap", { exact: true }).waitFor();
   for (const width of [1440, 834, 390]) {
     await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
-    await page.screenshot({
+    await captureWorkspace(page, {
       path: `docs/previews/pengaturan-${width}.png`,
-      fullPage: true,
       caret: "initial",
     });
   }

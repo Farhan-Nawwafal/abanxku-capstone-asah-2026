@@ -1,3 +1,4 @@
+import { captureWorkspace } from "./workspace-preview.mjs";
 import "dotenv/config";
 import { chromium } from "@playwright/test";
 import AxeBuilder from "@axe-core/playwright";
@@ -66,9 +67,8 @@ try {
       );
       // Only publish settings identities from the isolated synthetic fixture.
       if (route !== "pengaturan" || base.endsWith(":3100"))
-        await page.screenshot({
+        await captureWorkspace(page, {
           path: `docs/previews/${route.replace(/[^a-z0-9]+/gi, "-")}-tinted-${width}.png`,
-          fullPage: true,
           caret: "initial",
         });
     }

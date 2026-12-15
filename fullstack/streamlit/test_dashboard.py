@@ -164,6 +164,62 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(list(app.metric))
             self.assertFalse(list(app.text_input))
 
+    def test_inventory_rack_review_scopes_by_exact_location_and_keeps_filters_on_move(self):
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        db.scalar.return_value = True
+        stock = pd.DataFrame([
+            ["A", "Busi", "Mesin", "Rak 10", 0, "pcs", 0, "Perlu restok", 3000, 5000, 0],
+            ["B", "Oli", "Pelumas", "Rak 1", 2, "liter", 3, "Perlu restok", 3000, 5000, 6000],
+            ["C", "Busi 2", "Mesin", "Rak 1", 5, "pcs", 2, "Aman", 3000, 5000, 15000],
+            ["D", "Busi 3", "Mesin", "Rak 1", 1, "pcs", 1, "Perlu restok", 3000, 5000, 3000],
+        ], columns="sku name category location stock unit minimum status buy_price sell_price stock_value".split())
+        with patch.object(st, "user", Viewer(email=Viewer.email, email_verified=True)), \
+             patch.object(st, "connection", return_value=connection), \
+             patch.object(pd, "read_sql_query", side_effect=lambda *_: stock.copy()) as reads:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params["laporan"] = "Persediaan saat ini"
+            app.run(timeout=120)
+            app.toggle(key="stock_by_rack").set_value(True).run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual(2, reads.call_count)
+            counts = app.dataframe[0].value
+            self.assertEqual(["Rak 10", "Rak 1"], counts["Lokasi"].tolist())
+            self.assertEqual([["Rak 10", 1, 0, 0, 1], ["Rak 1", 0, 2, 1, 3]], counts.values.tolist())
+            needs = app.dataframe[1].value.set_index("SKU")
+            self.assertEqual({"A": 1, "B": 2, "D": 1}, needs["Tambah"].to_dict())
+            self.assertEqual("liter", needs.at["B", "Satuan"])
+            self.assertEqual("Salin daftar belanja per rak", app.expander[-1].label)
+            busi = "• D · Busi 3 · Rak 1 | Sisa 1 · Minimum 1 | Tambah 1 pcs"
+            self.assertEqual(
+                f"Rak 1\n{busi}\n• B · Oli · Rak 1 | Sisa 2 · Minimum 3 | Tambah 2 liter\n\n"
+                "Rak 10\n• A · Busi · Rak 10 | Sisa 0 · Minimum 0 | Tambah 1 pcs",
+                app.code[0].value,
+            )
+            app.selectbox(key="stock_condition").set_value("Aman").run(timeout=120)
+            self.assertFalse(list(app.code))
+            app.selectbox(key="stock_location").set_value("Rak 1").run(timeout=120)
+            app.button(key="stock_attention").click().run(timeout=120)
+            self.assertEqual(["B", "D"], app.dataframe[-1].value["SKU"].tolist())
+            self.assertEqual("Rp9.000", app.metric[1].value)
+            app.text_input(key="stock_query").set_value("MESIN  busi").run(timeout=120)
+            self.assertEqual(["D"], app.dataframe[-1].value["SKU"].tolist())
+            self.assertEqual(f"Rak 1\n{busi}", app.code[0].value)
+            self.assertNotIn("stock_location", app.query_params)
+            stock["location"] = "Rak 10"
+            app.run(timeout=120)
+            self.assertFalse(list(app.dataframe))
+            self.assertFalse(list(app.code))
+            self.assertEqual("Rak 1", app.selectbox(key="stock_location").value)
+            app.button(key="reset_inventory").click().run(timeout=120)
+            self.assertEqual(4, len(app.dataframe[-1].value))
+            db.scalar.return_value = False
+            app.run(timeout=120)
+            self.assertFalse(list(app.dataframe))
+            self.assertFalse(list(app.metric))
+            self.assertFalse(list(app.toggle))
+            self.assertFalse(list(app.code))
+
     def test_archive_links_preserve_one_day_and_clip_only_overlapping_periods(self):
         context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
         cases = [
