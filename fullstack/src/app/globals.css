@@ -4173,12 +4173,59 @@ label {
     display: none !important;
   }
 }
+.modal-content:has(.streamlit-frame) {
+  max-width: 1280px;
+  height: min(92dvh, 980px);
+  max-height: 96dvh;
+  padding: clamp(14px, 2vw, 24px);
+}
+.modal-content:has(.streamlit-frame) .modal-body {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.modal-heading:has(.streamlit-actions) {
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 16px;
+}
+.streamlit-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-inline-start: auto;
+}
+.streamlit-error {
+  margin-bottom: 10px;
+  font-size: 13px;
+}
 .streamlit-frame {
   display: block;
   width: 100%;
-  height: min(70dvh, 850px);
+  flex: 1;
+  min-height: 0;
   border: 0;
   border-radius: 12px;
+}
+@media (max-width: 600px) {
+  .modal-content:has(.streamlit-frame) {
+    padding-bottom: max(12px, env(safe-area-inset-bottom));
+  }
+  .modal-heading:has(.streamlit-actions) {
+    flex-wrap: wrap;
+    margin-bottom: 10px;
+  }
+  .modal-heading:has(.streamlit-actions) > div:first-child {
+    flex: 1;
+  }
+  .streamlit-actions {
+    order: 1;
+    width: 100%;
+  }
+  .streamlit-actions .button {
+    flex: 1;
+  }
 }
 .product-form[hidden] {
   display: none;

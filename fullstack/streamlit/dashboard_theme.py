@@ -51,7 +51,9 @@ JAVASCRIPT = """
         }
 
         export default function({ parentElement, data }) {
-            if (resumeReport(data)) return;
+            if (data?.view && data.webOrigin) {
+                window.top.postMessage({ type: "yonk:report-view", query: data.view }, data.webOrigin);
+            } else if (resumeReport(data)) return;
             const select = parentElement.querySelector("select");
             const system = window.matchMedia("(prefers-color-scheme: dark)");
             const storageKey = "yonk-jaya.dashboard.theme";

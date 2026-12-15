@@ -1,7 +1,10 @@
 """Render the Streamlit application with bounded fixtures in the CI runner."""
 import unittest
 from datetime import date
+from hashlib import sha256
+import json
 from pathlib import Path
+from time import time
 from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
 from urllib.parse import parse_qs, urlsplit
@@ -31,7 +34,29 @@ class DashboardTests(unittest.TestCase):
             ):
                 self.assertEqual(public, public_app_url())
 
-    def test_embedded_live_reports_open_standalone_before_auth_or_sql(self):
+    def test_embed_waits_for_owner_without_sql_or_google(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "connection") as connect, \
+             patch.object(st, "login") as login, patch("report_access._verify") as verify:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"embed": "true", "laporan": "Persediaan saat ini"})
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertIn("Memeriksa akses", app.caption[0].value)
+            self.assertFalse(list(app.get("link_button")))
+            self.assertFalse(list(app.metric))
+            nonce = app.session_state["_report_nonce"]
+            self.assertEqual(64, len(nonce))
+            components = [element.proto.json for element in app.get("bidi_component")]
+            self.assertNotIn(nonce, "".join(components))
+            challenges = [json.loads(data)["challenge"] for data in components if '"challenge"' in data]
+            self.assertEqual([sha256(nonce.encode()).hexdigest()], challenges)
+            connect.assert_not_called()
+            login.assert_not_called()
+            verify.assert_not_called()
+
+    @patch("report_access.request_ticket", return_value={"timeout": True})
+    def test_embedded_live_reports_without_proof_offer_standalone_before_sql(self, _ticket):
         public = "https://dashboard-yonk-jaya-terus.streamlit.app"
         context = SimpleNamespace(is_embedded=True, url=public + "/~/+", theme=SimpleNamespace(type="light"))
         reports = ("Kinerja penjualan", "Persediaan saat ini", "Arsip dan penjualan baru")
@@ -57,6 +82,81 @@ class DashboardTests(unittest.TestCase):
                     self.assertEqual(expected, parse_qs(urlsplit(link).query))
                 connect.assert_not_called()
                 login.assert_not_called()
+
+    def test_embedded_owner_checks_server_identity_and_database_permissions(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        ticket = {"proof": "a" * 64, "expiresAt": int(time() * 1000) + 240000}
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        stock = pd.DataFrame(columns=["sku", "stock_value"])
+        with patch.object(st, "context", context), patch.object(st, "user", SimpleNamespace(is_logged_in=False)), \
+             patch.object(st, "connection", return_value=connection), patch.object(st, "login") as login, \
+             patch("report_access.request_ticket", return_value=ticket), \
+             patch("report_access._verify", return_value=Viewer.email) as verify, \
+             patch.object(pd, "read_sql_query", return_value=stock) as reads:
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"embed": "true", "laporan": "Persediaan saat ini"})
+            app.session_state["_report_nonce"] = "b" * 64
+            db.scalar.return_value = True
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("Jenis barang aktif", app.metric[0].label)
+            self.assertEqual({"email": Viewer.email}, db.scalar.call_args.args[1])
+            verify.assert_called_once_with("b" * 64, ticket["proof"], ticket["expiresAt"])
+            db.scalar.return_value = False
+            app.run(timeout=120)
+            self.assertFalse(list(app.metric))
+            self.assertIn("pemilik bengkel", app.error[0].value)
+            self.assertEqual(2, db.scalar.call_count)
+            reads.assert_called_once()
+            verify.assert_called_once()
+            login.assert_not_called()
+
+    def test_access_bound_to_nonce_expiry_and_periodic_revalidation(self):
+        from report_access import verified_email
+
+        ticket = {"proof": "a" * 64, "expiresAt": 400000}
+        state = {"_report_nonce": "b" * 64}
+        with patch.object(st, "session_state", state), patch("report_access._verify") as verify, \
+             patch("report_access.monotonic", return_value=0) as clock, patch("report_access.time", return_value=100):
+            for invalid in (None, {}, False, {**ticket, "proof": "bad"}, {**ticket, "expiresAt": 100000}):
+                self.assertIsNone(verified_email(invalid))
+            verify.assert_not_called()
+            verify.side_effect = [Viewer.email, None, Viewer.email, None]
+            self.assertEqual(Viewer.email, verified_email(ticket))
+            clock.return_value = 44
+            self.assertEqual(Viewer.email, verified_email(ticket))
+            verify.assert_called_once()
+            clock.return_value = 45
+            self.assertIsNone(verified_email(ticket))
+            renewed = {**ticket, "proof": "d" * 64}
+            self.assertEqual(Viewer.email, verified_email(renewed))
+            state["_report_nonce"] = "e" * 64
+            self.assertIsNone(verified_email(renewed))
+
+    def test_verifier_only_accepts_direct_valid_response(self):
+        import report_access
+
+        with patch.object(report_access, "WEB_ORIGIN", "https://web.example.org"), \
+             patch.object(report_access, "HTTPSConnection") as connection:
+            client = connection.return_value
+            response = client.getresponse.return_value
+            for code, data, expected in [
+                (302, {"email": Viewer.email}, None), (403, {"email": Viewer.email}, None),
+                (200, None, None), (200, {"email": " "}, None), (200, {"email": Viewer.email}, Viewer.email),
+            ]:
+                response.status = code
+                response.read.return_value = json.dumps(data).encode()
+                self.assertEqual(expected, report_access._verify("b" * 64, "a" * 64, 200000))
+            method, path, payload, headers = client.request.call_args.args
+            self.assertEqual(("POST", "/api/streamlit/verify"), (method, path))
+            self.assertEqual({"Content-Type": "application/json"}, headers)
+            self.assertEqual({"proof": "a" * 64, "nonce": "b" * 64, "expiresAt": 200000}, json.loads(payload))
+            self.assertEqual("web.example.org", connection.call_args.args[0])
+            client.getresponse.side_effect = TimeoutError
+            self.assertIsNone(report_access._verify("b" * 64, "a" * 64, 200000))
+            self.assertEqual(6, client.request.call_count)
+            self.assertEqual(6, client.close.call_count)
 
     def test_standalone_report_link_runs_google_login_only_after_click(self):
         with patch.object(st, "user", SimpleNamespace(is_logged_in=False)), \

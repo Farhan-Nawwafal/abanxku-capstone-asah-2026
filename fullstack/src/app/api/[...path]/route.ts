@@ -17,7 +17,9 @@ import {
   createSession,
   destroySession,
   rateLimit,
+  SESSION_COOKIE,
 } from "@/backend/auth";
+import { issueStreamlitProof } from "@/backend/streamlit-access";
 import {
   hashPassword,
   hashToken,
@@ -225,6 +227,15 @@ async function handle(req: NextRequest, context: Context) {
       method === "GET" ? 900 : 180,
     );
     if (method === "GET" && route === "session") return json(user);
+    if (method === "POST" && route === "streamlit/authorize") {
+      return json(
+        issueStreamlitProof(
+          user.role,
+          req.cookies.get(SESSION_COOKIE)?.value,
+          body,
+        ),
+      );
+    }
     if (
       path.length === 3 &&
       path[0] === "mechanics" &&

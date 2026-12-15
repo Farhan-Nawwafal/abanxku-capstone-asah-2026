@@ -32,6 +32,7 @@ handoff = {
     "dashboard_theme.py": "streamlit/dashboard_theme.py",
     "historical_data.py": "streamlit/historical_data.py",
     "report_charts.py": "streamlit/report_charts.py",
+    "report_access.py": "streamlit/report_access.py",
     "report_navigation.py": "streamlit/report_navigation.py",
     "data/historical-analytics.json": "data/historical-analytics.json",
     "requirements.txt": "streamlit/requirements.txt",
