@@ -15,6 +15,7 @@ const { createHash } = require("node:crypto");
 const {
   serverOrigin,
   isAppURL,
+  isAllowedNavigation,
   externalURL,
   isSetupSender,
   reportDownload,
@@ -131,13 +132,14 @@ function hardenSession(ses) {
 function restrictWindow(window, origin) {
   const contents = window.webContents;
   contents.on("will-attach-webview", (event) => event.preventDefault());
-  const allowed = (url) => (origin ? isAppURL(url, origin) : url === setupURL);
-  contents.on("will-frame-navigate", (event) => {
-    if (!allowed(event.url)) event.preventDefault();
-  });
-  contents.on("will-redirect", (event) => {
-    if (!allowed(event.url)) event.preventDefault();
-  });
+  const checkNavigation = (event) => {
+    const allowed = origin
+      ? isAllowedNavigation(event, origin)
+      : event.url === setupURL;
+    if (!allowed) event.preventDefault();
+  };
+  contents.on("will-frame-navigate", checkNavigation);
+  contents.on("will-redirect", checkNavigation);
   contents.setWindowOpenHandler(({ url }) => {
     if (origin && isAppURL(url, origin)) {
       if (new URL(url).pathname === "/api/export") contents.downloadURL(url);

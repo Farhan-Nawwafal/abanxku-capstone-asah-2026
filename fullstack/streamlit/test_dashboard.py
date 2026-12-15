@@ -20,6 +20,74 @@ class Viewer(dict):
 
 
 class DashboardTests(unittest.TestCase):
+    @staticmethod
+    def embedded_view(app):
+        components = (json.loads(element.proto.json) for element in app.get("bidi_component"))
+        return parse_qs(next(data["view"] for data in components if "view" in data))
+
+    def test_archive_links_preserve_one_day_and_clip_only_overlapping_periods(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        cases = [
+            (["2025-12-31", "2025-12-31"], ["2025-12-31", "2025-12-31"], "15", "Rp9.795.000"),
+            (["2023-12-31", "2024-01-31"], ["2024-01-01", "2024-01-31"], "341", "Rp211.462.007"),
+            (["2025-12-20", "2026-01-31"], ["2025-12-20", "2025-12-31"], "112", "Rp67.718.503"),
+        ]
+        with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
+            for linked, displayed, count, amount in cases:
+                with self.subTest(linked=linked):
+                    app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                    app.query_params.update({"laporan": "Arsip penjualan", "archive_period": linked})
+                    app.run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertEqual(displayed, [day.isoformat() for day in app.date_input[0].value])
+                    self.assertEqual(linked != displayed, bool(len(app.warning)))
+                    metrics = {metric.label: metric.value for metric in app.metric}
+                    self.assertEqual((count, amount), (metrics["Jumlah nota"], metrics["Pendapatan"]))
+                    self.assertEqual(displayed, self.embedded_view(app)["archive_period"])
+            db.assert_not_called()
+
+    def test_invalid_archive_links_never_show_the_entire_archive(self):
+        for linked in (["2026-01-01", "2026-04-01"], ["2023-10-01", "2023-12-31"],
+                       ["2025-01-01", "2024-12-31"], ["2024-02-30", "2024-03-01"], [""], ["", "2025-12-31"]):
+            with self.subTest(linked=linked), patch.object(st, "user", {}):
+                app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                app.query_params.update({"laporan": "Arsip penjualan", "archive_period": linked})
+                for _ in range(2):
+                    app.run(timeout=120)
+                    self.assertFalse(list(app.exception))
+                    self.assertFalse(list(app.metric))
+                    self.assertEqual(1, len(app.warning))
+                    self.assertEqual((), app.date_input[0].value)
+
+    def test_archive_calendar_keeps_filters_and_reports_explicit_defaults_to_parent(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "user", {}):
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
+            self.assertEqual({
+                "laporan": ["Arsip penjualan"], "archive_period": ["2024-01-01", "2025-12-31"],
+                "kategori": ["Semua kategori"], "status": ["Semua status"], "barang": ["Semua barang dan jasa"],
+            }, self.embedded_view(app))
+            app.selectbox(key="status").set_value("Menunggu")
+            app.selectbox(key="kategori").set_value("Oli")
+            app.date_input[0].set_value((date(2024, 1, 1),)).run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertFalse(list(app.metric))
+            self.assertIn("tanggal awal dan akhir", app.info[0].value)
+            app.date_input[0].set_value((date(2024, 1, 1), date(2024, 1, 31))).run(timeout=120)
+            self.assertFalse(list(app.exception))
+            view = self.embedded_view(app)
+            self.assertEqual(["2024-01-01", "2024-01-31"], view["archive_period"])
+            self.assertEqual(["Oli"], view["kategori"])
+            self.assertEqual(["Menunggu"], view["status"])
+            self.assertEqual("21", next(metric.value for metric in app.metric if metric.label == "Jumlah nota"))
+            app.selectbox(key="status").set_value("Semua status")
+            app.selectbox(key="kategori").set_value("Semua kategori")
+            app.date_input[0].set_value((date(2025, 12, 31),) * 2).run(timeout=120)
+            view = self.embedded_view(app)
+            self.assertEqual(["2025-12-31", "2025-12-31"], view["archive_period"])
+            self.assertEqual(["Semua kategori"], view["kategori"])
+            self.assertEqual(["Semua status"], view["status"])
+
     def test_public_url_excludes_cloud_frame_path_and_embed_flags(self):
         from report_navigation import public_app_url
 
@@ -43,6 +111,7 @@ class DashboardTests(unittest.TestCase):
             app.run(timeout=120)
             self.assertFalse(list(app.exception))
             self.assertIn("Memeriksa akses", app.caption[0].value)
+            self.assertEqual(["Persediaan saat ini"], self.embedded_view(app)["laporan"])
             self.assertFalse(list(app.get("link_button")))
             self.assertFalse(list(app.metric))
             nonce = app.session_state["_report_nonce"]
@@ -80,6 +149,7 @@ class DashboardTests(unittest.TestCase):
                     if report == "Kinerja penjualan":
                         expected["sales_period"] = ["2026-12-01", "2026-12-10"]
                     self.assertEqual(expected, parse_qs(urlsplit(link).query))
+                    self.assertEqual(expected, self.embedded_view(app))
                 connect.assert_not_called()
                 login.assert_not_called()
 

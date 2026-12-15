@@ -1,7 +1,7 @@
 "use client";
 import { useEffect, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
-import type { AnalysisSelection } from "@/lib/streamlit";
+import { archiveEnd, archiveOverlap, archiveStart, type AnalysisSelection } from "@/lib/streamlit";
 import {
   ResponsiveContainer,
   BarChart,
@@ -215,12 +215,16 @@ export function Analysis({ selection, onChange }: {
   const [version, setVersion] = useState(0);
   const liveRevision = source === "live" ? revision : 0;
   const [updatedAt, setUpdatedAt] = useState("");
+  const overlap = archiveOverlap(from, to);
+  const outsideArchive = source === "historical" && (from < archiveStart || to > archiveEnd);
   const filterError =
     !from || !to
       ? "Lengkapi tanggal awal dan akhir."
       : from > to
-        ? "Tanggal akhir harus setelah tanggal awal."
-        : "";
+        ? "Tanggal akhir tidak boleh mendahului tanggal awal."
+        : outsideArchive
+          ? "Arsip tersedia dari 1 Januari 2024 sampai 31 Desember 2025. Pilih tanggal dalam periode tersebut."
+          : "";
   useEffect(() => {
     let active = true;
     async function load() {
@@ -243,11 +247,11 @@ export function Analysis({ selection, onChange }: {
         if (active) setBusy(false);
       }
     }
-    if (from && to && from <= to) void load();
+    if (!filterError) void load();
     return () => {
       active = false;
     };
-  }, [source, from, to, category, status, version, liveRevision]);
+  }, [source, from, to, category, status, version, liveRevision, filterError]);
   return (
     <>
       <p className="small muted mb-4" role="status">
@@ -290,28 +294,30 @@ export function Analysis({ selection, onChange }: {
                   onChange({
                     ...selection,
                     source: next,
-                    from: next === "historical" ? "2024-01-01" : data.today.slice(0, 7) + "-01",
-                    to: next === "historical" ? "2025-12-31" : data.today,
+                    from: next === "historical" ? overlap?.from ?? archiveStart : data.today.slice(0, 7) + "-01",
+                    to: next === "historical" ? overlap?.to ?? archiveEnd : data.today,
                     category: "",
                     status: "all",
                   });
                 }}
               >
-                <option value="historical">Sintetis tim DS · 2024–2025</option>
+                <option value="historical">Arsip penjualan · 2024–2025</option>
                 <option value="live">Operasional aplikasi</option>
               </select>
             </Field>
             <Field label="Dari tanggal">
               <DateInput
                 value={from}
-                max={to}
+                min={source === "historical" ? archiveStart : undefined}
+                max={source === "historical" && (!to || to > archiveEnd) ? archiveEnd : to}
                 onChange={(e) => onChange({ ...selection, from: e.target.value })}
               />
             </Field>
             <Field label="Sampai tanggal">
               <DateInput
                 value={to}
-                min={from}
+                min={source === "historical" && (!from || from < archiveStart) ? archiveStart : from}
+                max={source === "historical" ? archiveEnd : undefined}
                 onChange={(e) => onChange({ ...selection, to: e.target.value })}
               />
             </Field>
@@ -350,7 +356,21 @@ export function Analysis({ selection, onChange }: {
               <RefreshCw size={16} className={busy ? "spin" : ""} />
             </button>
           </div>
-          <FormError error={error || filterError} />
+          <FormError error={filterError || error} />
+          {overlap && (source === "live" || outsideArchive) && (
+            <div className="archive-suggestion glass">
+              <p>
+                {source === "live" && "Laporan ini hanya memuat nota lunas dari aplikasi. "}
+                Arsip sintetis tim DS tersedia untuk {dateLabel(overlap.from)}
+                {overlap.from !== overlap.to && ` sampai ${dateLabel(overlap.to)}`}.
+              </p>
+              <Button onClick={() => onChange({
+                ...selection, source: "historical", ...overlap, category: "", status: "all",
+              })}>
+                Lihat arsip penjualan
+              </Button>
+            </div>
+          )}
           {busy && !filterError && (
             <p role="status" className="small muted mb-4">
               Menghitung analisis sesuai filter…
@@ -419,7 +439,9 @@ export function Analysis({ selection, onChange }: {
                   {!analytics.transactions && (
                     <Empty
                       title="Tidak ada transaksi pada periode ini"
-                      text="Coba rentang tanggal lain atau buat transaksi melalui kasir."
+                      text={source === "historical"
+                        ? "Coba tanggal lain atau pilih semua kategori dan status nota."
+                        : "Periksa tanggal pembayaran dan kategori nota yang sudah lunas."}
                     />
                   )}
                   <div className="chart-grid">

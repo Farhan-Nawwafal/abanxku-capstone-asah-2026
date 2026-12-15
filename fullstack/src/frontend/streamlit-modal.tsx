@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUpRight, RefreshCw } from "lucide-react";
 import { api } from "@/lib/client";
-import { streamlitOrigin, streamlitReportUrl, type AnalysisSelection } from "@/lib/streamlit";
+import { analysisFromReport, streamlitOrigin, streamlitReportUrl, type AnalysisSelection } from "@/lib/streamlit";
 import { Modal } from "./ui";
 
 type Ticket = { proof: string; expiresAt: number };
@@ -27,7 +27,7 @@ function reportLink(address: string, query: unknown) {
 export function StreamlitModal({ address, selection, onClose }: {
   address: string;
   selection: AnalysisSelection;
-  onClose: () => void;
+  onClose: (filters?: AnalysisSelection) => void;
 }) {
   const trusted = new URL(address).origin === streamlitOrigin;
   const [src, setSrc] = useState(() => trusted ? streamlitReportUrl(address, selection, true) : undefined);
@@ -36,6 +36,16 @@ export function StreamlitModal({ address, selection, onClose }: {
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
+  const query = trusted ? new URL(link).searchParams : undefined;
+  const report = query?.get("laporan");
+  const next = query ? analysisFromReport(query, selection) : undefined;
+  const item = query?.get("barang");
+  const note = !next
+    ? ""
+    : next.source === "historical"
+      ? "Saat ditutup, Analisis mengikuti tanggal, kategori, dan status." +
+        (item && item !== "Semua barang dan jasa" ? " Filter barang hanya berlaku di Streamlit." : "")
+      : "Saat ditutup, Analisis mengikuti tanggal penjualan.";
 
   useEffect(() => {
     if (!src) return;
@@ -108,9 +118,9 @@ export function StreamlitModal({ address, selection, onClose }: {
   return (
     <Modal
       title="Dasbor Streamlit"
-      description={trusted ? new URL(link).searchParams.get("laporan") ?? "Laporan bengkel" : "Dasbor eksternal"}
+      description={trusted ? [report, note].filter(Boolean).join(" · ") : "Dasbor eksternal"}
       wide
-      onClose={onClose}
+      onClose={() => onClose(next)}
       actions={
         <div className="streamlit-actions">
           {trusted && (

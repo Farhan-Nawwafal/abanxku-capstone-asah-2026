@@ -9,6 +9,14 @@ export const MIN_PRICE_PEERS = 5;
 const differentMagnitude = (a: number, b: number) =>
   Math.max(a, b) >= 8 * Math.min(a, b);
 
+function zeroHint(entered: number, reference: number) {
+  if (entered === 10 * reference)
+    return " Periksa apakah ada satu nol berlebih.";
+  if (entered * 10 === reference)
+    return " Periksa apakah ada satu nol yang terlewat.";
+  return "";
+}
+
 export function peerMedian(prices: Prices[]): Prices | undefined {
   if (prices.length < MIN_PRICE_PEERS) return;
   function median(field: keyof Prices) {
@@ -46,18 +54,18 @@ export function catalogPriceReview(
       if (differentMagnitude(item[field], reference[field])) {
         const label = field === "buyPrice" ? "Harga beli" : "Harga jual";
         messages.push(
-          `${label} ${money(item[field])}, sedangkan ${source} ${money(reference[field])}.`,
+          `${label} ${money(item[field])}, sedangkan ${source} ${money(reference[field])}.${zeroHint(item[field], reference[field])}`,
         );
       }
     }
   }
   if (sellPrice < buyPrice) {
     messages.push(
-      `Harga jual ${money(sellPrice)} lebih rendah dari harga beli ${money(buyPrice)}.`,
+      `Harga jual ${money(sellPrice)} lebih rendah dari harga beli ${money(buyPrice)}.${zeroHint(sellPrice, buyPrice)}`,
     );
   } else if (differentMagnitude(sellPrice, buyPrice)) {
     messages.push(
-      `Harga jual ${money(sellPrice)} mencapai sedikitnya 8 kali harga beli ${money(buyPrice)}.`,
+      `Harga jual ${money(sellPrice)} mencapai sedikitnya 8 kali harga beli ${money(buyPrice)}.${zeroHint(sellPrice, buyPrice)}`,
     );
   }
   return review(
@@ -84,7 +92,7 @@ export function receiptPriceReview(
   const messages: string[] = [];
   if (differentMagnitude(cost, item.buyPrice)) {
     messages.push(
-      `Harga penerimaan ${money(cost)} per unit, sedangkan harga beli rata-rata barang ini ${money(item.buyPrice)}.`,
+      `Harga penerimaan ${money(cost)} per unit, sedangkan harga beli rata-rata barang ini ${money(item.buyPrice)}.${zeroHint(cost, item.buyPrice)}`,
     );
   }
   if (cost > item.sellPrice) {
