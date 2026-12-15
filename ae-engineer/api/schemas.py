@@ -3,7 +3,6 @@ from __future__ import annotations
 
 from datetime import date
 from typing import Any, Literal, Optional
-from typing import Any, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -50,6 +49,53 @@ class StockSummaryRequest(BaseModel):
     items: list[RestockInput] = Field(..., min_length=1, max_length=30)
 
 
+# ------------------------------- key insight (request) ------------------------------- #
+class NamaNilai(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(..., min_length=1, max_length=120)
+    value: float = Field(..., ge=0, le=1e13, allow_inf_nan=False)
+
+
+class ItemTeratas(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    name: str = Field(..., min_length=1, max_length=120)
+    units: float = Field(..., ge=0, le=1e9, allow_inf_nan=False)
+
+
+class PasanganItem(BaseModel):
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+    a: str = Field(..., min_length=1, max_length=120)
+    b: str = Field(..., min_length=1, max_length=120)
+    count: int = Field(..., ge=0, le=10_000_000)
+
+
+class KeyInsightRequest(BaseModel):
+    """Angka agregat dari halaman Analisis (tab Kinerja bengkel). Dibentuk backend FS, bukan transaksi mentah."""
+    model_config = ConfigDict(extra="forbid", str_strip_whitespace=True)
+
+    sumber: Literal["historical", "live"] = Field(..., description="historical = arsip sintetis DS; live = data aplikasi")
+    dari: date
+    sampai: date
+    pendapatan: float = Field(..., ge=0, le=1e13, allow_inf_nan=False)
+    transaksi: int = Field(..., ge=0, le=10_000_000)
+    unit_terjual: float = Field(..., ge=0, le=1e9, allow_inf_nan=False)
+    profit_kotor: float = Field(..., ge=-1e13, le=1e13, allow_inf_nan=False)
+    margin_persen: float = Field(..., ge=-1000, le=1000, allow_inf_nan=False)
+    rata_rata_nilai_transaksi: float = Field(..., ge=0, le=1e12, allow_inf_nan=False)
+    pendapatan_kategori: list[NamaNilai] = Field(default_factory=list, max_length=15)
+    item_teratas: list[ItemTeratas] = Field(default_factory=list, max_length=10)
+    hari_tersibuk: Optional[str] = Field(None, max_length=20)
+    jam_tersibuk: Optional[str] = Field(None, max_length=20)
+    pasangan_teratas: list[PasanganItem] = Field(default_factory=list, max_length=3)
+
+    @model_validator(mode="after")
+    def _periode(self):
+        if self.dari > self.sampai:
+            raise ValueError("'dari' tidak boleh setelah 'sampai'")
+        return self
+
+
+# ------------------------------- intent, RAG, asisten ------------------------------- #
 class IntentClassificationRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
     text: str = Field(..., min_length=1, max_length=1000,
