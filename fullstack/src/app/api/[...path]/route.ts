@@ -284,6 +284,34 @@ async function handle(req: NextRequest, context: Context) {
         return json(await saveSettings(body, user.id));
       }
     }
+    if (method === "GET" && route === "operations") {
+      requireRole(user.role, ["OWNER", "CASHIER"]);
+      const { operationsReview } = await import("@/backend/operations");
+      const params = req.nextUrl.searchParams;
+      return json(await operationsReview(user, params.get("date"), params.get("view")));
+    }
+    if (method === "GET" && route === "system/health") {
+      requireRole(user.role, ["OWNER"]);
+      await rateLimit("system-health", user.id, 12);
+      const { systemHealth } = await import("@/backend/system-health");
+      return json(await systemHealth());
+    }
+    if (method === "GET" && route === "sales/confirmation") {
+      requireRole(user.role, ["OWNER", "CASHIER"]);
+      return json(await service.confirmSale(user.id, Object.fromEntries(req.nextUrl.searchParams)));
+    }
+    if (method === "GET" && route === "sales/search") {
+      requireRole(user.role, ["OWNER", "CASHIER"]);
+      const term = z.string().trim().min(2).max(80).parse(req.nextUrl.searchParams.get("q"));
+      return json(await db.sale.findMany({
+        where: { OR: ["number", "customer", "plate"].map((key) => ({
+          [key]: { contains: term.replace(/[\\%_]/g, "\\$&"), mode: "insensitive" },
+        })) },
+        orderBy: [{ createdAt: "desc" }, { id: "desc" }],
+        select: { id: true, number: true, plate: true, customer: true },
+        take: 6,
+      }));
+    }
     if (method === "GET" && ["sales", "finance/history"].includes(route)) {
       requireRole(user.role, ["OWNER", "CASHIER"]);
       const query = Object.fromEntries(req.nextUrl.searchParams);

@@ -1,0 +1,134 @@
+.panel {
+  margin-top: 18px;
+  border-radius: var(--radius);
+  padding: 6px 20px;
+  min-height: 58px;
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+
+.heading,
+.row {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding-block: 10px;
+  background: transparent;
+  color: var(--text);
+  text-align: start;
+  min-height: 44px;
+}
+
+.heading {
+  display: grid;
+  grid-template-columns: auto auto 1fr auto;
+}
+
+.heading span {
+  text-align: end;
+  color: var(--muted);
+  font-size: 13px;
+}
+
+.row {
+  justify-content: space-between;
+  border-top: 1px solid var(--line);
+  flex-wrap: wrap;
+}
+
+.row > span:first-child {
+  flex: 1 1 min(190px, 80%);
+}
+
+.heading svg,
+.row svg {
+  display: inline;
+  color: var(--accent);
+}
+
+.heading[aria-expanded="true"] svg:last-child,
+.row[aria-expanded="true"] svg:last-child {
+  transform: rotate(180deg);
+}
+
+.content {
+  display: grid;
+  gap: 16px;
+  grid-template-columns: minmax(0, 1fr);
+  padding-block: 12px;
+}
+
+.metrics {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(170px, 100%), 1fr));
+  gap: 10px;
+  margin-top: 12px;
+}
+
+.metrics div,
+.check {
+  border-radius: var(--radius-sm);
+  background: var(--input);
+  padding: 12px 16px;
+  overflow-wrap: anywhere;
+}
+
+.metrics dt,
+.detail,
+.check p {
+  color: var(--muted);
+  font-size: 13px;
+  display: block;
+}
+
+.metrics dd {
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.filters button {
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  padding: 10px;
+  min-height: 44px;
+  background: var(--input);
+}
+
+.filters button strong {
+  margin-inline-start: 4px;
+}
+
+.filters button[aria-pressed="true"] {
+  background: var(--accent-soft);
+  color: var(--accent);
+  box-shadow: inset 0 0 0 1px currentColor;
+}
+
+.row:hover,
+.heading:hover strong {
+  color: var(--accent);
+}
+
+@media (max-width: 780px) {
+  .filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .heading {
+    grid-template-columns: auto 1fr auto;
+    row-gap: 5px;
+  }
+  .heading > span {
+    grid-column: 1 / -1;
+    grid-row: 2;
+    text-align: start;
+  }
+}

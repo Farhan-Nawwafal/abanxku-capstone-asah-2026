@@ -1,4 +1,5 @@
 "use client";
+import { WindowedProducts } from "./windowed-products";
 import { useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -230,8 +231,8 @@ export function Inventory() {
         </div>
         {product ? (
           <div className={`master-detail ${mobile ? "has-selection" : ""}`}>
-            <div className="master-list">
-              {products.map((p) => (
+            <WindowedProducts items={products} key={JSON.stringify([query, category, location, status, maxPrice])}>
+              {(p) => (
                 <button
                   key={p.id}
                   className={`master-row ${product.id === p.id ? "active" : ""}`}
@@ -261,8 +262,8 @@ export function Inventory() {
                     {p.stock} {p.unit}
                   </Badge>
                 </button>
-              ))}
-            </div>
+              )}
+            </WindowedProducts>
             <article className="violet-panel detail-panel">
               <button
                 className="mobile-detail-back"

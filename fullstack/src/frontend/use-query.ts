@@ -1,12 +1,14 @@
 "use client";
 import { useEffect, useRef, useState } from "react";
+import { useReadPool } from "./workspace-queries";
 
 /** A new filter never displays data belonging to an earlier response. */
 export function useQuery<T>(
-  path: string,
+  path: string | null,
   revision = 0,
   typingValue?: string | number,
 ) {
+  const pool = useReadPool();
   const previousInput = useRef(typingValue);
   const [state, setState] = useState<{
     path: string;
@@ -14,34 +16,32 @@ export function useQuery<T>(
     error?: string;
   }>({ path: "" });
   useEffect(() => {
-    const controller = new AbortController();
     const typing = previousInput.current !== typingValue;
     previousInput.current = typingValue;
+    if (!path) return;
+    let subscribed = true;
+    let release: (() => void) | undefined;
     const load = async () => {
       try {
-        const response = await fetch(`/api/${path}`, {
-          signal: controller.signal,
-        });
-        const data = await response.json();
-        if (!response.ok)
-          throw new Error(data.error || "Data belum dapat dimuat.");
-        if (!controller.signal.aborted) setState({ path, data });
+        const request = pool.acquire<T>(path, revision);
+        release = request.release;
+        const data = await request.promise;
+        if (subscribed) setState({ path, data });
       } catch (error) {
-        if (!controller.signal.aborted)
-          setState({ path, error: (error as Error).message });
+        if (subscribed) setState({ path, error: (error as Error).message });
       }
     };
-    // Only text and numeric input need a pause between keystrokes.
     const timer = typing ? setTimeout(load, 200) : undefined;
     if (!typing) void load();
     return () => {
+      subscribed = false;
       clearTimeout(timer);
-      controller.abort();
+      release?.();
     };
-  }, [path, revision, typingValue]);
+  }, [path, revision, typingValue, pool]);
   return {
     data: state.path === path ? state.data : undefined,
     error: state.path === path ? state.error : undefined,
-    loading: state.path !== path,
+    loading: path !== null && state.path !== path,
   };
 }

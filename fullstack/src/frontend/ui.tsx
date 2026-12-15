@@ -155,8 +155,11 @@ export function Field({
 type ModalFocus = { opener: HTMLElement | null; dialog: EventTarget | null };
 const ModalSequenceContext = createContext<RefObject<ModalFocus> | null>(null);
 
-export function ModalSequence({ children }: { children: ReactNode }) {
-  const focus = useRef<ModalFocus>({ opener: null, dialog: null });
+export function ModalSequence({ children, opener = null }: {
+  children: ReactNode;
+  opener?: HTMLElement | null;
+}) {
+  const focus = useRef<ModalFocus>({ opener, dialog: null });
   return (
     <ModalSequenceContext.Provider value={focus}>
       {children}

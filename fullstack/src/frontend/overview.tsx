@@ -31,6 +31,7 @@ import {
   FormError,
 } from "./ui";
 import { NotchedPanel } from "./notched-panel";
+import { OperationsReview } from "./operations-review";
 import { ServiceWork } from "./mechanics";
 import {
   money,
@@ -42,6 +43,7 @@ import {
 } from "@/lib/format";
 import type { Sale, Serialized } from "@/lib/types";
 import type { saleHistory } from "@/backend/history";
+import { LoadingRows } from "./loading-rows";
 import { useQuery } from "./use-query";
 export function OperatingKpis() {
   const { data, open, user } = useWorkshop();
@@ -218,6 +220,7 @@ export function Overview() {
   return (
     <>
       {!personal && <OperatingKpis />}
+      <OperationsReview />
       <section className="dashboard-shortcuts" aria-label="Akses cepat">
         <h2>Akses cepat</h2>
         <div className="dashboard-tools">
@@ -467,7 +470,12 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
   const params = useSearchParams();
   const [page, setPage] = useState(1);
   const [query, setQueryValue] = useState("");
-  const [status, setStatusValue] = useState("all");
+  const [status, setStatusValue] = useState(() => {
+    const requestedStatus = params.get("status");
+    return !params.has("nota") && (requestedStatus === "DRAFT" || requestedStatus === "COMPLETED")
+      ? requestedStatus
+      : "all";
+  });
   const [period, setPeriodValue] = useState("all");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -879,9 +887,7 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
             </article>
           </div>
         ) : result.loading ? (
-          <div className="panel-empty" role="status">
-            Memuat daftar nota…
-          </div>
+          <LoadingRows label="Memuat daftar nota…" />
         ) : (
           <div className="panel-empty">
             <Empty
@@ -901,11 +907,6 @@ export function InvoiceList({ dashboard = false }: { dashboard?: boolean }) {
           </div>
         )}
       </NotchedPanel>
-      {result.loading && (
-        <p className="small muted" role="status">
-          Memuat daftar nota…
-        </p>
-      )}
       <Pagination
         page={result.data?.page ?? page}
         pages={result.data?.pages ?? 1}

@@ -19,6 +19,10 @@ import {
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { ProductModal } from "./product-modal";
+import { CashCloseReview } from "./operations-review";
+import { PaymentCheck } from "./checkout-check";
+import { pendingPayment, rejectedCheckout } from "@/lib/checkout-storage";
+import { AppError } from "@/lib/errors";
 import { ProductNumberField } from "./product-number-field";
 import { CatalogPriceWarning } from "./catalog-price-warning";
 import {
@@ -152,7 +156,7 @@ function ActionForm({
 }
 const values = (form: FormData) => Object.fromEntries(form.entries());
 export function BusinessModals({ request }: { request: ModalRequest }) {
-  const { data, user, close } = useWorkshop();
+  const { data, user, close, refresh, notify } = useWorkshop();
   const { kind, product, sale, mechanic } = request;
   if (kind === "product")
     return <ProductModal key={product?.id ?? "new"} product={product} />;
@@ -364,25 +368,24 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       >
         <ActionForm
           label="Konfirmasi tutup kas"
-          action={(f) =>
-            api("cash/close", "POST", { ...values(f), date: data.today })
-          }
+          action={async (f) => {
+            try {
+              await api("cash/close", "POST", { ...values(f), date: data.today });
+            } catch (error) {
+              if (error instanceof AppError && error.status === 409)
+                void refresh().catch(() =>
+                  notify("Muat ulang daftar kas saat tersambung kembali.", true),
+                );
+              throw error;
+            }
+          }}
         >
           <div className="form-summary mb-5">
             <span>Saldo tunai tercatat</span>
             <strong>{money(expected)}</strong>
           </div>
           <div className="stack">
-            <Field label="Jumlah uang fisik (Rp)">
-              <input
-                required
-                name="counted"
-                type="number"
-                min="0"
-                max="1000000000"
-                placeholder="Hasil hitung uang fisik"
-              />
-            </Field>
+            <CashCloseReview date={data.today} balance={expected} />
             <Field label="Catatan selisih / penutupan">
               <textarea
                 name="notes"
@@ -432,15 +435,7 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       </Modal>
     );
   if (kind === "payment" && sale)
-    return (
-      <Modal
-        title="Pembayaran nota"
-        description={`${sale.customer} · ${sale.number}`}
-        onClose={close}
-      >
-        <ExistingPayment sale={sale} />
-      </Modal>
-    );
+    return <ExistingPayment key={sale.id} sale={sale} />;
   if (kind === "discard" && sale)
     return (
       <Modal
@@ -1167,24 +1162,45 @@ export function PaymentFields({
   );
 }
 function ExistingPayment({ sale }: { sale: Sale }) {
-  const { close, refreshAfterSave, open, notify } = useWorkshop();
+  const { user, close, refreshAfterSave, refresh, open, notify } = useWorkshop();
   const [method, setMethod] = useState("CASH");
   const [tendered, setTendered] = useState(sale.total);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [checking, setChecking] = useState(() => pendingPayment(user.id).read());
+  const submitting = useRef(false);
+  if (checking)
+    return (
+      <Modal
+        title="Pembayaran nota"
+        description="Periksa transaksi sebelumnya sebelum melanjutkan."
+        onClose={() => {
+          close();
+          window.dispatchEvent(new Event("yonk-payment-pending"));
+        }}
+      >
+        <PaymentCheck saleId={checking} onDone={close} />
+      </Modal>
+    );
   return (
-    <>
+    <Modal
+      title="Pembayaran nota"
+      description={`${sale.customer} · ${sale.number}`}
+      onClose={() => !submitting.current && close()}
+    >
       <div className="form-summary mb-6">
         <span>Total tagihan</span>
         <strong>{money(sale.total)}</strong>
       </div>
-      <PaymentFields
-        total={sale.total}
-        method={method}
-        setMethod={setMethod}
-        tendered={tendered}
-        setTendered={setTendered}
-      />
+      <div inert={busy}>
+        <PaymentFields
+          total={sale.total}
+          method={method}
+          setMethod={setMethod}
+          tendered={tendered}
+          setTendered={setTendered}
+        />
+      </div>
       <FormError error={error} />
       <div className="modal-footer">
         <Button disabled={busy} onClick={close}>
@@ -1195,19 +1211,35 @@ function ExistingPayment({ sale }: { sale: Sale }) {
           busy={busy}
           disabled={method === "CASH" && tendered < sale.total}
           onClick={async () => {
+            if (submitting.current) return;
+            submitting.current = true;
             setBusy(true);
             setError("");
+            const recovery = pendingPayment(user.id);
+            recovery.write(sale.id);
             try {
               const paid = await api<Sale>(`sales/${sale.id}/pay`, "POST", {
                 method,
                 tendered,
-              });
-              notify("Pembayaran selesai. Stok dan kas diperbarui.");
+                expectedUpdatedAt: sale.updatedAt,
+              }, AbortSignal.timeout(25000));
+              recovery.write(null);
+              notify(
+                paid.method !== method || (method === "CASH" && paid.tendered !== tendered)
+                  ? "Nota sudah lunas dengan rincian berbeda. Periksa bukti pembayaran."
+                  : "Pembayaran selesai. Stok dan kas diperbarui.",
+              );
               open({ kind: "receipt", sale: paid });
               await refreshAfterSave();
             } catch (e) {
-              setError((e as Error).message);
+              if (rejectedCheckout(e)) {
+                recovery.write(null);
+                setError(e.message);
+                if (e.status === 409)
+                  void refresh().catch(() => notify("Muat ulang nota saat tersambung kembali.", true));
+              } else setChecking(sale.id);
             } finally {
+              submitting.current = false;
               setBusy(false);
             }
           }}
@@ -1215,7 +1247,7 @@ function ExistingPayment({ sale }: { sale: Sale }) {
           Selesaikan pembayaran
         </Button>
       </div>
-    </>
+    </Modal>
   );
 }
 function Receipt({ sale }: { sale: Sale }) {
@@ -1316,19 +1348,29 @@ function Receipt({ sale }: { sale: Sale }) {
 }
 export function Assistant() {
   const { user } = useWorkshop();
-  const mounted = useRef(true);
+  const sourceLabels: Record<string, string> = {
+    ai: "Hasil model",
+    fallback: "Ringkasan aturan",
+    guide: "Panduan aplikasi",
+    catalog: "Katalog bengkel",
+    gemini_rag: "AI · Panduan bengkel",
+    rag_fallback: "Panduan bengkel",
+  };
+  const request = useRef<AbortController | null>(null);
   useEffect(() => {
-    mounted.current = true;
-    return () => {
-      mounted.current = false;
-    };
+    return () => request.current?.abort();
   }, []);
   const [messages, setMessages] = useState<
-    Array<{ role: string; text: string; mode?: string; showStock?: boolean }>
+    Array<{
+      role: string;
+      text: string;
+      mode?: string;
+      showStock?: boolean;
+      source?: string;
+    }>
   >([]);
   const [prompt, setPrompt] = useState("");
   const [busy, setBusy] = useState(false);
-  const sending = useRef(false);
   const [error, setError] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
@@ -1340,27 +1382,36 @@ export function Assistant() {
     });
   }, [messages, busy]);
   async function send(text: string) {
-    if (!text.trim() || sending.current) return;
-    sending.current = true;
+    if (!text.trim() || request.current) return;
+    request.current = new AbortController();
+    const { signal } = request.current;
     setBusy(true);
     setError("");
     setPrompt("");
-    setMessages((m) => [...m, { role: "user", text: text.trim() }]);
+    setMessages((history) => {
+      const last = history.at(-1);
+      if (last?.role === "user" && last.text === text.trim()) return history;
+      return [...history, { role: "user", text: text.trim() }];
+    });
     try {
       let result = await api<{
         answer: string;
         mode: string;
         jobId?: string;
+        source?: string;
         showStock?: boolean;
-      }>("assistant", "POST", { prompt: text });
+      }>("assistant", "POST", { prompt: text }, signal);
       if (result.jobId) {
         const jobId = result.jobId;
         let finished = false;
-        for (let attempt = 0; attempt < 90 && mounted.current; attempt++) {
+        for (let attempt = 0; attempt < 90 && !signal.aborted; attempt++) {
           await new Promise((resolve) => setTimeout(resolve, 1500));
-          if (!mounted.current) return;
+          if (signal.aborted) return;
           const job = await api<{ status: string; output: ModelOutput | null }>(
             `assistant/${jobId}`,
+            "GET",
+            undefined,
+            signal,
           );
           if (job.status === "FAILED")
             throw new Error(
@@ -1369,14 +1420,14 @@ export function Assistant() {
           if (job.status === "SUCCEEDED" && job.output) {
             result = {
               ...result,
-              mode: job.output.modelVersion === "katalog" ? "fallback" : "ai",
+              mode: job.output.modelVersion === "katalog" ? "catalog" : "ai",
               answer: job.output.answer,
             };
             finished = true;
             break;
           }
         }
-        if (!mounted.current) return;
+        if (signal.aborted) return;
         if (!finished)
           throw new Error(
             "Model belum merespons. Hubungi pengelola untuk memeriksa pemroses antrean model.",
@@ -1388,16 +1439,20 @@ export function Assistant() {
           role: "assistant",
           text: result.answer,
           mode: result.mode,
+          source: result.source,
           showStock: result.showStock,
         },
       ]);
     } catch (e) {
+      if (signal.aborted) return;
       setError((e as Error).message);
-      setPrompt(text);
+      setPrompt((current) => current || text);
     } finally {
-      sending.current = false;
-      setBusy(false);
-      input.current?.focus();
+      request.current = null;
+      if (!signal.aborted) {
+        setBusy(false);
+        input.current?.focus();
+      }
     }
   }
   return (
@@ -1447,14 +1502,15 @@ export function Assistant() {
               </strong>
               {m.mode && (
                 <Badge tone="info">
-                  {m.mode === "ai"
-                    ? "Hasil model"
-                    : m.mode === "fallback"
-                      ? "Ringkasan aturan"
-                      : "Di luar konteks"}
+                  {sourceLabels[m.mode] ?? "Di luar konteks"}
                 </Badge>
               )}
-              <p className={m.mode ? "mt-2" : ""}>{m.text}</p>
+              <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>{m.text}</p>
+              {m.source && (
+                <small className="muted mt-2 block">
+                  Rujukan · {m.source}. Periksa angka terkini di aplikasi.
+                </small>
+              )}
               {m.showStock && <StockAttention />}
             </div>
           ))}

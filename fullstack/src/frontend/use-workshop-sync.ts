@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { clearCheckoutStorage } from "@/lib/checkout-storage";
 import { localDate } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
 
@@ -9,6 +10,9 @@ export function useWorkshopSync(initialData: Snapshot) {
   const router = useRouter();
   const [data, setData] = useState(initialData);
   const [revision, setRevision] = useState(0);
+  const [lastSynced, setLastSynced] = useState<Date | null>(null);
+  const [offline, setOffline] = useState(false);
+  const [readFailed, setReadFailed] = useState(false);
   const [inboxUpdates, setInboxUpdates] = useState(0);
   const [syncStatus, setSyncStatus] = useState(
     "Menghubungkan pembaruan langsung…",
@@ -32,6 +36,8 @@ export function useWorkshopSync(initialData: Snapshot) {
       try {
         const snapshot = await api<Snapshot>("snapshot?view=workspace");
         lastDay.current = snapshot.today;
+        setLastSynced(new Date());
+        setReadFailed(false);
         needsRetry.current = false;
         // Close the SSR-to-subscription gap, but don't reload every open list
         // on an identical first snapshot. Later events may affect history only.
@@ -47,6 +53,7 @@ export function useWorkshopSync(initialData: Snapshot) {
         setRevision((n) => n + 1);
       } catch (error) {
         needsRetry.current = true;
+        setReadFailed(true);
         throw error;
       }
     };
@@ -122,12 +129,15 @@ export function useWorkshopSync(initialData: Snapshot) {
       source.addEventListener("heartbeat", signal);
       source.addEventListener("expired", () => {
         source.close();
+        clearCheckoutStorage();
         router.replace("/login");
       });
       source.onerror = () =>
         setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
     };
+    const disconnected = () => setOffline(true);
     const resume = (event: Event) => {
+      if (event.type === "online") setOffline(false);
       if (document.hidden) return;
       if (source.readyState === EventSource.CLOSED) connect();
       if (
@@ -139,6 +149,7 @@ export function useWorkshopSync(initialData: Snapshot) {
       )
         queue();
     };
+    if (!navigator.onLine) queueMicrotask(disconnected);
     connect();
     const fallback = setInterval(() => {
       if (!document.hidden && source.readyState === EventSource.CLOSED)
@@ -152,6 +163,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     }, 30_000);
     document.addEventListener("visibilitychange", resume);
     window.addEventListener("online", resume);
+    window.addEventListener("offline", disconnected);
     return () => {
       mounted = false;
       source.close();
@@ -160,6 +172,7 @@ export function useWorkshopSync(initialData: Snapshot) {
       clearInterval(fallback);
       document.removeEventListener("visibilitychange", resume);
       window.removeEventListener("online", resume);
+      window.removeEventListener("offline", disconnected);
     };
   }, [readWorkspace, router]);
 
@@ -167,7 +180,8 @@ export function useWorkshopSync(initialData: Snapshot) {
     data,
     refresh,
     revision,
-    syncStatus,
+    lastSynced,
+    syncStatus: offline ? "Luring" : readFailed ? "Data belum diperbarui" : syncStatus,
     inboxRevision: revision + inboxUpdates,
   };
 }

@@ -2,11 +2,14 @@
 
 ## Model stok tim AI Engineer
 
-Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:worker`. Pada satu mesin, gunakan loopback. Pada jaringan privat Compose, gunakan nama layanan `ae-model`. Untuk layanan AE terpisah, gunakan URL HTTPS serta nama host persis pada `MODEL_SERVICE_ALLOWED_HOST`. Jika gateway AE memeriksa token Bearer, simpan token yang sesuai pada `MODEL_SERVICE_TOKEN` di kedua layanan.
+Atur `MODEL_SERVICE_URL` pada server aplikasi dan worker. Pada satu mesin, gunakan loopback. Pada jaringan privat Compose, gunakan nama layanan `ae-model`. Untuk layanan AE terpisah, gunakan URL HTTPS serta nama host persis pada `MODEL_SERVICE_ALLOWED_HOST`. Jika gateway AE memeriksa token Bearer, simpan token yang sesuai pada `MODEL_SERVICE_TOKEN` di kedua layanan.
+
+Di Vercel, pertanyaan prediksi stok langsung diproses dalam permintaan web. Pada server biasa, jalankan `npm run model:worker` untuk antrean prediksi stok. Pemberitahuan prediktif otomatis saat stok berubah tetap memerlukan worker yang berjalan terpisah dari Vercel. Panduan asisten memakai koneksi HTTP langsung di kedua lingkungan.
 
 | Operasi                      | Kegunaan                                                                                                                            |
 | ---------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| GET /health                  | Memeriksa `status`, `model_loaded` dan `genai_configured`.                                                                          |
+| GET /health                  | Memeriksa `status`, `model_loaded`, `genai_configured`, `intent_model_loaded`, dan `rag_loaded`. |
+| POST /assistant/chat         | Mengelompokkan pertanyaan panduan, mencari rujukan, dan menyusun jawaban. |
 | GET /model/info              | Melihat informasi versi dari layanan.                                                                                               |
 | POST /predict/demand         | Menghasilkan prediksi permintaan untuk pekan target.                                                                                |
 | POST /predict/laris          | Menghitung probabilitas laris untuk barang.                                                                                         |
@@ -16,7 +19,11 @@ Atur `MODEL_SERVICE_URL` pada aplikasi dan worker, lalu jalankan `npm run model:
 
 Di **Analisis > Kinerja bengkel > Key Insight**, pemilik langsung melihat ringkasan dari angka transaksi. Dengan memilih **Buat ringkasan dengan AI**, pemilik meminta server menghitung ulang periode, kategori, dan status yang dipilih. Server mengirim KPI, kategori, item, waktu ramai, dan pasangan pembelian ke layanan privat AE. Data pelanggan, nomor kendaraan, dan nomor nota tetap berada di sistem bengkel. Hasil hanya berlaku untuk filter dan versi data tersebut.
 
-Pada revisi `c2b1c44`, layanan AE menyediakan inferensi dan ringkasan stok. Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak AE pada revisi c2b1c44](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/c2b1c44962081e8481590aed08064b290af2cd1f/ae-engineer)
+Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak layanan AE](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/88150f8/ae-engineer)
+
+Di **Asisten bengkel**, pilih “Bagaimana menentukan jumlah restok?” atau ketik “Apa arti prediksi permintaan?”. Server mengirim pertanyaan baku sesuai topik beserta `top_k: 1`. Hanya jawaban dengan topik dan rujukan yang cocok yang ditampilkan. Label **AI · Panduan bengkel** menandai jawaban generatif. **Panduan bengkel** menandai kutipan layanan AE. **Panduan aplikasi** menandai bantuan lokal saat rujukan tidak sesuai atau layanan belum siap. Pertanyaan tentang lokasi dan stok aktual memakai katalog aktif PostgreSQL. Data arsip sintetis tidak dapat menggantikan jumlah stok berjalan.
+
+Di **Pengaturan > Koneksi layanan > Periksa koneksi**, pemilik dapat memeriksa waktu baca PostgreSQL, respons server Streamlit, dan kesiapan layanan AI. Pengalihan login Streamlit tampil sebagai **Belum terverifikasi**. Periksa akses dan laporan secara langsung di **Analisis**. Kesiapan model menurut `/health` tidak membuktikan bahwa kredensial Gemini masih berlaku. Uji pertanyaan panduan untuk melihat sumber jawaban sebenarnya.
 
 Dari folder `ae-engineer`, buat lingkungan Python terpisah, pasang dependensi dengan `python -m pip install -r requirements.txt`, lalu jalankan `python -m uvicorn api.main:app --host 127.0.0.1 --port 8000` untuk pengujian lokal. Gunakan `http://127.0.0.1:8000` jika Next.js dan AE berjalan pada mesin yang sama di luar Docker. Dalam Compose, layanan AE perlu mendengarkan pada antarmuka kontainernya dan satu jaringan privat dengan aplikasi dan worker. Gunakan nama layanan `ae-model` dan URL internal `http://ae-model:8000`. Tim AE mengelola pengaturan penyedia generatif pada layanan tersebut.
 
