@@ -28,6 +28,15 @@ page.on("console", (message) => {
 });
 try {
   await page.goto(base + "/login");
+  const icon = page.locator('link[rel="icon"][type="image/svg+xml"]');
+  await expect(icon).toHaveAttribute("href", "/icon.svg");
+  await expect(page.locator('link[rel="shortcut icon"]')).toHaveAttribute("href", "/favicon.ico");
+  for (const path of ["/icon.svg", "/favicon.ico"]) {
+    const response = await context.request.get(base + path);
+    assert.equal(response.status(), 200);
+    assert.match(response.headers()["content-type"], /^image\//);
+    assert.deepEqual(await response.body(), await fs.readFile("public" + path));
+  }
   await page
     .getByLabel("Alamat email", { exact: true })
     .fill(process.env.SEED_ADMIN_EMAIL);
@@ -44,6 +53,7 @@ try {
   ]);
   assert.equal(login.status(), 200, "Login fixture harus berhasil");
   await page.waitForURL("**/dashboard");
+  await expect(icon).toHaveAttribute("href", "/icon.svg");
   await page.goto(base + "/analisis");
   await expect(page.locator(".analytics-kpi")).toHaveCount(6);
   await expect(page.locator(".chart-grid > *")).toHaveCount(8);
@@ -95,13 +105,15 @@ try {
       );
       return entries.flat();
     });
-    assert.deepEqual(cached, ["/offline.html"]);
+    assert.deepEqual(cached.sort(), ["/icon.svg", "/offline.html"]);
     await context.setOffline(true);
     await page.goto(base + "/dashboard");
     await expect(
       page.getByRole("heading", { name: "Koneksi sedang terputus." }),
     ).toBeVisible();
     assert.equal(await page.locator(".analytics-kpi").count(), 0);
+    await expect(icon).toHaveAttribute("href", "/icon.svg");
+    assert.equal(await page.evaluate(async () => (await fetch("/icon.svg")).ok), true);
     await context.setOffline(false);
     await page.getByRole("link", { name: "Coba hubungkan kembali" }).click();
     // Streaming navigation can briefly contain both the loading fallback and
@@ -111,7 +123,7 @@ try {
     });
     await expect(page.locator("main")).toHaveCount(1);
     results.push(
-      "cache hanya pemberitahuan publik, fallback offline dan pemulihan koneksi",
+      "cache hanya pemberitahuan publik dan ikon, tampilan luring dan pemulihan koneksi",
     );
   }
   assert.deepEqual(errors, []);

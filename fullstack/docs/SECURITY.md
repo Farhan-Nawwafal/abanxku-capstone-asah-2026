@@ -31,7 +31,7 @@ flowchart LR
 | Tutup kas   | Advisory lock + pengecekan periode tertutup dalam transaksi server, termasuk penolakan backdating                                                                                            |
 | Ekspor      | CSV quoting dan pencegahan formula injection                                                                                                                                                 |
 | Browser     | CSP, frame denial, nosniff, referrer/permissions policy, font/gambar lokal, React escaping                                                                                                   |
-| Offline     | Service worker hanya menyimpan halaman pemberitahuan publik; halaman akun/nota/API tidak dicache                                                                                             |
+| Offline     | Service worker hanya menyimpan pemberitahuan publik dan ikon. Halaman akun, nota, dan API tetap di luar cache.                                                                                             |
 | Rahasia     | .env dan dokumen asli diabaikan Git/ZIP proyek; tidak dicetak dalam log                                                                                                                      |
 
 ## Hak akses
