@@ -1,5 +1,7 @@
 "use client";
-import { useState } from "react";
+import Link from "next/link";
+import { useRef, useState } from "react";
+import { largestDifference, reviewCloses } from "@/lib/workshop-handoff";
 import {
   Wallet,
   TrendingUp,
@@ -42,8 +44,11 @@ export function Finance() {
   const [dates, setDates] = useState(false);
   const [page, setPage] = useState(1);
   const [method, setMethod] = useState("all");
+  const [closeFilter, setCloseFilter] = useState("all");
+  const ledgerTitle = useRef<HTMLHeadingElement>(null);
   const [draftFrom, setDraftFrom] = useState(from);
   const [draftTo, setDraftTo] = useState(to);
+  const validRange = Boolean(from && to && from <= to);
   const params = new URLSearchParams({
     from,
     to,
@@ -56,7 +61,7 @@ export function Finance() {
   });
   const result = useQuery<
     Serialized<Awaited<ReturnType<typeof financeHistory>>>
-  >(`finance/history?${params}`, revision, query);
+  >(validRange ? `finance/history?${params}` : null, revision, query);
   const filtered = result.data?.items ?? [];
   const income = result.data?.income ?? 0;
   const expense = result.data?.expense ?? 0;
@@ -75,9 +80,31 @@ export function Finance() {
     setSelected("");
     setPage(1);
   }
+  function reviewCashDay(date: string) {
+    setFrom(date);
+    setTo(date);
+    setMethod("CASH");
+    setQuery("");
+    setKind("all");
+    setSelected("");
+    setPage(1);
+    setView("ledger");
+    requestAnimationFrame(() => {
+      ledgerTitle.current?.focus({ preventScroll: true });
+      ledgerTitle.current?.scrollIntoView({ block: "center" });
+    });
+  }
+  const closes = owner ? reviewCloses(data.closes, closeFilter) : [];
+  const peak = largestDifference(closes);
   return (
     <>
-      <FormError error={result.error ?? ""} />
+      <FormError
+        error={
+          validRange
+            ? (result.error ?? "")
+            : "Lengkapi tanggal awal dan akhir. Tanggal akhir tidak boleh mendahului tanggal awal."
+        }
+      />
       {result.loading && <LoadingRows label="Memuat laporan…" />}
       <div
         className="kpi-grid"
@@ -158,6 +185,7 @@ export function Finance() {
           <input
             aria-label="Cari transaksi kas"
             placeholder="Cari keterangan atau kategori"
+            maxLength={120}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -197,6 +225,7 @@ export function Finance() {
           <Button onClick={resetFilters}>Atur ulang</Button>
           {owner && (
             <Button
+              disabled={!validRange}
               onClick={() =>
                 open({
                   kind: "export",
@@ -214,14 +243,20 @@ export function Finance() {
           <div className="tabs">
             <button
               className={view === "summary" ? "active" : ""}
-              onClick={() => setView("summary")}
+              onClick={() => {
+                setPage(1);
+                setView("summary");
+              }}
             >
               <ChartNoAxesCombined size={14} />
               Rekap keuangan
             </button>
             <button
               className={view === "ledger" ? "active" : ""}
-              onClick={() => setView("ledger")}
+              onClick={() => {
+                setPage(1);
+                setView("ledger");
+              }}
             >
               <BookOpen size={14} />
               Buku kas
@@ -357,7 +392,13 @@ export function Finance() {
                     <br />
                     Lihat profit kotor di Analisis.
                   </p>
-                  <Button variant="light" onClick={() => setView("ledger")}>
+                  <Button
+                    variant="light"
+                    onClick={() => {
+                      setPage(1);
+                      setView("ledger");
+                    }}
+                  >
                     <BookOpen size={15} />
                     Buka buku kas
                   </Button>
@@ -382,9 +423,14 @@ export function Finance() {
       ) : (
         <section className="glass table-card">
           <div className="panel-topline">
-            <h2>{owner ? "Buku kas" : "Buku kas saya"}</h2>
+            <h2 tabIndex={-1} ref={ledgerTitle}>
+              {owner ? "Buku kas" : "Buku kas saya"}
+            </h2>
             <span className="small muted">
-              {dateLabel(from)} - {dateLabel(to)}
+              {validRange
+                ? `${dateLabel(from)} - ${dateLabel(to)}`
+                : "Periksa rentang tanggal"}
+              {method === "CASH" && " · Tunai"}
             </span>
           </div>
           <div
@@ -407,7 +453,18 @@ export function Finance() {
                 {filtered.map((e) => (
                   <tr key={e.id}>
                     <td className="whitespace-nowrap">{dateLabel(e.date)}</td>
-                    <td>{e.description}</td>
+                    <td>
+                      {e.saleId ? (
+                        <Link
+                          className="text-link"
+                          href={`/kasir?nota=${encodeURIComponent(e.saleId)}`}
+                        >
+                          {e.description}
+                        </Link>
+                      ) : (
+                        e.description
+                      )}
+                    </td>
                     <td>{e.category}</td>
                     <td>{e.method === "CASH" ? "Tunai" : e.method}</td>
                     <td className="numeric amount-positive">
@@ -442,7 +499,47 @@ export function Finance() {
       />
       {owner && data.closes.length > 0 && (
         <details className="data-note glass p-4">
-          <summary>Riwayat penutupan kas</summary>
+          <summary>
+            Riwayat penutupan kas ·{" "}
+            {reviewCloses(data.closes, "unbalanced").length} berselisih
+          </summary>
+          <div className="flex flex-wrap items-center justify-between gap-3 my-4">
+            <p className="small muted">
+              {data.closes.length} penutupan terakhir di luar filter laporan.
+              Selisih dihitung dari uang fisik dikurangi saldo tunai tercatat.
+            </p>
+            <select
+              aria-label="Selisih penutupan kas"
+              className="max-w-full sm:max-w-56 text-xs"
+              value={closeFilter}
+              onChange={(e) => setCloseFilter(e.target.value)}
+            >
+              <option value="all">Semua penutupan</option>
+              <option value="unbalanced">Ada selisih</option>
+              <option value="short">
+                Uang fisik kurang ({reviewCloses(data.closes, "short").length})
+              </option>
+              <option value="over">
+                Uang fisik lebih ({reviewCloses(data.closes, "over").length})
+              </option>
+            </select>
+          </div>
+          {peak && (
+            <p className="small mb-3">
+              Selisih terbesar pada pilihan ini{" "}
+              <strong>
+                {peak.difference < 0 ? "kurang" : "lebih"}{" "}
+                {money(Math.abs(peak.difference))}
+              </strong>{" "}
+              pada {dateLabel(peak.date)}.{" "}
+              <button
+                className="text-link py-2"
+                onClick={() => reviewCashDay(peak.date)}
+              >
+                Periksa transaksi hari itu
+              </button>
+            </p>
+          )}
           <div
             className="table-wrapper"
             tabIndex={0}
@@ -455,17 +552,40 @@ export function Finance() {
                   <th>Tercatat</th>
                   <th>Fisik</th>
                   <th>Selisih</th>
+                  <th>Catatan</th>
+                  <th>Rincian</th>
                 </tr>
               </thead>
               <tbody>
-                {data.closes.map((c) => (
+                {closes.map((c) => (
                   <tr key={c.id}>
                     <td>{dateLabel(c.date)}</td>
                     <td>{money(c.expected)}</td>
                     <td>{money(c.counted)}</td>
-                    <td>{money(c.difference)}</td>
+                    <td>
+                      {c.difference === 0
+                        ? "Sesuai"
+                        : `${c.difference < 0 ? "Kurang" : "Lebih"} ${money(Math.abs(c.difference))}`}
+                    </td>
+                    <td className="wrap-anywhere">{c.notes || "-"}</td>
+                    <td>
+                      <button
+                        className="text-link py-2"
+                        aria-label={`Telusuri kas tunai ${dateLabel(c.date)}`}
+                        onClick={() => reviewCashDay(c.date)}
+                      >
+                        Telusuri kas
+                      </button>
+                    </td>
                   </tr>
                 ))}
+                {!closes.length && (
+                  <tr>
+                    <td colSpan={6}>
+                      Tidak ada penutupan yang cocok dengan filter selisih.
+                    </td>
+                  </tr>
+                )}
               </tbody>
             </table>
           </div>

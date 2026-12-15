@@ -64,6 +64,19 @@ test("panduan AE hanya mengirim pertanyaan baku dan mengenali sumber jawaban", a
   assert.doesNotMatch(guide.question, /example/);
 });
 
+test("kelas pengadaan pada prediksi mingguan harus menyertakan sumber prediksi yang tepat", async (t) => {
+  service(t);
+  const guide = guideFor("Apa arti prediksi permintaan mingguan?", "OWNER");
+  assert.ok(guide);
+  let id = "policy-demand-model";
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ ...reply, sources: [{ id }], confidence: 0.3545 }),
+  );
+  assert.equal((await answerGuide(guide)).mode, "gemini_rag");
+  id = "policy-restock";
+  assert.equal((await answerGuide(guide)).mode, "guide");
+});
+
 test("ringkasan pribadi, nota aktual, dan kegiatan di luar hak akses tetap lokal", () => {
   for (const role of ["OWNER", "MECHANIC", "CASHIER"] as const) {
     for (const text of [

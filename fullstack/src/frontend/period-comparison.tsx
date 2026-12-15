@@ -3,7 +3,7 @@ import { useState } from "react";
 import type { Analytics } from "@/backend/analytics";
 import { archiveStart } from "@/lib/streamlit";
 import { dateLabel, money, number } from "@/lib/format";
-import { previousPeriod } from "@/lib/comparison";
+import { changeRate, previousPeriod } from "@/lib/comparison";
 import { useQuery } from "./use-query";
 import { LoadingRows } from "./loading-rows";
 import { FormError } from "./ui";
@@ -61,6 +61,7 @@ export function PeriodComparison({
         <dl>
           {metrics.map(([name, key, format]) => {
             const delta = current[key] - baseline[key];
+            const rate = changeRate(current[key], baseline[key]);
             return (
               <div key={key}>
                 <dt>{name}</dt>
@@ -72,6 +73,7 @@ export function PeriodComparison({
                     ? "Tetap"
                     : (delta > 0 ? "Naik " : "Turun ") +
                       format(Math.abs(delta))}
+                  {rate && " (" + rate + ")"}
                 </dd>
               </div>
             );

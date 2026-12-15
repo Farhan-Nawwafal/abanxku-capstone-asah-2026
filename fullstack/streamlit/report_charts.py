@@ -114,6 +114,8 @@ def sales_panels(result, source, details=None):
     average = rupiah(revenue / receipts if receipts else 0)
     live = source == "live"
     archive = source == "archive"
+    if live and not receipts:
+        st.info("Belum ada nota lunas pada periode ini. Periksa tanggal pembayaran atau pilih 30 hari terakhir di panel kiri.")
     metrics = [("Pendapatan", rupiah(revenue)), ("Laba kotor", rupiah(profit)),
                ("Transaksi lunas" if live else "Jumlah nota", int(receipts) if live else number(receipts)),
                ("Unit terjual", units if live else number(units)), ("Margin kotor", margin),

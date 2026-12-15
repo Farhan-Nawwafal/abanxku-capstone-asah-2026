@@ -2,7 +2,8 @@ import { db } from "./db";
 import { setSystemActor } from "./row-access";
 import { runStockModel, supportsStockQuestion } from "./stock-model";
 import { runModel } from "./model-runner";
-import { modelCategories } from "../lib/model-contract";
+import { safeAnswer } from "./assistant-history";
+import { modelCategories, type ModelOutput } from "../lib/model-contract";
 import type { Prisma } from "@/generated/prisma/client";
 
 /** Database-backed bounded queue; each claim owns a unique attempt number. */
@@ -58,10 +59,11 @@ export async function processModelJob() {
     const stockJob =
       input.event?.category === "stok" ||
       supportsStockQuestion(input.prompt ?? "");
-    const output =
-      process.env.MODEL_SERVICE_URL && stockJob
-        ? await runStockModel(input)
-        : await runModel(job.input);
+    const remoteStock = Boolean(process.env.MODEL_SERVICE_URL && stockJob);
+    const output: ModelOutput & { generation?: "gemini" | "fallback" } =
+      remoteStock ? await runStockModel(input) : await runModel(job.input);
+    if (!safeAnswer(output.answer) || !safeAnswer(output.modelVersion))
+      throw new Error("Model output contains private data");
     await db.$transaction(async (tx) => {
       await setSystemActor(tx);
       const actor = await tx.user.findUniqueOrThrow({
@@ -74,14 +76,43 @@ export async function processModelJob() {
       )
         throw new Error("Actor access changed");
       const allowed = modelCategories(actor.role);
-      const findings = output.findings.filter((f) =>
-        allowed.includes(f.category),
+      const findings = output.findings.filter(
+        (f) =>
+          allowed.includes(f.category) &&
+          safeAnswer(f.title) &&
+          safeAnswer(f.body),
       );
+      const history =
+        output.modelVersion === "katalog"
+          ? {}
+          : {
+              history: {
+                mode:
+                  output.generation ?? (remoteStock ? "prediction" : "adapter"),
+                topic: output.generation
+                  ? "Ringkasan stok"
+                  : remoteStock
+                    ? "Prediksi dan pengadaan stok"
+                    : "Ringkasan bengkel",
+              },
+            };
       const saved = await tx.modelJob.updateMany({
         where: { id: job.id, status: "RUNNING", attempts: job.attempts },
         data: {
           status: "SUCCEEDED",
-          output: { ...output, findings } as Prisma.InputJsonValue,
+          ...(job.eventKey.startsWith("question:") && {
+            input: {
+              version: "1",
+              actor: { role: actor.role, mechanicId: actor.mechanicId },
+              ...history,
+            },
+          }),
+          output: {
+            version: "1",
+            modelVersion: output.modelVersion,
+            answer: output.answer,
+            findings,
+          } as Prisma.InputJsonValue,
           finishedAt: new Date(),
           error: null,
         },

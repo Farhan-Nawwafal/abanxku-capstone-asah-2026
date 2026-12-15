@@ -2,6 +2,8 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { availability, workLabels, type WorkStage } from "@/lib/service-work";
+import { matchesWorkload, serviceMatch } from "@/lib/workshop-handoff";
+import styles from "./workshop-handoff.module.css";
 import { useState } from "react";
 import {
   Wrench,
@@ -34,6 +36,7 @@ export function Mechanics() {
   const { data, user, open } = useWorkshop();
   const [query, setQuery] = useState("");
   const [cycle, setCycle] = useState("all");
+  const [load, setLoad] = useState("all");
   const [active, setActive] = useState("active");
   const requested = useSearchParams().get("montir");
   const [selection, setSelection] = useState({
@@ -42,11 +45,14 @@ export function Mechanics() {
   });
   const selected =
     selection.requested === requested ? selection.id : (requested ?? "");
-  const [mobile, setMobile] = useState(false);
+  const [mobile, setMobile] = useState(Boolean(requested));
   const canReadPay = user.role !== "CASHIER";
   const mechanics = data.mechanics.filter(
     (m) =>
-      m.name.toLowerCase().includes(query.toLowerCase()) &&
+      `${m.name} ${m.specialty}`
+        .toLowerCase()
+        .includes(query.trim().toLowerCase()) &&
+      (load === "all" || (m.active && matchesWorkload(m.workload, load))) &&
       (cycle === "all" || m.payCycle === cycle) &&
       (active === "all" || m.active === (active === "active")),
   );
@@ -122,24 +128,47 @@ export function Mechanics() {
           icon={<CalendarDays size={16} />}
         />
       </div>
-      <div className="filter-bar">
+      <div className={`filter-bar ${styles.teamFilters}`}>
         <div className="filter-label">Daftar montir</div>
         <div className="search-box">
           <Search size={16} />
           <input
             aria-label="Cari montir"
-            placeholder="Cari nama montir"
+            placeholder="Cari nama atau keahlian"
             value={query}
             maxLength={80}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMobile(false);
+            }}
           />
+        </div>
+        <div className="filter-control">
+          <select
+            aria-label="Beban kerja montir"
+            value={load}
+            disabled={active === "inactive"}
+            onChange={(e) => {
+              setLoad(e.target.value);
+              setMobile(false);
+            }}
+          >
+            <option value="all">Semua beban kerja</option>
+            <option value="available">Tersedia</option>
+            <option value="waiting">Ada antrean</option>
+            <option value="working">Sedang bekerja</option>
+            <option value="finishing">Hampir selesai</option>
+          </select>
         </div>
         {canReadPay && (
           <div className="filter-control">
             <select
               aria-label="Siklus ongkos"
               value={cycle}
-              onChange={(e) => setCycle(e.target.value)}
+              onChange={(e) => {
+                setCycle(e.target.value);
+                setMobile(false);
+              }}
             >
               <option value="all">Semua siklus</option>
               {Object.entries(cycleLabels).map(([id, label]) => (
@@ -155,7 +184,11 @@ export function Mechanics() {
             <select
               aria-label="Status profil montir"
               value={active}
-              onChange={(e) => setActive(e.target.value)}
+              onChange={(e) => {
+                setActive(e.target.value);
+                if (e.target.value === "inactive") setLoad("all");
+                setMobile(false);
+              }}
             >
               <option value="active">Aktif</option>
               <option value="inactive">Nonaktif</option>
@@ -167,6 +200,8 @@ export function Mechanics() {
           onClick={() => {
             setQuery("");
             setCycle("all");
+            setLoad("all");
+            setMobile(false);
             setActive("active");
             setSelection({ requested, id: "" });
           }}
@@ -195,7 +230,8 @@ export function Mechanics() {
                   <div className="grow">
                     <strong>{m.name}</strong>
                     <small>
-                      {m.specialty} · {availability(m.workload)}
+                      {m.specialty}
+                      {m.active && ` · ${availability(m.workload)}`}
                     </small>
                   </div>
                   <Badge tone={m.active ? "info" : "warning"}>
@@ -274,10 +310,15 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
+  const [search, setSearch] = useState("");
+  const [stage, setStage] = useState("all");
   const result = useQuery<Awaited<ReturnType<typeof openServiceWork>>>(
     `mechanics/${mechanic.id}/work?page=${page}`,
     revision,
   );
+  const jobs = result.data?.rows ?? [];
+  const filtered = Boolean(search.trim()) || stage !== "all";
+  const visible = filtered ? jobs.filter(serviceMatch(search, stage)) : jobs;
   async function advance(id: string, progress: WorkStage) {
     setPending(true);
     setError("");
@@ -296,9 +337,69 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
       className="glass p-5 stack service-queue"
       aria-label="Pekerjaan servis"
     >
-      <h2>Pekerjaan servis {mechanic.name}</h2>
+      <div className="flex items-center justify-between flex-wrap gap-3">
+        <div className="min-w-0 wrap-anywhere">
+          <h2>Pekerjaan servis {mechanic.name}</h2>
+          <p className="small muted mt-1">
+            {mechanic.workload.waiting} menunggu · {mechanic.workload.working}{" "}
+            dikerjakan · {mechanic.workload.finishing} hampir selesai
+          </p>
+        </div>
+        {mechanic.active && user.role !== "MECHANIC" && (
+          <Link
+            href={`/kasir?buat=1&montir=${encodeURIComponent(mechanic.id)}`}
+            className="button secondary"
+          >
+            <Wrench size={15} />
+            Buat nota servis
+          </Link>
+        )}
+      </div>
       <FormError error={error || result.error || ""} />
       {result.loading && <p role="status">Memuat pekerjaan servis…</p>}
+      {(jobs.length > 1 || filtered) && (
+        <div className={styles.queueTools}>
+          <div className="search-box">
+            <Search size={16} aria-hidden />
+            <input
+              aria-label="Cari pekerjaan pada halaman antrean ini"
+              type="search"
+              placeholder="Jasa, nota, atau nomor kendaraan"
+              maxLength={120}
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+            />
+          </div>
+          <select
+            aria-label="Status pekerjaan pada halaman ini"
+            value={stage}
+            onChange={(e) => setStage(e.target.value)}
+          >
+            <option value="all">Semua status</option>
+            {Object.entries(workLabels).map(([key, label]) => (
+              <option key={key} value={key}>
+                {label}
+              </option>
+            ))}
+          </select>
+          {filtered && (
+            <Button
+              onClick={() => {
+                setSearch("");
+                setStage("all");
+              }}
+            >
+              Hapus filter
+            </Button>
+          )}
+          {result.data && (filtered || result.data.count > 10) && (
+            <small role="status" className="muted">
+              {visible.length} dari {jobs.length} pekerjaan di halaman ini.
+              {result.data.count > 10 && " Pencarian berlaku per halaman."}
+            </small>
+          )}
+        </div>
+      )}
       {result.data && !result.data.rows.length && (
         <p>
           {page === 1
@@ -306,9 +407,12 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
             : "Belum ada pekerjaan pada halaman ini."}
         </p>
       )}
-      {result.data?.rows.map((job) => (
-        <div className="row space-between flex-wrap gap-2" key={job.id}>
-          <div>
+      {visible.map((job) => (
+        <div
+          className={`row space-between flex-wrap ${styles.task}`}
+          key={job.id}
+        >
+          <div className="min-w-0 wrap-anywhere">
             <strong>{job.name}</strong>
             <p className="small muted">
               {user.role === "MECHANIC" ? (
@@ -323,7 +427,7 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
             </p>
           </div>
           {user.role !== "CASHIER" && job.progress !== "DONE" && (
-            <div className="button-row">
+            <div className={`button-row ${styles.workActions}`}>
               {job.progress === "PENDING" ? (
                 <Button
                   variant="primary"

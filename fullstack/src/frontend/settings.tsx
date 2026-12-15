@@ -21,8 +21,10 @@ import {
 } from "./team-account-dialog";
 import { SystemSettings } from "./system-settings";
 import { SystemHealth } from "./system-health";
+import { AccountSessions } from "./account-sessions";
 import { PhotoEditor } from "./photo-editor";
 const actions: Record<string, string> = {
+  END_OTHER_SESSIONS: "Mengakhiri sesi lain", MOVE_PRODUCT: "Memindahkan barang",
   CREATE_PRODUCT: "Menambah barang", UPDATE_PRODUCT: "Mengubah barang",
   ARCHIVE_PRODUCT: "Mengarsipkan barang", RECEIVE_STOCK: "Menerima stok",
   ADJUST_STOCK: "Menyesuaikan stok", CREATE_SALE: "Membuat nota",
@@ -190,6 +192,7 @@ export function Settings() {
               Simpan profil
             </Button>
           </form>
+          <AccountSessions />
         </section>
         {user.role === "OWNER" && (
           <section id="tim" className="glass settings-card">

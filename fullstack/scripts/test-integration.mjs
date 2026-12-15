@@ -25,6 +25,11 @@ await admin.end();
 const env = {
   ...process.env,
   DATABASE_URL: target.toString(),
+  // Use the test doubles in each case, even if a workstation points to a live model.
+  MODEL_SERVICE_URL: "",
+  MODEL_SERVICE_ALLOWED_HOST: "",
+  MODEL_SERVICE_TOKEN: "",
+  MODEL_EXECUTABLE: "",
   INTEGRATION_TEST_DATABASE: "true",
 };
 for (const args of [

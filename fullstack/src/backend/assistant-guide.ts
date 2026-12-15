@@ -99,7 +99,11 @@ export async function answerGuide(guide: (typeof guides)[number]) {
     if (
       !result.in_scope ||
       result.mode === "guard" ||
-      result.intent !== guide.intent ||
+      // The deployed classifier groups weekly demand with procurement.
+      // This exception applies only to the exact demand-model document.
+      (result.intent !== guide.intent &&
+        !(guide.source === "policy-demand-model" &&
+          result.intent === "restock_recommendation")) ||
       result.sources[0]?.id !== guide.source ||
       /https?:\/\/|@|(?:Rp|IDR)\s*\d|harga beli|gaji|password|token|api[_ -]?key/i.test(
         result.answer,
@@ -110,6 +114,8 @@ export async function answerGuide(guide: (typeof guides)[number]) {
       mode: result.mode,
       source: guide.title,
       answer: result.answer
+        .replace(/^\s*\*\*Jawaban:\*\*\s*/i, "")
+        .replace(/\*\*([^*\n]+)\*\*/g, "$1")
         .replace(/aplikasi\/Firestore/gi, "aplikasi bengkel")
         .replace(/modul Gudang/gi, "Stok & Lokasi")
         .replace(/knowledge base/gi, "panduan bengkel")

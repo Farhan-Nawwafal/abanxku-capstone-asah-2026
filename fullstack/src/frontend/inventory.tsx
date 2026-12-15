@@ -1,6 +1,6 @@
 "use client";
 import { WindowedProducts } from "./windowed-products";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Boxes,
@@ -22,6 +22,7 @@ import { Kpi, Badge, Button, Empty, Field, Modal } from "./ui";
 import { NotchedPanel } from "./notched-panel";
 import { money, number } from "@/lib/format";
 import { stockState } from "@/lib/business";
+import { catalogMatch } from "@/lib/stock-locations";
 export function Inventory() {
   const { data, reviewProducts, user, open } = useWorkshop();
   const params = useSearchParams();
@@ -33,24 +34,40 @@ export function Inventory() {
   const [mobile, setMobile] = useState(false);
   const [filters, setFilters] = useState(false);
   const [maxPrice, setMaxPrice] = useState("");
-  const categories = [...new Set(data.products.map((p) => p.category))].sort();
-  const locations = [...new Set(data.products.map((p) => p.location))].sort();
-  const products = data.products.filter(
-    (p) =>
-      `${p.name} ${p.sku} ${p.location}`
-        .toLowerCase()
-        .includes(query.toLowerCase()) &&
-      (!category || p.category === category) &&
-      (!location || p.location === location) &&
-      (!maxPrice || p.sellPrice <= Number(maxPrice)) &&
-      (status === "all" ||
-        (status === "low"
-          ? p.stock > 0 && p.stock <= p.minStock
-          : p.stock === 0)),
+  const { categories, locations } = useMemo(
+    () => ({
+      categories: [...new Set(data.products.map((p) => p.category))].sort(),
+      locations: [...new Set(data.products.map((p) => p.location))].sort(
+        new Intl.Collator("id", { numeric: true }).compare,
+      ),
+    }),
+    [data.products],
   );
+  const matches = useMemo(() => {
+    const match = catalogMatch(query);
+    const all = data.products.filter(
+      (p) =>
+        match(p) &&
+        (!category || p.category === category) &&
+        (!location || p.location === location) &&
+        (!maxPrice || p.sellPrice <= Number(maxPrice)),
+    );
+    return {
+      all,
+      low: all.filter((p) => p.stock > 0 && p.stock <= p.minStock),
+      empty: all.filter((p) => p.stock === 0),
+    };
+  }, [data.products, query, category, location, maxPrice]);
+  const products =
+    status === "empty"
+      ? matches.empty
+      : status === "low"
+        ? matches.low
+        : matches.all;
   const product = products.find((p) => p.id === selected) ?? products[0];
   const canWrite = user.role !== "MECHANIC";
   const reset = () => {
+    setMobile(false);
     setQuery("");
     setCategory("");
     setLocation("");
@@ -131,7 +148,9 @@ export function Inventory() {
                   {item.stock === 0 && (
                     <Button
                       aria-label={`Arsipkan ${item.name} (${item.sku})`}
-                      onClick={() => open({ kind: "delete-product", product: item })}
+                      onClick={() =>
+                        open({ kind: "delete-product", product: item })
+                      }
                     >
                       <Trash2 size={15} /> Arsipkan
                     </Button>
@@ -156,7 +175,10 @@ export function Inventory() {
         <div className="filter-control">
           <select
             value={category}
-            onChange={(e) => setCategory(e.target.value)}
+            onChange={(e) => {
+              setCategory(e.target.value);
+              setMobile(false);
+            }}
             aria-label="Kategori barang"
           >
             <option value="">Semua kategori</option>
@@ -168,7 +190,10 @@ export function Inventory() {
         <div className="filter-control">
           <select
             value={location}
-            onChange={(e) => setLocation(e.target.value)}
+            onChange={(e) => {
+              setLocation(e.target.value);
+              setMobile(false);
+            }}
             aria-label="Lokasi barang"
           >
             <option value="">Semua lokasi</option>
@@ -181,7 +206,10 @@ export function Inventory() {
           <Search size={16} />
           <input
             value={query}
-            onChange={(e) => setQuery(e.target.value)}
+            onChange={(e) => {
+              setQuery(e.target.value);
+              setMobile(false);
+            }}
             placeholder="Cari barang, kode, atau rak"
             aria-label="Cari barang"
           />
@@ -201,29 +229,24 @@ export function Inventory() {
             <span className="text-white/50 ml-2">{products.length}</span>
           </h2>
           <div className="tabs" aria-label="Kondisi stok">
-            {[
-              ["all", "Semua barang"],
-              ["low", "Menipis"],
-              ["empty", "Habis"],
-            ].map(([id, label]) => (
+            {(
+              [
+                ["all", "Semua barang"],
+                ["low", "Menipis"],
+                ["empty", "Habis"],
+              ] as const
+            ).map(([id, label]) => (
               <button
                 key={id}
                 className={status === id ? "active" : ""}
                 aria-pressed={status === id}
-                onClick={() => setStatus(id)}
+                onClick={() => {
+                  setStatus(id);
+                  setMobile(false);
+                }}
               >
                 {label}
-                <span className="tab-count">
-                  {
-                    data.products.filter(
-                      (p) =>
-                        id === "all" ||
-                        (id === "low"
-                          ? p.stock > 0 && p.stock <= p.minStock
-                          : p.stock === 0),
-                    ).length
-                  }
-                </span>
+                <span className="tab-count">{matches[id].length}</span>
               </button>
             ))}
           </div>
@@ -231,7 +254,16 @@ export function Inventory() {
         </div>
         {product ? (
           <div className={`master-detail ${mobile ? "has-selection" : ""}`}>
-            <WindowedProducts items={products} key={JSON.stringify([query, category, location, status, maxPrice])}>
+            <WindowedProducts
+              items={products}
+              key={JSON.stringify([
+                query,
+                category,
+                location,
+                status,
+                maxPrice,
+              ])}
+            >
               {(p) => (
                 <button
                   key={p.id}
@@ -428,7 +460,13 @@ export function Inventory() {
           </div>
           <div className="modal-footer">
             <Button onClick={reset}>Atur ulang filter</Button>
-            <Button variant="primary" onClick={() => setFilters(false)}>
+            <Button
+              variant="primary"
+              onClick={() => {
+                setFilters(false);
+                setMobile(false);
+              }}
+            >
               Tampilkan {products.length} barang
             </Button>
           </div>

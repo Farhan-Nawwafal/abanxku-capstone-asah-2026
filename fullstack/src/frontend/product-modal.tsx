@@ -57,6 +57,13 @@ export function ProductModal({ product }: { product?: Product }) {
     return counts;
   }, [catalog.data]);
   const suggested = catalog.data?.suggested ?? "";
+  const locations = useMemo(
+    () =>
+      [...new Set(data.products.map((item) => item.location))].sort(
+        new Intl.Collator("id", { numeric: true }).compare,
+      ),
+    [data.products],
+  );
   const [choice, setChoice] = useState(product?.sku ?? ":suggested");
   const [manual, setManual] = useState("");
   const sku = normalizeProductSku(
@@ -400,12 +407,18 @@ export function ProductModal({ product }: { product?: Product }) {
               <Field label="Lokasi penyimpanan">
                 <input
                   name="location"
+                  list="product-locations"
                   required
                   maxLength={60}
                   defaultValue={product?.location}
                   placeholder="Contoh: Rak A-2"
                 />
               </Field>
+              <datalist id="product-locations">
+                {locations.map((location) => (
+                  <option key={location} value={location} />
+                ))}
+              </datalist>
             </div>
           </div>
         </fieldset>

@@ -2,6 +2,7 @@ import { AppError } from "../lib/errors";
 import { z } from "zod";
 import { analytics, type Analytics, type AnalyticsFilters } from "./analytics";
 import { requestModel } from "./model-service";
+import { saveModelAnswer } from "./assistant-history";
 
 const insightResponse = z.object({
   paragraf: z.string().trim().min(1).max(2000),
@@ -9,9 +10,10 @@ const insightResponse = z.object({
   peringatan: z.string().max(1000).nullable().optional(),
   model_genai: z.string().max(150).nullable().optional(),
 });
-export type KeyInsight =
+export type KeyInsight = (
   | z.infer<typeof insightResponse>
-  | { paragraf: null; sumber_teks: "aplikasi"; peringatan: string };
+  | { paragraf: null; sumber_teks: "aplikasi"; peringatan: string }
+) & { saved?: boolean };
 
 const clip = (s: string) => s.replace(/\s+/g, " ").trim().slice(0, 120);
 const nonNegative = (n: number) => (Number.isFinite(n) ? Math.max(0, n) : 0);
@@ -74,11 +76,35 @@ export async function keyInsight(
       };
     if (!response.ok)
       throw new Error("Layanan insight belum dapat memproses analisis.");
-    return insightResponse.parse(await response.json());
+    const result = insightResponse.parse(await response.json());
+    return {
+      ...result,
+      paragraf: result.paragraf.replace(/Rp\s+(?=\d)/g, "Rp").replace(/\s+/g, " "),
+      peringatan: result.peringatan
+        ? "Periksa kembali ringkasan dengan angka pada periode yang dipilih."
+        : null,
+    };
   } catch {
     throw new AppError(
       "Layanan AI belum dapat membuat ringkasan. Coba lagi nanti.",
       503,
     );
   }
+}
+
+export async function ownerInsight(userId: string, filters: AnalyticsFilters): Promise<KeyInsight> {
+  const result = await keyInsight(filters);
+  if (result.sumber_teks === "aplikasi") return result;
+  const { source, from, to } = filters;
+  const status = source === "live" ? "Lunas" : ({
+    lunas: "Lunas", pending: "Menunggu", selesai: "Selesai",
+  } as Record<string, string>)[filters.status ?? ""] ?? "Semua status";
+  const saved = await saveModelAnswer({ id: userId, role: "OWNER" }, {
+    topic: ["Analisis penjualan", status, filters.category || "Semua kategori"].join(" · ").slice(0, 120),
+    period: { source, from, to },
+    mode: result.sumber_teks,
+    answer: result.paragraf,
+    modelVersion: result.model_genai,
+  });
+  return { ...result, saved };
 }

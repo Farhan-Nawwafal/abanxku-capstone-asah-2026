@@ -1,8 +1,9 @@
+import { activeSessions, endOtherSessions } from "@/backend/account-sessions";
 import { readPhoto, savePhoto } from "@/backend/photos";
 import { payrollQuote, payrollHistory } from "@/backend/payroll-query";
 import { assistantRequest, assistantResult } from "@/backend/model-jobs";
+import { assistantHistory } from "@/backend/assistant-history";
 import { setSystemActor } from "@/backend/row-access";
-import { keyInsight } from "@/backend/key-insights";
 import {
   createTeamAccount,
   deleteTeamAccount,
@@ -232,6 +233,14 @@ async function handle(req: NextRequest, context: Context) {
       method === "GET" ? 900 : 180,
     );
     if (method === "GET" && route === "session") return json(user);
+    if (route === "session/others" && (method === "GET" || method === "POST")) {
+      const token = req.cookies.get(SESSION_COOKIE)?.value;
+      if (!token) throw new AppError("Sesi berakhir. Silakan masuk kembali.", 401);
+      if (method === "GET") return json(await activeSessions(user.id, token));
+      await rateLimit("end-sessions", user.id, 6);
+      const { password } = z.object({ password: z.string().min(1).max(128) }).strict().parse(body);
+      return json(await endOtherSessions(user.id, token, password));
+    }
     if (method === "POST" && route === "streamlit/authorize") {
       return json(
         issueStreamlitProof(
@@ -356,8 +365,8 @@ async function handle(req: NextRequest, context: Context) {
     if (method === "POST" && route === "analytics/insight") {
       await requireUser(["OWNER"]);
       await rateLimit("insight", user.id, 10);
-      const { keyInsight } = await import("@/backend/key-insights");
-      return json(await keyInsight(analyticsFilters(req.nextUrl.searchParams)));
+      const { ownerInsight } = await import("@/backend/key-insights");
+      return json(await ownerInsight(user.id, analyticsFilters(req.nextUrl.searchParams)));
     }
     if (path[0] === "users") {
       if (method === "GET") requireRole(user.role, ["OWNER"]);
@@ -505,6 +514,8 @@ async function handle(req: NextRequest, context: Context) {
       await rateLimit("assistant", user.id, 20);
       return json(await assistantRequest(user, prompt));
     }
+    if (route === "assistant/history" && method === "GET")
+      return json(await assistantHistory(user.id));
     if (path[0] === "assistant" && path.length === 2 && method === "GET")
       return json(await assistantResult(user.id, path[1]));
     if (method === "GET") requireRole(user.role, ["OWNER", "CASHIER"]);
@@ -525,20 +536,6 @@ async function handle(req: NextRequest, context: Context) {
         },
       });
     }
-
-    if (method === "POST" && route === "analytics/insight") {
-      await requireUser(["OWNER", "CASHIER"]);
-      await rateLimit("insight", user.id, 10);
-      const filters = analyticsFilters(req.nextUrl.searchParams);
-      try {
-        return json(await keyInsight(filters));
-      } catch {
-        throw new AppError(
-          "Insight AI belum dapat dibuat. Pastikan layanan model menyala, lalu coba lagi.",
-        );
-      }
-    }
-
     if (path[0] === "products") {
       if (method === "GET" && route === "products/codes")
         return json(await service.productCodes(user.role === "OWNER"));
@@ -553,14 +550,15 @@ async function handle(req: NextRequest, context: Context) {
       }
       if (method === "POST" && path[2] === "receive")
         return json(await service.receiveStock(path[1], body, user.id));
-      if (method === "POST" && path[2] === "move")
-        return json(
-          await service.moveProduct(
-            path[1],
-            z.object({ location: z.string() }).parse(body).location,
-            user.id,
-          ),
-        );
+      if (method === "POST" && path[2] === "move") {
+        const move = z.object({
+          location: z.string(),
+          expectedUpdatedAt: z.string().datetime().optional(),
+        }).parse(body);
+        return json(await service.moveProduct(
+          path[1], move.location, user.id, move.expectedUpdatedAt,
+        ));
+      }
     }
     if (path[0] === "sales") {
       if (method === "POST" && path[2] === "complete")

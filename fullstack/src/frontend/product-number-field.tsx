@@ -38,7 +38,11 @@ export function ProductNumberField({
       : undefined;
 
   return (
-    <Field label={label} hint={hint} error={error}>
+    <Field
+      label={label}
+      hint={currency && inRange ? `Nominal ${money(Number(value))}` : hint}
+      error={error}
+    >
       <input
         name={name}
         type="number"

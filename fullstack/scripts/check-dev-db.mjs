@@ -9,8 +9,8 @@ const check = spawnSync(
   { stdio: "pipe", encoding: "utf8" },
 );
 if (check.status !== 0) {
-  console.error(check.stdout); // tambahkan
-  console.error(check.stderr); // tambahkan
+  const prismaCode = (check.stdout + "\n" + check.stderr).match(/\bP\d{4}\b/)?.[0];
+  if (prismaCode) console.error("Kode pemeriksaan Prisma", prismaCode);
   console.error(
     "Database pengembangan belum siap. Periksa koneksi PostgreSQL, lalu jalankan npm run db:migrate sebelum npm run dev.",
   );

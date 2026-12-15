@@ -1923,25 +1923,6 @@ label {
 .rack small {
   color: #ded6ff;
 }
-.rack-zone {
-  padding: 20px;
-  border: 1px dashed #ffffff35;
-  border-radius: 14px;
-  margin: 16px 0;
-}
-.rack-zone h3 {
-  font-size: 11px;
-  color: #d1cbe8;
-  margin-bottom: 12px;
-}
-.rack-entrance {
-  font-size: 11px;
-  color: #b3abc9;
-  border-top: 2px dashed #ffffff3b;
-  text-align: center;
-  padding-top: 13px;
-  margin-top: 20px;
-}
 .location-card {
   padding: 20px;
   background: #ffffff14;

@@ -2,6 +2,10 @@
 
 ## Model stok tim AI Engineer
 
+Layanan tim AE tersedia di [alamat pemeriksaan model](https://abanxku-capstone-asah-2026-liard.vercel.app/health). Untuk produksi Vercel pada `https://yonk-jaya.vercel.app`, server memakai layanan ini bila pengelola belum menetapkan konfigurasi model. Pengaturan yang sudah ada diutamakan. URL kosong secara eksplisit menonaktifkan sambungan HTTP. Di lingkungan lain, periksa alamat dan izin pengiriman data sebelum menyalin konfigurasi dari `.env.example`.
+
+Hasil yang lolos pemeriksaan disimpan di `ModelJob` untuk akun yang meminta ringkasan atau prediksi. **Asisten bengkel → Riwayat jawaban** menampilkan hingga 20 hasil selama tujuh hari untuk peran yang sama. Sumber Gemini dan ringkasan cadangan dibedakan. Jika penyimpanan gagal, periksa pesan di layar. [Dokumentasi AI Engineer](AI-ENGINEERING.md)
+
 Atur `MODEL_SERVICE_URL` pada server aplikasi dan worker. Pada satu mesin, gunakan loopback. Pada jaringan privat Compose, gunakan nama layanan `ae-model`. Untuk layanan AE terpisah, gunakan URL HTTPS serta nama host persis pada `MODEL_SERVICE_ALLOWED_HOST`. Jika gateway AE memeriksa token Bearer, simpan token yang sesuai pada `MODEL_SERVICE_TOKEN` di kedua layanan.
 
 Di Vercel, pertanyaan prediksi stok langsung diproses dalam permintaan web. Pada server biasa, jalankan `npm run model:worker` untuk antrean prediksi stok. Pemberitahuan prediktif otomatis saat stok berubah tetap memerlukan worker yang berjalan terpisah dari Vercel. Panduan asisten memakai koneksi HTTP langsung di kedua lingkungan.
@@ -15,11 +19,11 @@ Di Vercel, pertanyaan prediksi stok langsung diproses dalam permintaan web. Pada
 | POST /predict/laris          | Menghitung probabilitas laris untuk barang.                                                                                         |
 | POST /recommend/restock      | Menghasilkan rekomendasi pengadaan per barang.                                                                                      |
 | POST /generate/stock-summary | Menjawab permintaan ringkasan stok dengan rekomendasi beberapa barang. Layanan AE menyediakan ringkasan otomatis saat Gemini tidak digunakan. |
-| POST /generate/key-insights | Ekstensi opsional untuk menyusun paragraf dari angka agregat pada filter Analisis. Aplikasi juga menyusun paragraf dari transaksi. |
+| POST /generate/key-insights | Menyusun paragraf dari angka agregat pada filter Analisis. Aplikasi juga menyusun paragraf dari transaksi. |
 
 Di **Analisis > Kinerja bengkel > Key Insight**, pemilik langsung melihat ringkasan dari angka transaksi. Dengan memilih **Buat ringkasan dengan AI**, pemilik meminta server menghitung ulang periode, kategori, dan status yang dipilih. Server mengirim KPI, kategori, item, waktu ramai, dan pasangan pembelian ke layanan privat AE. Data pelanggan, nomor kendaraan, dan nomor nota tetap berada di sistem bengkel. Hasil hanya berlaku untuk filter dan versi data tersebut.
 
-Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak layanan AE](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/88150f8/ae-engineer)
+Jika layanan mengembalikan HTTP 404 atau 405 untuk `/generate/key-insights`, halaman Analisis menggunakan narasi aplikasi berdasarkan filter aktif dan menampilkan sumbernya. Tim dapat mengaktifkan narasi model jika versi yang mereka terapkan juga menyediakan ekstensi tersebut. [Kontrak layanan AE](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/tree/258efd2/ae-engineer)
 
 Di **Asisten bengkel**, pilih “Bagaimana menentukan jumlah restok?” atau ketik “Apa arti prediksi permintaan?”. Server mengirim pertanyaan baku sesuai topik beserta `top_k: 1`. Hanya jawaban dengan topik dan rujukan yang cocok yang ditampilkan. Label **AI · Panduan bengkel** menandai jawaban generatif. **Panduan bengkel** menandai kutipan layanan AE. **Panduan aplikasi** menandai bantuan lokal saat rujukan tidak sesuai atau layanan belum siap. Pertanyaan tentang lokasi dan stok aktual memakai katalog aktif PostgreSQL. Data arsip sintetis tidak dapat menggantikan jumlah stok berjalan.
 

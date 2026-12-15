@@ -1,7 +1,26 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ReadPool } from "../src/lib/read-pool";
-import { previousPeriod } from "../src/lib/comparison";
+import {
+  previousPeriod,
+  reportingRanges,
+  changeRate,
+} from "../src/lib/comparison";
+
+test("periode cepat memakai batas kalender WIB termasuk hari terakhir", () => {
+  const periods = reportingRanges("2024-03-01");
+  assert.equal(periods[0].from, "2024-02-24");
+  assert.equal(periods[1].from, "2024-02-01");
+  assert.equal(periods[2].from, "2024-03-01");
+  assert.equal(periods[3].from, "2024-02-01");
+  assert.equal(periods[3].to, "2024-02-29");
+  assert.equal(reportingRanges("2025-01-01")[3].from, "2024-12-01");
+  assert.deepEqual(reportingRanges("2025-02-29"), []);
+  assert.equal(changeRate(0, 10), "100%");
+  assert.equal(changeRate(11, 10), "10%");
+  assert.equal(changeRate(0, 0), "");
+  assert.equal(changeRate(10, -10), "");
+});
 
 test("periode pembanding inklusif melintasi tahun dan hari kabisat", () => {
   assert.deepEqual(previousPeriod("2026-01-01", "2026-01-01"), {

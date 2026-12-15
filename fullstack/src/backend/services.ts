@@ -306,6 +306,7 @@ export async function moveProduct(
   id: string,
   location: string,
   userId: string,
+  expectedUpdatedAt?: string,
 ) {
   const destination = productSchema.shape.location.parse(location);
   return transaction(async (tx) => {
@@ -316,8 +317,14 @@ export async function moveProduct(
         "Periksa data barang melalui Ubah barang sebelum memindahkan lokasinya.",
         409,
       );
+    if (expectedUpdatedAt && old.updatedAt.toISOString() !== expectedUpdatedAt)
+      throw new AppError(
+        "Data barang berubah. Periksa lokasi terbaru sebelum memindahkannya.",
+        409,
+      );
     if (catalogTextKey(old.location) === catalogTextKey(destination))
       throw new AppError("Pilih lokasi yang berbeda.");
+    await checkCatalogEntry(tx, { ...old, location: destination }, id);
     const product = await tx.product.update({
       where: { id },
       data: { location: destination },

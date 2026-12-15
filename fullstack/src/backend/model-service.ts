@@ -50,7 +50,8 @@ export function requestModel(
     redirect: "error",
     cache: "no-store",
     signal: AbortSignal.timeout(
-      check ? 5_000 : endpoint.startsWith("/generate/") ? 65_000 : 15_000,
+      check ? 15_000 : endpoint.startsWith("/generate/") ? 65_000 :
+        endpoint === "/assistant/chat" ? 35_000 : 15_000,
     ),
     headers: {
       ...(!check && { "Content-Type": "application/json" }),

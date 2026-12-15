@@ -1,3 +1,22 @@
+// Only the team's own production deployment opts into its hosted AE service.
+// Explicit settings (including an empty URL) always win. Never forward a token
+// left over from a different gateway to the default destination.
+export function configureTeamModel(env: NodeJS.ProcessEnv) {
+  if (
+    env.NODE_ENV !== "production" ||
+    env.VERCEL !== "1" ||
+    env.VERCEL_ENV !== "production" ||
+    !/^https:\/\/yonk-jaya\.vercel\.app\/?$/.test(env.APP_URL ?? "") ||
+    env.MODEL_SERVICE_URL !== undefined ||
+    env.MODEL_SERVICE_ALLOWED_HOST !== undefined ||
+    env.MODEL_SERVICE_TOKEN ||
+    env.MODEL_EXECUTABLE
+  ) return;
+  const host = "abanxku-capstone-asah-2026-liard.vercel.app";
+  env.MODEL_SERVICE_URL = "https://" + host;
+  env.MODEL_SERVICE_ALLOWED_HOST = host;
+}
+
 /** Preview aliases come exclusively from this deployment's platform environment. */
 export function applicationUrls(env: NodeJS.ProcessEnv = process.env) {
   const urls = env.APP_URL ? [env.APP_URL] : [];
