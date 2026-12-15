@@ -1,8 +1,13 @@
 "use client";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 
 /** A new filter never displays data belonging to an earlier response. */
-export function useQuery<T>(path: string, revision = 0) {
+export function useQuery<T>(
+  path: string,
+  revision = 0,
+  typingValue?: string | number,
+) {
+  const previousInput = useRef(typingValue);
   const [state, setState] = useState<{
     path: string;
     data?: T;
@@ -10,7 +15,9 @@ export function useQuery<T>(path: string, revision = 0) {
   }>({ path: "" });
   useEffect(() => {
     const controller = new AbortController();
-    const timer = setTimeout(async () => {
+    const typing = previousInput.current !== typingValue;
+    previousInput.current = typingValue;
+    const load = async () => {
       try {
         const response = await fetch(`/api/${path}`, {
           signal: controller.signal,
@@ -23,12 +30,15 @@ export function useQuery<T>(path: string, revision = 0) {
         if (!controller.signal.aborted)
           setState({ path, error: (error as Error).message });
       }
-    }, 200);
+    };
+    // Only text and numeric input need a pause between keystrokes.
+    const timer = typing ? setTimeout(load, 200) : undefined;
+    if (!typing) void load();
     return () => {
       clearTimeout(timer);
       controller.abort();
     };
-  }, [path, revision]);
+  }, [path, revision, typingValue]);
   return {
     data: state.path === path ? state.data : undefined,
     error: state.path === path ? state.error : undefined,

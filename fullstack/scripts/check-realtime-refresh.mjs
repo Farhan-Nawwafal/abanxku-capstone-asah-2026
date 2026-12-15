@@ -80,8 +80,19 @@ export async function measureWorkspaceRefresh(context, base) {
         timeout: 90000,
       })
       .toBeGreaterThan(0);
+    const button = page.getByRole("button", {
+      name: "Muat ulang data",
+      exact: true,
+    });
+    gate = new Promise((resolve) => {
+      release = resolve;
+    });
     await signal("ready");
     await tick(230);
+    await expect.poll(() => inFlight).toBe(1);
+    await expect(button).toHaveAttribute("aria-busy", "false");
+    await expect(button.locator(".spin")).toHaveCount(0);
+    release();
     await expect(
       page.getByRole("heading", { name: "Revisi data 1", exact: true }),
     ).toBeVisible();
@@ -95,6 +106,17 @@ export async function measureWorkspaceRefresh(context, base) {
     };
     await spinThrough();
     await spinThrough();
+    // Merely returning to a healthy tab should not cause a full workspace read.
+    await page.evaluate(() => {
+      for (const value of [true, false]) {
+        Object.defineProperty(document, "hidden", {
+          value,
+          configurable: true,
+        });
+        document.dispatchEvent(new Event("visibilitychange"));
+      }
+    });
+    await tick(250);
     const idleReads = count - first;
     const previousStreams = await page.evaluate(
       () => window.fixtureStreams.length,
@@ -132,12 +154,11 @@ export async function measureWorkspaceRefresh(context, base) {
     gate = new Promise((resolve) => {
       release = resolve;
     });
-    const button = page.getByRole("button", {
-      name: "Muat ulang data",
-      exact: true,
-    });
     await button.evaluate((node) => node.click());
     await expect.poll(() => inFlight).toBe(1);
+    await expect(button).toBeDisabled();
+    await expect(button).toHaveAttribute("aria-busy", "true");
+    await expect(button.locator(".spin")).toHaveCount(1);
     await button.evaluate((node) => {
       node.click();
       node.click();
@@ -148,6 +169,8 @@ export async function measureWorkspaceRefresh(context, base) {
     release();
     await expect.poll(() => count).toBeGreaterThan(raceStart + 1);
     await expect.poll(() => inFlight).toBe(0);
+    await expect(button).toBeEnabled();
+    await expect(button.locator(".spin")).toHaveCount(0);
     await tick(180);
     const appliedLatest = await expect(page.locator("h1"))
       .toHaveText("Revisi data " + count, { timeout: 3000 })

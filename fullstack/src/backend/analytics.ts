@@ -1,6 +1,10 @@
 import historical from "../../data/historical-analytics.json";
 import { db } from "./db";
 import { dayBounds, localDate } from "../lib/format";
+const jakartaHour = new Intl.DateTimeFormat("en-GB", {
+  hour: "2-digit",
+  timeZone: "Asia/Jakarta",
+});
 type Item = { id: string; name: string; category: string; kind: string };
 type RecordLine = {
   transaction: string;
@@ -76,14 +80,34 @@ export async function analytics(filters: AnalyticsFilters) {
               lt: dayBounds(filters.to).lt,
             },
           },
-          include: { lines: true },
+          select: {
+            id: true,
+            paidAt: true,
+            subtotal: true,
+            discount: true,
+            lines: {
+              select: {
+                productId: true,
+                name: true,
+                category: true,
+                kind: true,
+                quantity: true,
+                cost: true,
+                subtotal: true,
+              },
+            },
+          },
         }),
-        db.product.findMany({ where: { active: true, needsReview: false } }),
+        db.product.findMany({
+          where: { active: true, needsReview: false },
+          select: { stock: true, minStock: true, category: true },
+        }),
         db.cashEntry.findMany({
           where: {
             kind: "EXPENSE",
             date: { gte: filters.from, lte: filters.to },
           },
+          select: { date: true, amount: true },
         }),
       ],
       { isolationLevel: "RepeatableRead" },
@@ -102,37 +126,32 @@ export async function analytics(filters: AnalyticsFilters) {
         minimum: p.minStock,
         category: p.category,
       }));
-    expenses = out.map((e) => ({ date: e.date, amount: e.amount }));
-    lines = sales.flatMap((s) =>
-      s.lines
-        .filter((l) => !filters.category || l.category === filters.category)
-        .map((l) => {
-          const date = localDate(s.paidAt!);
-          const hour = Number(
-            new Intl.DateTimeFormat("en-GB", {
-              hour: "2-digit",
-              timeZone: "Asia/Jakarta",
-            }).format(s.paidAt!),
-          );
-          transactionMeta.set(s.id, { date, hour });
-          return {
-            transaction: s.id,
-            date,
-            hour,
-            item: {
-              id: l.productId ?? l.name,
-              name: l.name,
-              category: l.category,
-              kind: l.kind,
-            },
-            quantity: l.quantity,
-            revenue:
-              l.subtotal -
-              (s.subtotal ? (s.discount * l.subtotal) / s.subtotal : 0),
-            cogs: l.quantity * l.cost,
-          };
-        }),
-    );
+    expenses = out;
+    lines = sales.flatMap((s) => {
+      const selected = filters.category
+        ? s.lines.filter((l) => l.category === filters.category)
+        : s.lines;
+      if (!selected.length || !s.paidAt) return [];
+      const date = localDate(s.paidAt);
+      const hour = Number(jakartaHour.format(s.paidAt));
+      transactionMeta.set(s.id, { date, hour });
+      return selected.map((l) => ({
+        transaction: s.id,
+        date,
+        hour,
+        item: {
+          id: l.productId ?? l.name,
+          name: l.name,
+          category: l.category,
+          kind: l.kind,
+        },
+        quantity: l.quantity,
+        revenue:
+          l.subtotal -
+          (s.subtotal ? (s.discount * l.subtotal) / s.subtotal : 0),
+        cogs: l.quantity * l.cost,
+      }));
+    });
   }
   const categoryTotals = new Map<string, number>();
   const itemTotals = new Map<

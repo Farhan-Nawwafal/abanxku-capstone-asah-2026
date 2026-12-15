@@ -144,8 +144,9 @@ export function Workshop({
   user: User;
   initialData: Snapshot;
 }) {
-  const { data, revision, syncStatus, refresh, refreshing, inboxRevision } =
+  const { data, revision, syncStatus, refresh, inboxRevision } =
     useWorkshopSync(initialData);
+  const [refreshing, setRefreshing] = useState(false);
   const operationalData = useMemo(
     () => ({
       ...data,
@@ -196,13 +197,38 @@ export function Workshop({
     [],
   );
   const inbox = useInbox(user.id, inboxRevision, notify);
-  const refreshAfterSave = async () => {
+  const refreshAfterSave = useCallback(async () => {
     try {
       await refresh();
     } catch {
       notify("Perubahan sudah tersimpan. Tampilan akan diperbarui saat koneksi pulih.");
     }
-  };
+  }, [refresh, notify]);
+  const context = useMemo<WorkshopContext>(() => ({
+    data: operationalData,
+    reviewProducts,
+    revision,
+    syncStatus,
+    user,
+    open: setModal,
+    close: () => setModal(null),
+    refresh,
+    refreshAfterSave,
+    notify,
+  }), [operationalData, reviewProducts, revision, syncStatus, user, refresh, refreshAfterSave, notify]);
+  // Keep the active page mounted and stable when only the toolbar or a dialog changes.
+  const content = useMemo(() => {
+    switch (module) {
+      case "dashboard": return <Overview />;
+      case "stok": return <Inventory />;
+      case "kasir": return <Cashier />;
+      case "montir": return <Mechanics />;
+      case "keuangan": return <Finance />;
+      case "analisis": return <Analysis selection={selection} onChange={setSelection} />;
+      case "pengaturan": return <Settings />;
+      case "panduan": return <Guide />;
+    }
+  }, [module, selection]);
   const toggleTheme = () => {
     const next = theme === "clear" ? "tinted" : "clear";
     setTheme(next);
@@ -328,20 +354,7 @@ export function Workshop({
     }
   }
   return (
-    <Context.Provider
-      value={{
-        data: operationalData,
-        reviewProducts,
-        revision,
-        syncStatus,
-        user,
-        open: setModal,
-        close: () => setModal(null),
-        refresh,
-        refreshAfterSave,
-        notify,
-      }}
-    >
+    <Context.Provider value={context}>
       <div className="app-container">
         <header className="topbar">
           <Link href="/dashboard" className="brand">
@@ -377,7 +390,18 @@ export function Workshop({
               className="icon-button optional-tool"
               aria-label="Muat ulang data"
               title="Muat ulang data"
-              onClick={() => refresh().catch((e) => notify(e.message, true))}
+              disabled={refreshing}
+              aria-busy={refreshing}
+              onClick={async () => {
+                setRefreshing(true);
+                try {
+                  await refresh();
+                } catch (e) {
+                  notify((e as Error).message, true);
+                } finally {
+                  setRefreshing(false);
+                }
+              }}
             >
               <RefreshCw size={16} className={refreshing ? "spin" : ""} />
             </button>
@@ -461,14 +485,7 @@ export function Workshop({
           {data.settings.announcement && (
             <p className="info-box">{data.settings.announcement}</p>
           )}
-          {module === "dashboard" && <Overview />}
-          {module === "stok" && <Inventory />}
-          {module === "kasir" && <Cashier />}
-          {module === "montir" && <Mechanics />}
-          {module === "keuangan" && <Finance />}
-          {module === "analisis" && <Analysis selection={selection} onChange={setSelection} />}
-          {module === "pengaturan" && <Settings />}
-          {module === "panduan" && <Guide />}
+          {content}
         </main>
         <footer className="page-footer">
           <span>© 2026 YONK JAYA · Bengkel Terus Jaya Motor · A26-CS049</span>

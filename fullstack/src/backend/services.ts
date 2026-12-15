@@ -925,95 +925,109 @@ export async function snapshot(
     d.setUTCDate(d.getUTCDate() - 6 + index);
     return localDate(d);
   });
-  // A batch shares one MVCC snapshot without an interactive transaction timer.
-  // Aggregate all sales independently of the recent receipts shown in the workspace.
-  const [
-    products,
-    sales,
-    mechanics,
-    cash,
-    closes,
-    dailyTotals,
-    settings,
-    cashTotals,
-    workCounts,
-  ] = await db.$transaction(
-    [
-      db.product.findMany({
-        where: { active: true, ...(owner ? {} : { needsReview: false }) },
-        orderBy: { sku: "asc" },
-        include: {
-          movements:
-            view === "detail" && canReadFinance
-              ? { take: 20, orderBy: { createdAt: "desc" } }
-              : false,
-        },
-      }),
-      db.sale.findMany({
-        take: canReadFinance ? 20 : 0,
-        orderBy: { createdAt: "desc" },
-        include: { lines: true },
-      }),
-      db.mechanic.findMany({
-        where: {
-          ...(role === "OWNER" ? {} : { active: true }),
-          ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
-        },
-        orderBy: { name: "asc" },
-        include: {
-          wages: { take: 60, orderBy: { date: "desc" } },
-          lines: {
-            where: {
-              sale: { status: "PAID", paidAt: dayBounds(today) },
-            },
-            include: {
-              sale: {
-                select: { number: true, customer: true, paidAt: true },
-              },
+  // Prisma promises are lazy. Only queries included in the selected batch run.
+  // The workspace reads movements, cash entries and wages from paged histories.
+  const common = [
+    db.product.findMany({
+      where: { active: true, ...(owner ? {} : { needsReview: false }) },
+      orderBy: { sku: "asc" },
+      include: {
+        movements:
+          view === "detail" && canReadFinance
+            ? { take: 20, orderBy: { createdAt: "desc" } }
+            : false,
+      },
+    }),
+    db.mechanic.findMany({
+      where: {
+        ...(role === "OWNER" ? {} : { active: true }),
+        ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
+      },
+      orderBy: { name: "asc" },
+      include: {
+        wages:
+          view === "detail" && role !== "CASHIER"
+            ? { take: 60, orderBy: { date: "desc" } }
+            : false,
+        lines: {
+          where: {
+            sale: { status: "PAID", paidAt: dayBounds(today) },
+          },
+          include: {
+            sale: {
+              select: { number: true, customer: true, paidAt: true },
             },
           },
         },
-      }),
-      db.cashEntry.findMany({
-        where: cashScope,
-        take: 200,
-        orderBy: [{ date: "desc" }, { createdAt: "desc" }],
-      }),
-      db.cashClose.findMany({
-        orderBy: { date: "desc" },
-        take: canReadFinance ? 30 : 0,
-      }),
-      db.$queryRaw<Array<{ date: string; revenue: number; count: number }>>`
-            SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
-                   SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
-            FROM "Sale"
-            WHERE "status" = 'PAID' AND ${owner}
-              AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-              AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
-            GROUP BY 1 ORDER BY 1
-          `,
-      db.workshopSettings.findUnique({
-        where: { id: "workshop" },
-        omit: { photoData: true },
-      }),
-      db.cashEntry.groupBy({
-        by: ["kind", "method"],
-        where: cashScope,
-        _sum: { amount: true },
-      }),
-      db.saleLine.groupBy({
-        by: ["mechanicId", "progress"],
-        where: {
-          kind: "service",
-          sale: { status: "DRAFT" },
-          progress: { not: "DONE" },
-          ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
-        },
-        _count: { _all: true },
-      }),
-    ],
-    { isolationLevel: "RepeatableRead" },
-  );
+      },
+    }),
+    db.workshopSettings.findUnique({
+      where: { id: "workshop" },
+      omit: { photoData: true },
+    }),
+    db.saleLine.groupBy({
+      by: ["mechanicId", "progress"],
+      where: {
+        kind: "service",
+        sale: { status: "DRAFT" },
+        progress: { not: "DONE" },
+        ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
+      },
+      _count: { _all: true },
+    }),
+  ] as const;
+  const finance = [
+    db.sale.findMany({
+      take: 20,
+      orderBy: { createdAt: "desc" },
+      include: { lines: true },
+    }),
+    db.cashClose.findMany({
+      where: owner ? {} : { date: today },
+      orderBy: { date: "desc" },
+      take: owner ? 30 : 1,
+    }),
+    db.cashEntry.groupBy({
+      by: ["kind", "method"],
+      where: cashScope,
+      _sum: { amount: true },
+    }),
+  ] as const;
+  const daily = db.$queryRaw<
+    Array<{ date: string; revenue: number; count: number }>
+  >`
+    SELECT to_char(("paidAt" AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Jakarta', 'YYYY-MM-DD') AS date,
+           SUM("total")::double precision AS revenue, COUNT(*)::integer AS count
+    FROM "Sale"
+    WHERE "status" = 'PAID' AND ${owner}
+      AND "paidAt" >= (${dayBounds(days[0]).gte.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+      AND "paidAt" < (${dayBounds(today).lt.toISOString()}::timestamptz AT TIME ZONE 'UTC')
+    GROUP BY 1 ORDER BY 1
+  `;
+  const entries = db.cashEntry.findMany({
+    where: cashScope,
+    take: 200,
+    orderBy: [{ date: "desc" }, { createdAt: "desc" }],
+  });
+  // Keep all reads in one consistent MVCC snapshot, including the aggregates.
+  const options = { isolationLevel: "RepeatableRead" } as const;
+  const [
+    products,
+    mechanics,
+    settings,
+    workCounts,
+    sales = [],
+    closes = [],
+    cashTotals = [],
+    dailyTotals = [],
+    cash = [],
+  ] = await (!canReadFinance
+    ? db.$transaction([...common], options)
+    : view === "detail"
+      ? db.$transaction([...common, ...finance, daily, entries], options)
+      : owner
+        ? db.$transaction([...common, ...finance, daily], options)
+        : db.$transaction([...common, ...finance], options));
   const workloads = new Map<
     string,
     { waiting: number; working: number; finishing: number }
@@ -1032,6 +1046,7 @@ export async function snapshot(
   }
   const staff = mechanics.map((m) => ({
     ...m,
+    wages: m.wages ?? [],
     workload: workloads.get(m.id) ?? { waiting: 0, working: 0, finishing: 0 },
   }));
   return {

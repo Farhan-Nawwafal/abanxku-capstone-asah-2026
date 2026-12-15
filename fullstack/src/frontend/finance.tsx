@@ -55,7 +55,7 @@ export function Finance() {
   });
   const result = useQuery<
     Serialized<Awaited<ReturnType<typeof financeHistory>>>
-  >(`finance/history?${params}`, revision);
+  >(`finance/history?${params}`, revision, query);
   const filtered = result.data?.items ?? [];
   const income = result.data?.income ?? 0;
   const expense = result.data?.expense ?? 0;

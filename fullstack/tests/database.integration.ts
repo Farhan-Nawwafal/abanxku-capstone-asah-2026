@@ -345,6 +345,10 @@ test("ringkasan ruang kerja memuat katalog dan membaca riwayat hanya saat dibuka
       return fields;
     }),
   );
+  assert.deepEqual(workspace.cash, []);
+  assert.ok(workspace.mechanics.every((m) => m.wages.length === 0));
+  assert.deepEqual(workspace.cashSummary, detail.cashSummary);
+  assert.deepEqual(workspace.dailySales, detail.dailySales);
   const history = await stockHistory(product, { page: "1" });
   assert.deepEqual(
     history.items.map((m) => m.id).sort(),
@@ -355,6 +359,9 @@ test("ringkasan ruang kerja memuat katalog dan membaca riwayat hanya saat dibuka
     undefined,
     "workspace",
   );
+  assert.deepEqual(mechanicView.cashSummary, { balance: 0, cashBalance: 0 });
+  assert.deepEqual(mechanicView.sales, []);
+  assert.deepEqual(mechanicView.dailySales, []);
   assert.ok(
     mechanicView.products.every(
       (p) => p.buyPrice === 0 && p.movements.length === 0,
@@ -418,6 +425,14 @@ test("buku kas pribadi menyaring baris, saldo, dan total dengan identitas kasir"
     );
     const ledger = await financeHistory({ from: today, to: today }, cashier.id);
     const view = await service.snapshot("CASHIER", cashier.id);
+    const workspace = await service.snapshot(
+      "CASHIER",
+      cashier.id,
+      "workspace",
+    );
+    assert.deepEqual(workspace.cash, []);
+    assert.deepEqual(workspace.cashSummary, view.cashSummary);
+    assert.deepEqual(workspace.dailySales, []);
     assert.deepEqual(
       ledger.items.map((i) => i.id),
       [entry.id],

@@ -20,7 +20,7 @@ export function SplashScreen() {
           alt=""
           width={500}
           height={500}
-          sizes="(max-width: 640px) 64vw, 450px"
+          unoptimized
           preload
         />
         <span className="splash-lens" />

@@ -1,4 +1,3 @@
-import { exportCash } from "@/backend/reports";
 import { readPhoto, savePhoto } from "@/backend/photos";
 import { payrollQuote, payrollHistory } from "@/backend/payroll-query";
 import { assistantRequest, assistantResult } from "@/backend/model-jobs";
@@ -13,6 +12,7 @@ import { Prisma } from "@/generated/prisma/client";
 import { z, ZodError } from "zod";
 import { db } from "@/backend/db";
 import {
+  requireRole,
   requireUser,
   createSession,
   destroySession,
@@ -32,13 +32,10 @@ import {
   dateSchema,
   newPasswordSchema,
 } from "@/lib/schemas";
-import { keyInsight } from "@/backend/key-insights";
 import { acquireRequest } from "@/backend/capacity";
 import { applicationUrls } from "@/backend/environment";
 import { AppError } from "@/lib/errors";
-import { sendReset } from "@/backend/mail";
 import * as service from "@/backend/services";
-import { analytics } from "@/backend/analytics";
 import { localDate } from "@/lib/format";
 import { getSettings, saveSettings } from "@/backend/settings";
 import { PriceReviewRequired } from "@/lib/catalog-price-review";
@@ -124,7 +121,10 @@ async function handle(req: NextRequest, context: Context) {
       const input = loginSchema.parse(body);
       await rateLimit("login", input.email);
       await rateLimit("login-global", "global", 300);
-      const user = await db.user.findUnique({ where: { email: input.email } });
+      const user = await db.user.findUnique({
+        where: { email: input.email },
+        select: { id: true, status: true, passwordHash: true },
+      });
       // Equal scrypt work for unknown accounts reduces email enumeration by timing.
       const fallback =
         "scrypt:00000000000000000000000000000000:" + "0".repeat(128);
@@ -166,7 +166,10 @@ async function handle(req: NextRequest, context: Context) {
         .parse(body);
       await rateLimit("reset", email, 3);
       await rateLimit("reset-global", "global", 50);
-      const user = await db.user.findUnique({ where: { email } });
+      const user = await db.user.findUnique({
+        where: { email },
+        select: { id: true, status: true },
+      });
       if (user?.status === "ACTIVE") {
         const token = randomToken();
         await db.passwordReset.create({
@@ -177,6 +180,7 @@ async function handle(req: NextRequest, context: Context) {
           },
         });
         try {
+          const { sendReset } = await import("@/backend/mail");
           await sendReset(email, token);
         } catch {
           console.error("Password reset delivery unavailable; configure SMTP.");
@@ -272,7 +276,7 @@ async function handle(req: NextRequest, context: Context) {
     }
     if (route === "settings") {
       if (method === "GET") {
-        await requireUser(["OWNER"]);
+        requireRole(user.role, ["OWNER"]);
         return json(await getSettings());
       }
       if (method === "PATCH") {
@@ -281,7 +285,7 @@ async function handle(req: NextRequest, context: Context) {
       }
     }
     if (method === "GET" && ["sales", "finance/history"].includes(route)) {
-      await requireUser(["OWNER", "CASHIER"]);
+      requireRole(user.role, ["OWNER", "CASHIER"]);
       const query = Object.fromEntries(req.nextUrl.searchParams);
       return json(
         route === "sales"
@@ -298,7 +302,7 @@ async function handle(req: NextRequest, context: Context) {
       path[0] === "products" &&
       path[2] === "history"
     ) {
-      await requireUser(["OWNER", "CASHIER"]);
+      requireRole(user.role, ["OWNER", "CASHIER"]);
       return json(
         await stockHistory(
           path[1],
@@ -316,16 +320,19 @@ async function handle(req: NextRequest, context: Context) {
       return json(await service.snapshot(user.role, user.id, view));
     }
     if (method === "GET" && route === "analytics") {
-      await requireUser(["OWNER"]);
+      requireRole(user.role, ["OWNER"]);
+      const { analytics } = await import("@/backend/analytics");
       return json(await analytics(analyticsFilters(req.nextUrl.searchParams)));
     }
     if (method === "POST" && route === "analytics/insight") {
       await requireUser(["OWNER"]);
       await rateLimit("insight", user.id, 10);
+      const { keyInsight } = await import("@/backend/key-insights");
       return json(await keyInsight(analyticsFilters(req.nextUrl.searchParams)));
     }
     if (path[0] === "users") {
-      await requireUser(["OWNER"]);
+      if (method === "GET") requireRole(user.role, ["OWNER"]);
+      else await requireUser(["OWNER"]);
       if (method === "GET" && path.length === 1)
         return json(
           await db.user.findMany({
@@ -409,7 +416,7 @@ async function handle(req: NextRequest, context: Context) {
       }
     }
     if (route === "audit" && method === "GET") {
-      await requireUser(["OWNER"]);
+      requireRole(user.role, ["OWNER"]);
       return json(
         await db.auditLog.findMany({
           take: 100,
@@ -453,7 +460,7 @@ async function handle(req: NextRequest, context: Context) {
       (route === "payroll/history" ||
         (path[0] === "mechanics" && path.length === 3 && path[2] === "quote"))
     ) {
-      await requireUser(["OWNER", "MECHANIC"]);
+      requireRole(user.role, ["OWNER", "MECHANIC"]);
       const query = Object.fromEntries(req.nextUrl.searchParams);
       return json(
         route === "payroll/history"
@@ -471,10 +478,12 @@ async function handle(req: NextRequest, context: Context) {
     }
     if (path[0] === "assistant" && path.length === 2 && method === "GET")
       return json(await assistantResult(user.id, path[1]));
-    await requireUser(["OWNER", "CASHIER"]);
+    if (method === "GET") requireRole(user.role, ["OWNER", "CASHIER"]);
+    else await requireUser(["OWNER", "CASHIER"]);
     if (method === "GET" && route === "export") {
-      await requireUser(["OWNER"]);
+      requireRole(user.role, ["OWNER"]);
       await rateLimit("export", user.id, 6);
+      const { exportCash } = await import("@/backend/reports");
       const report = await exportCash(
         Object.fromEntries(req.nextUrl.searchParams),
       );

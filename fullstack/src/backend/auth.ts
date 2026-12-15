@@ -8,39 +8,35 @@ export const SESSION_COOKIE = "yonk_session";
 export async function currentUser() {
   const raw = (await cookies()).get(SESSION_COOKIE)?.value;
   if (!raw || !/^[a-f0-9]{64}$/.test(raw)) return null;
-  const session = await db.session.findUnique({
-    where: { id: hashToken(raw) },
-    include: {
-      user: {
-        select: {
-          id: true,
-          name: true,
-          email: true,
-          role: true,
-          status: true,
-          photoVersion: true,
-        },
-      },
+  // Resolve both authorization conditions in one statement, scoped to this request.
+  return db.user.findFirst({
+    where: {
+      status: "ACTIVE",
+      sessions: { some: { id: hashToken(raw), expiresAt: { gt: new Date() } } },
+    },
+    select: {
+      id: true,
+      name: true,
+      email: true,
+      role: true,
+      status: true,
+      photoVersion: true,
     },
   });
-  if (
-    !session ||
-    session.expiresAt < new Date() ||
-    session.user.status !== "ACTIVE"
-  )
-    return null;
-  return session.user;
+}
+export function requireRole(role: Role, roles: readonly Role[]) {
+  if (!roles.includes(role))
+    throw new AppError(
+      "Akun Anda tidak memiliki akses untuk tindakan ini.",
+      403,
+    );
 }
 export async function requireUser(
   roles: Role[] = ["OWNER", "CASHIER", "MECHANIC"],
 ) {
   const user = await currentUser();
   if (!user) throw new AppError("Sesi berakhir. Silakan masuk kembali.", 401);
-  if (!roles.includes(user.role))
-    throw new AppError(
-      "Akun Anda tidak memiliki akses untuk tindakan ini.",
-      403,
-    );
+  requireRole(user.role, roles);
   return user;
 }
 export async function createSession(userId: string, remember: boolean) {
