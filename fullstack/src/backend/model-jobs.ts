@@ -1,10 +1,16 @@
 import {
   catalogAnswer,
+  queuedStockTask,
   runStockModel,
   stockSubject,
   supportsStockQuestion,
 } from "./stock-model";
 import { answerGuide, guideFor } from "./assistant-guide";
+import {
+  earliestAnswer,
+  safeAnswer,
+  saveModelAnswer,
+} from "./assistant-history";
 import { randomUUID } from "node:crypto";
 import { db } from "./db";
 import { withRowActor } from "./row-access";
@@ -22,6 +28,7 @@ export async function assistantRequest(
   showStock?: boolean;
   jobId?: string;
   source?: string;
+  saved?: boolean;
 }> {
   const showStock =
     /\b(?:di)?resto(?:k|ck)\b|\b(?:status|kondisi|ringkasan) stok\b/i.test(
@@ -76,7 +83,22 @@ export async function assistantRequest(
     };
   }
   const guide = guideFor(prompt, actor.role);
-  if (guide) return answerGuide(guide);
+  if (guide) {
+    const result = await answerGuide(guide);
+    if (result.mode !== "gemini_rag" && result.mode !== "rag_fallback")
+      return result;
+    if (!safeAnswer(result.answer))
+      return { mode: "guide", answer: guide.answer };
+    const saved = await saveModelAnswer(
+      { id: user.id, ...actor },
+      {
+        topic: guide.title,
+        mode: result.mode,
+        answer: result.answer,
+      },
+    );
+    return { ...result, saved };
+  }
   if (
     asksLocation ||
     (/\b(?:stok|persediaan)\b/i.test(prompt) &&
@@ -96,10 +118,26 @@ export async function assistantRequest(
   ) {
     try {
       const output = await runStockModel({ prompt, actor });
+      if (!safeAnswer(output.answer))
+        throw new Error("Konten jawaban tidak tersedia.");
+      if (output.modelVersion === "katalog")
+        return { mode: "catalog", answer: output.answer, showStock };
+      const saved = await saveModelAnswer(
+        { id: user.id, ...actor },
+        {
+          topic: output.generation
+            ? "Ringkasan stok"
+            : "Prediksi dan pengadaan stok",
+          mode: output.generation ?? "prediction",
+          modelVersion: output.modelVersion,
+          answer: output.answer,
+        },
+      );
       return {
-        mode: output.modelVersion === "katalog" ? "catalog" : "ai",
+        mode: output.generation ?? "ai",
         answer: output.answer,
         showStock,
+        saved,
       };
     } catch {
       return {
@@ -135,20 +173,39 @@ export async function assistantRequest(
       answer:
         "Buka Stok & Lokasi lalu cari nama atau SKU barang. Lokasi rak tercantum pada detail barang.",
     };
-  const products = showStock
-    ? await db.product.findMany({
-        where: {
-          active: true,
-          needsReview: false,
-          stock: { lte: db.product.fields.minStock },
-        },
-        select: { name: true, stock: true, minStock: true, location: true },
-        orderBy: { stock: "asc" },
-        take: 50,
-      })
-    : [];
+  const queuedStock = Boolean(
+    process.env.MODEL_SERVICE_URL && supportsStockQuestion(prompt),
+  );
+  const task = queuedStock
+    ? await queuedStockTask(prompt)
+    : {
+        prompt: showStock
+          ? "Ringkas stok"
+          : actor.role === "MECHANIC"
+            ? /gaji|ongkos/i.test(prompt)
+              ? "Ringkas ongkos saya"
+              : "Ringkas pekerjaan saya"
+            : /nota|kas|pengeluaran|pendapatan/i.test(prompt)
+              ? "Ringkas nota dan kas saya hari ini"
+              : "Ringkas kondisi bengkel",
+      };
+  if ("answer" in task && task.answer)
+    return { mode: "catalog", answer: task.answer };
+  const products =
+    !queuedStock && showStock
+      ? await db.product.findMany({
+          where: {
+            active: true,
+            needsReview: false,
+            stock: { lte: db.product.fields.minStock },
+          },
+          select: { name: true, stock: true, minStock: true, location: true },
+          orderBy: { stock: "asc" },
+          take: 50,
+        })
+      : [];
   const work =
-    actor.role === "MECHANIC" && actor.mechanicId
+    !queuedStock && actor.role === "MECHANIC" && actor.mechanicId
       ? await db.saleLine.findMany({
           where: {
             mechanicId: actor.mechanicId,
@@ -158,7 +215,6 @@ export async function assistantRequest(
             },
           },
           select: {
-            name: true,
             quantity: true,
             wage: true,
             sale: { select: { status: true } },
@@ -167,7 +223,7 @@ export async function assistantRequest(
         })
       : [];
   const ownWages =
-    actor.role === "MECHANIC" && actor.mechanicId
+    !queuedStock && actor.role === "MECHANIC" && actor.mechanicId
       ? await db.wagePayment.findMany({
           where: { mechanicId: actor.mechanicId },
           select: { date: true, periodStart: true, total: true, cycle: true },
@@ -181,7 +237,7 @@ export async function assistantRequest(
       answer: `Hari ini ada ${work.length}${work.length === 50 ? "+" : ""} baris pekerjaan atas nama Anda. ${ownWages[0] ? `Pembayaran ongkos terakhir sebesar ${money(ownWages[0].total)} untuk periode ${ownWages[0].periodStart} sampai ${ownWages[0].date}.` : "Belum ada pembayaran ongkos tercatat untuk Anda."}`,
     };
   const cash =
-    actor.role !== "MECHANIC"
+    !queuedStock && actor.role !== "MECHANIC"
       ? await db.cashEntry.groupBy({
           by: ["kind"],
           where: {
@@ -192,7 +248,7 @@ export async function assistantRequest(
         })
       : [];
   const sales =
-    actor.role !== "MECHANIC"
+    !queuedStock && actor.role !== "MECHANIC"
       ? await db.sale.groupBy({
           by: ["status"],
           where: {
@@ -234,7 +290,7 @@ export async function assistantRequest(
         input: {
           version: "1",
           actor,
-          prompt,
+          ...task,
           context: {
             lowStock: products,
             ownWork: work,
@@ -256,12 +312,23 @@ export async function assistantRequest(
   };
 }
 export async function assistantResult(userId: string, id: string) {
-  const job = await withRowActor(userId, (tx) =>
-    tx.modelJob.findFirst({
-      where: { id, userId, eventKey: { startsWith: "question:" } },
+  const job = await withRowActor(userId, async (tx) => {
+    const actor = await tx.user.findFirst({
+      where: { id: userId, status: "ACTIVE" },
+      select: { role: true, mechanicId: true },
+    });
+    if (!actor) return null;
+    return tx.modelJob.findFirst({
+      where: {
+        id,
+        userId,
+        eventKey: { startsWith: "question:" },
+        input: { path: ["actor"], equals: actor },
+        OR: [{ finishedAt: null }, { finishedAt: { gte: earliestAnswer() } }],
+      },
       select: { status: true, output: true },
-    }),
-  );
+    });
+  });
   if (!job) throw new AppError("Percakapan tidak ditemukan.", 404);
   return job;
 }

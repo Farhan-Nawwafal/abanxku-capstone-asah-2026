@@ -3,9 +3,10 @@ export async function register() {
     process.env.NEXT_RUNTIME === "nodejs" &&
     process.env.NEXT_PHASE !== "phase-production-build"
   ) {
-    const { applicationUrls, validateRuntimeEnvironment } =
+    const { applicationUrls, configureTeamModel, validateRuntimeEnvironment } =
       await import("./backend/environment");
     validateRuntimeEnvironment(process.env);
+    configureTeamModel(process.env);
     const origin = new URL(applicationUrls()[0]);
     if (
       process.env.NODE_ENV === "production" &&

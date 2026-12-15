@@ -1,5 +1,5 @@
 """Keep report filters consistent across Streamlit, the web modal and OIDC."""
-from datetime import date
+from datetime import date, timedelta
 from urllib.parse import urlencode, urlsplit, urlunsplit
 
 import streamlit as st
@@ -11,6 +11,80 @@ REPORT_FILTERS = {
     "Persediaan saat ini": (),
 }
 ARCHIVE_FILTERS = ("archive_period", "kategori", "status", "barang")
+
+
+def report_help(report):
+    """Keep instructions next to the active report, including on narrow screens."""
+    with st.expander("Cara menggunakan dasbor dan filter"):
+        st.markdown("Pilih **Laporan** di panel kiri. Di layar kecil, ketuk panah di kiri atas "
+                    "untuk membuka panel. Hasil berubah setiap kali Anda memilih filter.")
+        if report == "Persediaan saat ini":
+            st.markdown(
+                "1. Ketik sebagian kode, nama, kategori, atau lokasi rak di **Cari barang**.\n"
+                "2. Pilih **Kondisi stok**. *Menipis* berarti stok masih ada dan paling banyak "
+                "sebesar batas minimum. *Habis* berarti stok nol.\n"
+                "3. Periksa jumlah dan nilai stok hasil pencarian. Klik **Atur ulang filter** "
+                "untuk melihat semua barang aktif yang lolos pemeriksaan."
+            )
+            st.markdown("Data diperbarui setiap **2 detik**. Pencarian hanya berlaku di tampilan ini. "
+                        "Tanggal penjualan tidak mengubah persediaan saat ini.")
+            return
+
+        st.markdown("Pilih **tanggal awal**, lalu **tanggal akhir**. Kedua tanggal ikut dihitung "
+                    "dalam WIB. Untuk melihat satu hari, pilih tanggal yang sama dua kali. "
+                    "Tombol periode di panel kiri langsung mengganti tanggal.")
+        if report == "Kinerja penjualan":
+            st.markdown("Laporan ini memuat **nota lunas** berdasarkan waktu pembayaran. "
+                        "Perubahan diperiksa setiap 15 detik. Untuk meninjau transaksi lama "
+                        "berdasarkan kategori, pilih **Arsip penjualan**.")
+        else:
+            st.markdown("Pilih **Status nota**, lalu **Kategori** agar daftar **Barang atau jasa** "
+                        "lebih singkat. Angka penjualan hanya mencakup baris yang cocok. "
+                        "Satu nota yang memuat beberapa barang tetap dihitung satu kali.")
+            if report == "Arsip penjualan":
+                st.markdown("Sebagai contoh, pilih 1 sampai 31 Januari 2024, **Menunggu**, lalu **Oli**. "
+                            "Dengan semua barang dan jasa, hasilnya **21 nota** dari arsip sintetis.")
+                st.button("Coba contoh filter oli", key="example_oil", on_click=_set_sales,
+                          args=("archive_period", (date(2024, 1, 1), date(2024, 1, 31)), "Menunggu", "Oli"))
+            else:
+                st.markdown("Arsip sintetis berakhir pada **31 Desember 2025**. Mulai **1 Januari 2026**, "
+                            "hanya nota lunas bengkel yang masuk. Pilih **Lunas** saat membandingkan "
+                            "kedua periode. Pilihan **Menunggu** dan **Selesai** hanya berlaku pada arsip.")
+        st.markdown("Arahkan penunjuk atau ketuk grafik untuk melihat nilai. Pengeluaran mengikuti "
+                    "periode seluruh bengkel. Klik **Atur ulang filter** untuk kembali ke pilihan awal laporan.")
+
+
+def _set_period(period_key, period):
+    # Remount the range picker with its new bounds. Setting both its widget
+    # value and initial range would leave two competing defaults.
+    st.session_state["_period_reset"] = st.session_state.get("_period_reset", 0) + 1
+    st.query_params[period_key] = [day.isoformat() for day in period]
+
+
+def _set_sales(period_key, period, status="Semua status", category="Semua kategori"):
+    _set_period(period_key, period)
+    if period_key != "sales_period":
+        st.session_state.update(status=status, kategori=category, barang="Semua barang dan jasa")
+
+
+def sales_shortcuts(period_key, default):
+    """The last seven days include today. A period shortcut only changes dates."""
+    last = default[1]
+    if period_key == "archive_period":
+        options = [(str(year), (date(year, 1, 1), date(year, 12, 31))) for year in (2024, 2025)]
+    else:
+        options = [("7 hari terakhir", (last - timedelta(days=6), last)),
+                   ("30 hari terakhir", (last - timedelta(days=29), last))]
+    for column, (label, dates) in zip(st.sidebar.columns(2, gap="small"), options):
+        column.button(label, key=f"period_{period_key}_{dates[0]}", width="stretch",
+                      on_click=_set_period, args=(period_key, dates))
+    st.sidebar.button("Atur ulang filter", key="reset_sales", width="stretch",
+                      on_click=_set_sales, args=(period_key, default))
+
+
+def show_all_in_period(period_key, period):
+    st.button("Lihat semua nota pada periode ini", key="clear_sales_filters",
+              on_click=_set_sales, args=(period_key, period))
 
 
 def _linked_period(values, default, minimum, maximum):
@@ -38,7 +112,9 @@ def report_period(label, key, default, minimum, maximum):
     # default range for out-of-bounds links. Preserve both endpoints explicitly.
     linked = st.query_params.get_all(key)
     initial, notice = _linked_period(linked, default, minimum, maximum)
-    period = st.sidebar.date_input(label, initial, min_value=minimum, max_value=maximum, key=key)
+    picker_key = f"{key}_{st.session_state.get('_period_reset', 0)}"
+    period = st.sidebar.date_input(label, initial, min_value=minimum, max_value=maximum,
+                                   key=picker_key, format="DD/MM/YYYY")
     if period != initial:
         st.query_params[key] = [day.isoformat() for day in period] or ["-"]
     elif notice:

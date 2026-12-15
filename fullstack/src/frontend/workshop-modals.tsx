@@ -5,8 +5,8 @@ import {
   CreditCard,
   QrCode,
   MapPin,
-  Package,
   ArrowRight,
+  History,
   Send,
   Sparkles,
   Printer,
@@ -19,6 +19,9 @@ import {
 } from "lucide-react";
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { ProductModal } from "./product-modal";
+import { RackMap } from "./rack-map";
+import { AssistantHistory } from "./assistant-history";
+import { productSuggestions } from "@/lib/stock-locations";
 import { CashCloseReview } from "./operations-review";
 import { PaymentCheck } from "./checkout-check";
 import { pendingPayment, rejectedCheckout } from "@/lib/checkout-storage";
@@ -179,7 +182,12 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
       >
         <ActionForm
           label="Simpan lokasi baru"
-          action={(f) => api(`products/${product.id}/move`, "POST", values(f))}
+          action={(f) =>
+            api(`products/${product.id}/move`, "POST", {
+              ...values(f),
+              expectedUpdatedAt: product.updatedAt,
+            })
+          }
         >
           <div className="info-box mb-5">
             <MapPin size={18} />
@@ -259,11 +267,14 @@ export function BusinessModals({ request }: { request: ModalRequest }) {
     return (
       <Modal
         title="Peta lokasi penyimpanan"
-        description="Peta skematis berdasarkan label lokasi. Susunan fisik perlu divalidasi bersama bengkel."
+        description="Pilih lokasi untuk melihat isinya atau saring barang yang perlu dicek di rak."
         wide
         onClose={close}
       >
-        <RackMap initial={request.location ?? product?.location} />
+        <RackMap
+          initial={request.location ?? product?.location}
+          itemId={product?.id}
+        />
       </Modal>
     );
   if (kind === "mechanic" && user.role === "OWNER")
@@ -701,92 +712,6 @@ function StockHistory({ product }: { product: Product }) {
       />
     </>
   );
-}
-function RackMap({ initial }: { initial?: string }) {
-  const { data, open, user } = useWorkshop();
-  const locations = [
-    ...new Set([
-      "Etalase Depan",
-      "Laci 1",
-      "Laci 2",
-      "Laci 3",
-      "Rak A-1",
-      "Rak A-2",
-      "Rak A-3",
-      "Rak B-1",
-      "Rak B-2",
-      "Rak B-3",
-      "Rak C-1",
-      "Rak C-2",
-      "Rak D-1",
-      "Rak D-2",
-      "Gudang",
-      ...data.products.map((p) => p.location),
-    ]),
-  ];
-  const [selected, setSelected] = useState(initial ?? locations[0]);
-  const items = data.products.filter((p) => p.location === selected);
-  return (
-    <div className="ink-panel p-5">
-      <div className="rack-grid">
-        {locations.map((l) => (
-          <button
-            key={l}
-            className={`rack ${selected === l ? "active" : ""}`}
-            aria-pressed={selected === l}
-            onClick={() => setSelected(l)}
-          >
-            <BoxesIcon />
-            <strong>{l}</strong>
-            <small>
-              {data.products.filter((p) => p.location === l).length} jenis
-              barang
-            </small>
-          </button>
-        ))}
-      </div>
-      <div className="rack-entrance">Area masuk / kasir · peta skematis</div>
-      <div className="violet-panel p-5 mt-5">
-        <div className="row space-between mb-3">
-          <h3>{selected}</h3>
-          <Badge tone="inverse">{items.length} barang</Badge>
-        </div>
-        {items.slice(0, 20).map((p) => (
-          <div
-            key={p.id}
-            className="row space-between border-b border-white/15 py-3"
-          >
-            <div>
-              <strong className="small">{p.name}</strong>
-              <small className="block text-white/70">
-                Sisa {p.stock} {p.unit}
-              </small>
-            </div>
-            {user.role !== "MECHANIC" && (
-              <Button
-                variant="ghost"
-                onClick={() => open({ kind: "move", product: p })}
-              >
-                Pindahkan
-              </Button>
-            )}
-          </div>
-        ))}
-        {!items.length && (
-          <p className="small text-white/80">Belum ada barang di lokasi ini.</p>
-        )}
-        {items.length > 20 && (
-          <p className="small mt-3">
-            Dan {items.length - 20} barang lainnya. Cari lokasi ini di halaman
-            stok untuk melihat semua.
-          </p>
-        )}
-      </div>
-    </div>
-  );
-}
-function BoxesIcon() {
-  return <Package size={23} />;
 }
 function MechanicForm({ mechanic }: { mechanic?: Mechanic }) {
   const [cycle, setCycle] = useState<PayCycle>(mechanic?.payCycle ?? "DAILY");
@@ -1347,9 +1272,11 @@ function Receipt({ sale }: { sale: Sale }) {
   );
 }
 export function Assistant() {
-  const { user } = useWorkshop();
+  const { user, data } = useWorkshop();
+  const [historyOpen, setHistoryOpen] = useState(false);
   const sourceLabels: Record<string, string> = {
     ai: "Hasil model",
+    gemini: "Ringkasan Gemini",
     fallback: "Ringkasan aturan",
     guide: "Panduan aplikasi",
     catalog: "Katalog bengkel",
@@ -1367,6 +1294,8 @@ export function Assistant() {
       mode?: string;
       showStock?: boolean;
       source?: string;
+      sku?: string;
+      saved?: boolean;
     }>
   >([]);
   const [prompt, setPrompt] = useState("");
@@ -1374,14 +1303,27 @@ export function Assistant() {
   const [error, setError] = useState("");
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLInputElement>(null);
+  const suggestions = productSuggestions(data.products, prompt);
+  const last = messages.at(-1);
+  const followUp =
+    last?.mode === "catalog" && last.sku && user.role === "OWNER"
+      ? data.products.find((item) => item.sku === last.sku)
+      : undefined;
   useEffect(() => {
     if (!messages.length && !busy) return;
     log.current?.scrollTo({
       top: log.current.scrollHeight,
       behavior: "instant",
     });
-  }, [messages, busy]);
-  async function send(text: string) {
+  }, [messages, busy, historyOpen]);
+  function stopWaiting() {
+    request.current?.abort();
+    request.current = null;
+    setBusy(false);
+    if (last?.role === "user") setPrompt((current) => current || last.text);
+    input.current?.focus();
+  }
+  async function send(text: string, sku?: string) {
     if (!text.trim() || request.current) return;
     request.current = new AbortController();
     const { signal } = request.current;
@@ -1399,6 +1341,7 @@ export function Assistant() {
         mode: string;
         jobId?: string;
         source?: string;
+        saved?: boolean;
         showStock?: boolean;
       }>("assistant", "POST", { prompt: text }, signal);
       if (result.jobId) {
@@ -1433,6 +1376,7 @@ export function Assistant() {
             "Model belum merespons. Hubungi pengelola untuk memeriksa pemroses antrean model.",
           );
       }
+      if (signal.aborted) return;
       setMessages((m) => [
         ...m,
         {
@@ -1441,6 +1385,8 @@ export function Assistant() {
           mode: result.mode,
           source: result.source,
           showStock: result.showStock,
+          saved: result.saved,
+          sku: sku && result.answer.startsWith(sku + " · ") ? sku : undefined,
         },
       ]);
     } catch (e) {
@@ -1448,13 +1394,20 @@ export function Assistant() {
       setError((e as Error).message);
       setPrompt((current) => current || text);
     } finally {
-      request.current = null;
+      if (request.current?.signal === signal) request.current = null;
       if (!signal.aborted) {
         setBusy(false);
         input.current?.focus();
       }
     }
   }
+  if (historyOpen)
+    return (
+      <AssistantHistory back={() => {
+        setHistoryOpen(false);
+        requestAnimationFrame(() => input.current?.focus());
+      }} />
+    );
   return (
     <div className="assistant-panel">
       <div className="assistant-identity">
@@ -1483,8 +1436,8 @@ export function Assistant() {
             <div className="chat-welcome">
               <h3>Ada yang ingin Anda cek?</h3>
               <p>
-                Mulai dari barang yang menipis, lokasi sparepart, atau ringkasan
-                kondisi bengkel hari ini.
+                Ketik nama atau kode barang, lalu pilih hasil untuk mengecek
+                stok dan lokasi rak. Anda juga bisa langsung menulis pertanyaan.
               </p>
               <small>
                 Jawaban otomatis memakai data yang dapat diakses akun Anda.
@@ -1505,28 +1458,82 @@ export function Assistant() {
                   {sourceLabels[m.mode] ?? "Di luar konteks"}
                 </Badge>
               )}
-              <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>{m.text}</p>
+              <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>
+                {m.text}
+              </p>
               {m.source && (
                 <small className="muted mt-2 block">
                   Rujukan · {m.source}. Periksa angka terkini di aplikasi.
                 </small>
               )}
               {m.showStock && <StockAttention />}
+              {m.saved === false && (
+                <small className="muted mt-2 block">
+                  Jawaban ini belum tersimpan di riwayat.
+                </small>
+              )}
             </div>
           ))}
           {busy && (
-            <p className="chat-pending" role="status">
+            <p className="chat-pending flex-wrap" role="status">
               <span /> Sedang menyiapkan ringkasan…
+              <Button type="button" onClick={stopWaiting}>
+                Berhenti menunggu
+              </Button>
             </p>
           )}
         </div>
       </div>
-      <div className="quick-prompts">
-        {assistantPrompts[user.role].map((p) => (
-          <button disabled={busy} key={p} onClick={() => send(p)}>
-            {p}
-          </button>
-        ))}
+      <div
+        className="quick-prompts"
+        key={suggestions.length ? "stock" : (followUp?.sku ?? "general")}
+        role="group"
+        aria-label={
+          suggestions.length ? "Barang yang sesuai" : "Saran pertanyaan"
+        }
+      >
+        {suggestions.length ? (
+          suggestions.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              disabled={busy}
+              className="max-w-full truncate"
+              title={item.name}
+              onClick={() => send(`Di rak mana SKU ${item.sku}?`, item.sku)}
+            >
+              Cek stok dan lokasi {item.sku} · {item.name}
+            </button>
+          ))
+        ) : (
+          <>
+            {followUp && (
+              <>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    send(`Prediksi permintaan SKU ${followUp.sku} pekan ini`)
+                  }
+                >
+                  Prediksi permintaan
+                </button>
+                <button
+                  disabled={busy}
+                  onClick={() =>
+                    send(`Rekomendasi pengadaan SKU ${followUp.sku}`)
+                  }
+                >
+                  Saran pengadaan
+                </button>
+              </>
+            )}
+            {assistantPrompts[user.role].map((p) => (
+              <button disabled={busy} key={p} onClick={() => send(p)}>
+                {p}
+              </button>
+            ))}
+          </>
+        )}
       </div>
       <FormError
         error={
@@ -1539,7 +1546,11 @@ export function Assistant() {
         className="chat-composer"
         onSubmit={(e) => {
           e.preventDefault();
-          send(prompt);
+          const exact = suggestions.find(
+            (item) => item.sku.toLowerCase() === prompt.trim().toLowerCase(),
+          );
+          if (exact) send(`Di rak mana SKU ${exact.sku}?`, exact.sku);
+          else send(prompt);
         }}
       >
         <input
@@ -1561,10 +1572,22 @@ export function Assistant() {
           {!busy && <Send size={18} />}
         </Button>
       </form>
-      <p className="chat-disclaimer">
-        Asisten memberi informasi, tidak mengubah transaksi. Percakapan berlaku
-        selama panel ini terbuka.
-      </p>
+      <div className="flex shrink-0 items-center gap-3">
+        <button
+          type="button"
+          aria-label="Riwayat jawaban"
+          title="Riwayat jawaban"
+          className="button secondary"
+          disabled={busy}
+          onClick={() => setHistoryOpen(true)}
+        >
+          <History size={16} aria-hidden />
+          <span className="hidden sm:inline">Riwayat</span>
+        </button>
+        <p className="small muted text-xs!">
+          Asisten tidak mengubah transaksi. Riwayat jawaban model tersedia selama 7 hari.
+        </p>
+      </div>
     </div>
   );
 }

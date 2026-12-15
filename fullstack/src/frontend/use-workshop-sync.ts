@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
+import { AppError } from "@/lib/errors";
 import { clearCheckoutStorage } from "@/lib/checkout-storage";
 import { localDate } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
@@ -52,6 +53,10 @@ export function useWorkshopSync(initialData: Snapshot) {
         setData(snapshot);
         setRevision((n) => n + 1);
       } catch (error) {
+        if (error instanceof AppError && error.status === 401) {
+          clearCheckoutStorage();
+          router.replace("/login");
+        }
         needsRetry.current = true;
         setReadFailed(true);
         throw error;
@@ -75,7 +80,7 @@ export function useWorkshopSync(initialData: Snapshot) {
       active.current = active.current.then(start, start);
     }
     return active.current;
-  }, []);
+  }, [router]);
   const refresh = useCallback(() => readWorkspace(), [readWorkspace]);
 
   useEffect(() => {
@@ -83,6 +88,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     let lastSignal = 0;
     let mounted = true;
     let connectedOnce = false;
+    let online = navigator.onLine;
     const healthy = () =>
       source.readyState === EventSource.OPEN &&
       Date.now() - lastSignal < 45_000;
@@ -93,6 +99,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     };
     const queue = (initialCheck = false) => {
       if (!initialCheck) dirty.current = true;
+      if (!online) return;
       if (scheduled.current !== undefined) return;
       scheduled.current = setTimeout(() => {
         scheduled.current = undefined;
@@ -135,11 +142,22 @@ export function useWorkshopSync(initialData: Snapshot) {
       source.onerror = () =>
         setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
     };
-    const disconnected = () => setOffline(true);
+    const disconnected = () => {
+      online = false;
+      setOffline(true);
+      dirty.current = true;
+      clearTimeout(scheduled.current);
+      scheduled.current = undefined;
+      source?.close();
+    };
     const resume = (event: Event) => {
-      if (event.type === "online") setOffline(false);
-      if (document.hidden) return;
-      if (source.readyState === EventSource.CLOSED) connect();
+      if (event.type === "online") {
+        online = true;
+        setOffline(false);
+        setSyncStatus("Menghubungkan pembaruan langsung…");
+      }
+      if (!online || document.hidden) return;
+      if (!source || source.readyState === EventSource.CLOSED) connect();
       if (
         event.type === "online" ||
         dirty.current ||
@@ -149,11 +167,16 @@ export function useWorkshopSync(initialData: Snapshot) {
       )
         queue();
     };
-    if (!navigator.onLine) queueMicrotask(disconnected);
-    connect();
+    if (online) connect();
+    else queueMicrotask(() => { if (mounted && !online) disconnected(); });
     const fallback = setInterval(() => {
-      if (!document.hidden && source.readyState === EventSource.CLOSED)
+      if (!online || document.hidden) return;
+      if (!source || source.readyState === EventSource.CLOSED)
         connect();
+      else if (source.readyState === EventSource.OPEN && !healthy()) {
+        setSyncStatus("Menghubungkan ulang · cadangan cek 30 detik");
+        connect();
+      }
       if (!healthy() || needsRetry.current || lastDay.current !== localDate()) {
         queue();
       } else {
@@ -166,7 +189,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     window.addEventListener("offline", disconnected);
     return () => {
       mounted = false;
-      source.close();
+      source?.close();
       clearTimeout(scheduled.current);
       scheduled.current = undefined;
       clearInterval(fallback);

@@ -20,6 +20,9 @@ import {
   UserRound,
 } from "lucide-react";
 import { availability } from "@/lib/service-work";
+import { recentPaidInvoice, recentUnpaidInvoice } from "@/lib/workshop-handoff";
+import { catalogMatch } from "@/lib/stock-locations";
+import styles from "./workshop-handoff.module.css";
 import { useWorkshop } from "./workshop";
 import { InvoiceList, OperatingKpis } from "./overview";
 import { Button, Field, Modal, FormError, Badge, Empty } from "./ui";
@@ -111,8 +114,17 @@ function Checkout() {
   );
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("");
+  const [catalogLimit, setCatalogLimit] = useState(30);
+  const grid = useRef<HTMLDivElement>(null);
+  function restartCatalog() {
+    setCatalogLimit(30);
+    grid.current?.scrollTo(0, 0);
+  }
   const [customer, setCustomer] = useState(draft?.customer ?? "");
   const [plate, setPlate] = useState(draft?.plate ?? "");
+  const previous =
+    recentUnpaidInvoice(data.sales, plate) ??
+    recentPaidInvoice(data.sales, plate);
   const [notes, setNotes] = useState(draft?.notes ?? "");
   const [discount, setDiscount] = useState(draft?.discount ?? 0);
   const assignable = useMemo(
@@ -132,14 +144,25 @@ function Checkout() {
     [data.mechanics],
   );
   const hasService = cart.some((line) => line.kind === "service");
-  const [service, setService] = useState(false);
-  const [serviceForm, setServiceForm] = useState({
+  const requested = params.get("montir");
+  const [service, setService] = useState(Boolean(requested && !draft));
+  const [editing, setEditing] = useState<number | null>(null);
+  const initialService = {
     name: "Servis ringan",
     price: 50000,
-    mechanicId: assignable[0]?.id ?? "",
+    mechanicId:
+      requested === null
+        ? (assignable[0]?.id ?? "")
+        : (assignable.find((m) => m.id === requested)?.id ?? ""),
     wage: 25000,
     difficulty: "Ringan" as "Ringan" | "Sedang" | "Berat",
-  });
+  };
+  const [serviceForm, setServiceForm] = useState(initialService);
+  function closeService() {
+    setEditing(null);
+    setServiceForm(initialService);
+    setService(false);
+  }
   const [pay, setPay] = useState(false);
   const [mobileCart, setMobileCart] = useState(false);
   const cartHeading = useRef<HTMLHeadingElement>(null);
@@ -173,7 +196,7 @@ function Checkout() {
             lines: cart,
             status: null,
             method: method as CheckoutDraft["method"],
-            tendered,
+            tendered: 0,
           }
         : null,
     );
@@ -196,7 +219,6 @@ function Checkout() {
     discount,
     cart,
     method,
-    tendered,
     notify,
   ]);
   useEffect(() => {
@@ -230,6 +252,9 @@ function Checkout() {
   }, [pending, busy]);
   const subtotal = cart.reduce((n, l) => n + l.price * l.quantity, 0);
   const total = Math.max(0, subtotal - discount);
+  const invalidCash =
+    method === "CASH" &&
+    (!Number.isInteger(tendered) || tendered < 0 || tendered > 1_000_000_000);
   const inventory = useMemo(
     () => new Map(data.products.map((item) => [item.id, item])),
     [data.products],
@@ -238,17 +263,16 @@ function Checkout() {
     () => [...new Set(data.products.map((p) => p.category))].sort(),
     [data.products],
   );
-  const catalog = useMemo(
-    () =>
-      data.products.filter(
-        (p) =>
-          (!category || p.category === category) &&
-          `${p.name} ${p.sku} ${p.location}`
-            .toLowerCase()
-            .includes(query.toLowerCase()),
-      ),
-    [category, data.products, query],
-  );
+  const catalog = useMemo(() => {
+    const matches = catalogMatch(query);
+    return data.products.filter(
+      (p) => (!category || p.category === category) && matches(p),
+    );
+  }, [category, data.products, query]);
+  const scannerCode = query.trim().toUpperCase();
+  const exact = scannerCode
+    ? catalog.find((item) => item.sku.toUpperCase() === scannerCode)
+    : undefined;
   const stockError = cart.find(
     (l) => l.productId && l.quantity > (inventory.get(l.productId)?.stock ?? 0),
   );
@@ -267,7 +291,7 @@ function Checkout() {
     : priceError && latest
       ? `Harga ${priceError.name} berubah dari ${money(priceError.price)} menjadi ${money(latest.sellPrice)}.`
       : inactive
-        ? `Montir untuk ${inactive.name} tidak tersedia. Tambahkan ulang jasa dengan montir aktif.`
+        ? `Montir untuk ${inactive.name} tidak tersedia. Pilih Ubah jasa untuk mengganti montir.`
         : subtotal > 1_000_000_000
           ? "Total nota melampaui batas Rp1 miliar."
           : discount < 0 || discount > subtotal || !Number.isInteger(discount)
@@ -343,6 +367,7 @@ function Checkout() {
             },
           ],
     );
+    return true;
   }
   function clear() {
     checkoutDraft(user.id).write(null);
@@ -357,7 +382,9 @@ function Checkout() {
   }
   function confirm(sale: Sale, status: "PAID" | "DRAFT") {
     setPay(false);
-    if (!matchesCheckout({ customer, plate, notes, discount, lines: cart }, sale)) {
+    if (
+      !matchesCheckout({ customer, plate, notes, discount, lines: cart }, sale)
+    ) {
       setPending(null);
       setRequestKey(crypto.randomUUID());
       setMobileCart(true);
@@ -369,19 +396,21 @@ function Checkout() {
     }
     clear();
     router.replace(`/kasir?nota=${sale.id}`);
-    const paymentChanged = status === "PAID" &&
-      (sale.status !== "PAID" || sale.method !== method ||
+    const paymentChanged =
+      status === "PAID" &&
+      (sale.status !== "PAID" ||
+        sale.method !== method ||
         (method === "CASH" && sale.tendered !== tendered));
     notify(
       paymentChanged
         ? "Nota sudah tercatat dengan status atau pembayaran berbeda. Periksa nota sebelum menagih."
         : sale.status === "PAID"
-        ? "Nota tersimpan. Stok dan kas berhasil diperbarui."
-        : sale.status === "VOID"
-          ? "Nota ini sudah dibatalkan."
-          : hasService
-            ? "Nota tersimpan. Periksa status pekerjaan di daftar nota."
-            : "Draf tersimpan. Stok belum dikurangi.",
+          ? "Nota tersimpan. Stok dan kas berhasil diperbarui."
+          : sale.status === "VOID"
+            ? "Nota ini sudah dibatalkan."
+            : hasService
+              ? "Nota tersimpan. Periksa status pekerjaan di daftar nota."
+              : "Draf tersimpan. Stok belum dikurangi.",
     );
     if (sale.status === "PAID") open({ kind: "receipt", sale });
     void refreshAfterSave();
@@ -413,7 +442,7 @@ function Checkout() {
       lines: cart,
       status,
       method: method as CheckoutDraft["method"],
-      tendered,
+      tendered: status === "DRAFT" ? 0 : method === "CASH" ? tendered : total,
     };
     checkoutDraft(user.id).write(payload);
     try {
@@ -474,6 +503,12 @@ function Checkout() {
             : "Nota baru · belum tersimpan"}
         </Badge>
       </div>
+      {requested && draft && dirty && (
+        <p className="data-note">
+          Ada draf di tab ini. Periksa pelanggan terlebih dahulu. Pilih Tambah
+          jasa jika servis ini untuk pelanggan yang sama.
+        </p>
+      )}
       <div className="mobile-pos-tabs tabs mt-5">
         <button
           className={!mobileCart ? "active" : ""}
@@ -523,16 +558,42 @@ function Checkout() {
                 ref={search}
                 aria-keyshortcuts="F2"
                 aria-label="Cari barang untuk nota"
+                aria-describedby={exact ? "sku-hint" : undefined}
                 placeholder="Cari barang, kode, atau rak"
                 value={query}
-                onChange={(e) => setQuery(e.target.value)}
+                onKeyDown={(event) => {
+                  if (
+                    event.key !== "Enter" ||
+                    event.repeat ||
+                    event.nativeEvent.isComposing ||
+                    event.altKey ||
+                    event.shiftKey ||
+                    event.ctrlKey ||
+                    event.metaKey ||
+                    !exact
+                  )
+                    return;
+                  event.preventDefault();
+                  if (add(exact.id)) {
+                    setQuery("");
+                    restartCatalog();
+                    notify(`${exact.sku} ditambahkan ke nota.`);
+                  }
+                }}
+                onChange={(e) => {
+                  setQuery(e.target.value);
+                  restartCatalog();
+                }}
               />
             </div>
             <select
               className="filter-control"
               aria-label="Kategori katalog"
               value={category}
-              onChange={(e) => setCategory(e.target.value)}
+              onChange={(e) => {
+                setCategory(e.target.value);
+                restartCatalog();
+              }}
             >
               <option value="">Semua kategori</option>
               {categories.map((c) => (
@@ -540,13 +601,21 @@ function Checkout() {
               ))}
             </select>
           </div>
+          {exact && (
+            <p id="sku-hint" className="small muted wrap-anywhere">
+              {exact.stock > 0
+                ? `Tekan Enter untuk menambah satu ${exact.unit} ${exact.name}.`
+                : `Stok ${exact.name} habis.`}
+            </p>
+          )}
           <div
-            className="catalog-grid"
+            ref={grid}
+            className={`catalog-grid ${styles.catalog}`}
             role="region"
             aria-label="Katalog barang"
             tabIndex={0}
           >
-            {catalog.slice(0, 30).map((p) => (
+            {catalog.slice(0, catalogLimit).map((p) => (
               <button
                 key={p.id}
                 className="catalog-item"
@@ -573,11 +642,24 @@ function Checkout() {
               </button>
             ))}
           </div>
-          {catalog.length > 30 && (
-            <p className="data-note">
-              Menampilkan 30 hasil. Gunakan pencarian untuk menemukan barang
-              tertentu.
-            </p>
+          {catalog.length > catalogLimit && (
+            <Button
+              className="mt-3 w-full"
+              onClick={() => {
+                setCatalogLimit((n) => n + 30);
+                requestAnimationFrame(() => {
+                  const first = grid.current?.children[catalogLimit];
+                  if (!(first instanceof HTMLButtonElement)) return;
+                  first.scrollIntoView({ block: "nearest" });
+                  if (first.disabled)
+                    grid.current?.focus({ preventScroll: true });
+                  else first.focus({ preventScroll: true });
+                });
+              }}
+            >
+              Tampilkan {Math.min(30, catalog.length - catalogLimit)} lagi ·{" "}
+              {catalogLimit} dari {catalog.length}
+            </Button>
           )}
           {!catalog.length && (
             <Empty
@@ -610,11 +692,27 @@ function Checkout() {
                 maxLength={20}
               />
             </Field>
+            {previous && (
+              <div className="small" role="status">
+                {previous.status === "PAID"
+                  ? "Ada nota lunas kendaraan ini di daftar terbaru."
+                  : "Kendaraan ini memiliki nota yang belum dibayar."}{" "}
+                <button
+                  className="text-link"
+                  onClick={() => open({ kind: "receipt", sale: previous })}
+                >
+                  Periksa {previous.number}
+                </button>
+              </div>
+            )}
           </div>
           <div className="cart-lines">
             {cart.length ? (
               cart.map((l, i) => (
-                <div className="cart-line" key={l.productId ?? `service-${i}`}>
+                <div
+                  className={`cart-line ${styles.line}`}
+                  key={l.productId ?? `service-${i}`}
+                >
                   <span
                     className="product-icon"
                     style={{
@@ -628,7 +726,7 @@ function Checkout() {
                       <Wrench size={17} />
                     )}
                   </span>
-                  <div className="grow">
+                  <div className="grow min-w-0 wrap-anywhere">
                     <strong>{l.name}</strong>
                     <small>
                       {money(l.price)} / item
@@ -636,6 +734,27 @@ function Checkout() {
                         ? ` · ${data.mechanics.find((m) => m.id === l.mechanicId)?.name ?? "Montir tidak tersedia"}`
                         : ""}
                     </small>
+                    {l.kind === "service" && (
+                      <button
+                        className={`text-link ${styles.edit}`}
+                        aria-label={`Ubah jasa ${l.name}`}
+                        onClick={() => {
+                          setEditing(i);
+                          setServiceForm({
+                            name: l.name,
+                            price: l.price,
+                            wage: l.wage,
+                            difficulty: l.difficulty ?? "Ringan",
+                            mechanicId:
+                              assignable.find((m) => m.id === l.mechanicId)
+                                ?.id ?? "",
+                          });
+                          setService(true);
+                        }}
+                      >
+                        Ubah jasa
+                      </button>
+                    )}
                     <div className="quantity-stepper">
                       <button
                         aria-label={`Kurangi ${l.name}`}
@@ -786,31 +905,32 @@ function Checkout() {
       </div>
       {service && (
         <Modal
-          title="Tambah jasa servis"
+          title={editing === null ? "Tambah jasa servis" : "Ubah jasa servis"}
           description="Tentukan pekerjaan, montir, dan ongkos dengan jelas."
-          onClose={() => setService(false)}
+          onClose={closeService}
         >
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              if (cart.length >= 100)
+              if (editing === null && cart.length >= 100)
                 return notify("Satu nota dapat memuat hingga 100 baris.", true);
+              if (!assignable.some((m) => m.id === serviceForm.mechanicId))
+                return notify("Pilih montir aktif untuk pekerjaan ini.", true);
               if (!serviceForm.name.trim())
                 return notify("Isi nama pekerjaan.", true);
               if (serviceForm.wage > serviceForm.price) {
                 notify("Ongkos montir tidak boleh melebihi biaya jasa.", true);
                 return;
               }
-              setCart((a) => [
-                ...a,
-                {
-                  ...serviceForm,
-                  name: serviceForm.name.trim(),
-                  kind: "service",
-                  quantity: 1,
-                },
-              ]);
-              setService(false);
+              const details = { ...serviceForm, name: serviceForm.name.trim() };
+              setCart((lines) =>
+                editing === null
+                  ? [...lines, { ...details, kind: "service", quantity: 1 }]
+                  : lines.map((line, i) =>
+                      i === editing ? { ...line, ...details } : line,
+                    ),
+              );
+              closeService();
             }}
           >
             <div className="form-grid">
@@ -839,7 +959,16 @@ function Checkout() {
                   ))}
                 </select>
               </Field>
-              <Field label="Montir bertugas">
+              <Field
+                label="Montir bertugas"
+                hint={
+                  !assignable.length
+                    ? "Belum ada montir aktif. Hubungi pemilik bengkel."
+                    : !assignable.some((m) => m.id === serviceForm.mechanicId)
+                      ? "Pilih kembali montir yang tersedia."
+                      : undefined
+                }
+              >
                 <select
                   required
                   value={serviceForm.mechanicId}
@@ -891,12 +1020,16 @@ function Checkout() {
               </Field>
             </div>
             <div className="modal-footer">
-              <Button type="button" onClick={() => setService(false)}>
+              <Button type="button" onClick={closeService}>
                 Kembali ke nota
               </Button>
-              <Button type="submit" variant="primary">
-                <Plus size={16} />
-                Tambahkan jasa
+              <Button
+                type="submit"
+                variant="primary"
+                disabled={!assignable.length}
+              >
+                {editing === null ? <Plus size={16} /> : <Save size={16} />}
+                {editing === null ? "Tambahkan jasa" : "Simpan perubahan"}
               </Button>
             </div>
           </form>
@@ -921,7 +1054,13 @@ function Checkout() {
               setTendered={setTendered}
             />
           </div>
-          <FormError error={conflict || error} />
+          <FormError
+            error={
+              invalidCash
+                ? "Masukkan uang tunai dalam rupiah bulat dari nol hingga Rp1 miliar."
+                : conflict || error
+            }
+          />
           <div className="modal-footer">
             <Button disabled={busy} onClick={() => setPay(false)}>
               Periksa kembali
@@ -929,7 +1068,11 @@ function Checkout() {
             <Button
               variant="primary"
               busy={busy}
-              disabled={blocked || (method === "CASH" && tendered < total)}
+              disabled={
+                blocked ||
+                invalidCash ||
+                (method === "CASH" && tendered < total)
+              }
               onClick={() => save("PAID")}
             >
               Selesaikan pembayaran

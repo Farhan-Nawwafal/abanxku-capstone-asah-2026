@@ -1,0 +1,86 @@
+.teamFilters > :global(.filter-control) {
+  min-width: 9.5rem;
+}
+
+.task {
+  padding-block-start: 1rem;
+  border-block-start: 1px solid var(--line);
+}
+
+.queueTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.625rem;
+}
+
+.queueTools > select {
+  flex: 1 1 10rem;
+}
+
+.queueTools small {
+  flex-basis: 100%;
+}
+
+.queueTools input,
+.queueTools select {
+  min-height: 44px;
+  font-size: 0.75rem;
+}
+
+.queueTools > :global(.search-box) {
+  min-width: 0;
+  flex: 2 1 16rem;
+}
+
+.catalog > button {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.catalog > button > div {
+  flex-wrap: wrap;
+}
+
+.line .edit {
+  display: flex;
+  min-height: 2.5rem;
+  font-size: 0.75rem;
+}
+
+@media (max-width: 920px) {
+  .teamFilters > :global(.filter-label) {
+    display: none;
+  }
+
+  .teamFilters > :global(.search-box) {
+    flex-basis: 100%;
+  }
+
+  .teamFilters > :global(.filter-control),
+  .teamFilters > button {
+    min-width: 0;
+    flex: 1 1 calc(25% - 12px);
+  }
+}
+
+@media (max-width: 680px) {
+  .teamFilters > :global(.filter-control),
+  .teamFilters > button {
+    flex-basis: calc(50% - 12px);
+  }
+
+  .task .workActions {
+    width: 100%;
+  }
+
+  .task .workActions > button {
+    flex: 1 1 auto;
+  }
+}
+
+@media (max-width: 390px) {
+  .line > :global(.product-icon) {
+    display: none;
+  }
+}

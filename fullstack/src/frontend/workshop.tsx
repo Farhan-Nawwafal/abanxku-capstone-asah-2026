@@ -32,6 +32,8 @@ import {
   RefreshCw,
   ShieldCheck,
   Search,
+  ChevronRight,
+  WifiOff,
 } from "lucide-react";
 import type {
   Snapshot,
@@ -48,7 +50,7 @@ import { WorkspaceQueries } from "./workspace-queries";
 import { LoadingRows } from "./loading-rows";
 import "./workspace-tools.css";
 import { useWorkshopSync } from "./use-workshop-sync";
-import { initials, dateLabel } from "@/lib/format";
+import { initials, dateLabel, timeLabel } from "@/lib/format";
 import { archiveEnd, archiveStart, streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
@@ -67,9 +69,6 @@ import { Settings, Guide } from "./settings";
 const StreamlitModal = dynamic(() => import("./streamlit-modal").then(m => m.StreamlitModal));
 const WorkspaceSearch = dynamic(() => import("./workspace-search").then(m => m.WorkspaceSearch), {
   loading: () => <LoadingRows label="Menyiapkan pencarian" />,
-});
-const clock = new Intl.DateTimeFormat("id-ID", {
-  timeZone: "Asia/Jakarta", timeStyle: "medium", hour12: false,
 });
 const Analysis = dynamic(() => import("./analysis").then((m) => m.Analysis), {
   // Mount the filters with their handlers so an early source selection is retained.
@@ -384,6 +383,12 @@ export function Workshop({
       );
     }
   }
+  const connected = syncStatus === "Pembaruan langsung aktif";
+  const lastRead = lastSynced ? timeLabel(lastSynced) + " WIB" : "";
+  const syncLabel = refreshing ? "Memperbarui" :
+    connected ? (lastSynced ? "Diperbarui" : "Memuat data") :
+    syncStatus.startsWith("Menghubungkan") ? "Menghubungkan" :
+    syncStatus === "Luring" ? "Luring" : "Perlu diperbarui";
   return (
     <Context.Provider value={context}>
       <WorkspaceQueries key={user.id + ":" + user.role}>
@@ -419,23 +424,14 @@ export function Workshop({
           </nav>
           <div className="topbar-tools">
             <button
-              className="icon-button optional-tool"
-              aria-label="Muat ulang data"
-              title="Muat ulang data"
-              disabled={refreshing}
-              aria-busy={refreshing}
-              onClick={async () => {
-                setRefreshing(true);
-                try {
-                  await refresh();
-                } catch (e) {
-                  notify((e as Error).message, true);
-                } finally {
-                  setRefreshing(false);
-                }
-              }}
+              type="button" className="icon-button workspace-lookup"
+              onClick={() => setModal({ kind: "search" })}
+              aria-label="Pencarian global" aria-haspopup="dialog"
+              aria-expanded={modal?.kind === "search"}
+              aria-keyshortcuts="Control+k Meta+k" title="Cari di ruang kerja (Ctrl+K atau ⌘K)"
             >
-              <RefreshCw size={16} className={refreshing ? "spin" : ""} />
+              <Search size={17} aria-hidden="true" />
+              <span>Cari</span><kbd>Ctrl K</kbd>
             </button>
             <button
               className="icon-button"
@@ -495,22 +491,45 @@ export function Workshop({
           </div>
         </header>
         <main id="main-content" className="page-enter">
+          <div className="workspace-meta">
+            <div className="breadcrumb workspace-trail">
+              <span>Ruang kerja</span>
+              <ChevronRight size={13} aria-hidden="true" />
+              <strong title={data.settings.name}>{data.settings.name}</strong>
+            </div>
+            <div className="workspace-sync" data-paused={!connected}>
+              <span id="workspace-update" role="status" title={syncStatus}>
+                {syncStatus === "Luring" && <WifiOff size={14} aria-hidden="true" />}
+                {syncLabel}
+                {lastSynced && !refreshing && (
+                  <time dateTime={lastSynced.toISOString()}
+                    aria-label={"Sinkronisasi terakhir " + dateLabel(lastSynced) + " pukul " + lastRead}>
+                    {lastRead}
+                  </time>
+                )}
+              </span>
+              <button type="button" className="workspace-refresh"
+                aria-label="Muat ulang data" aria-describedby="workspace-update"
+                title="Muat ulang data" disabled={refreshing || syncStatus === "Luring"}
+                aria-busy={refreshing}
+                onClick={async () => {
+                  setRefreshing(true);
+                  try {
+                    await refresh();
+                    notify("Data bengkel sudah diperbarui.");
+                  } catch (e) {
+                    notify((e as Error).message, true);
+                  } finally {
+                    setRefreshing(false);
+                  }
+                }}>
+                <RefreshCw size={15} aria-hidden="true" className={refreshing ? "spin" : ""} />
+              </button>
+            </div>
+          </div>
           <section className="page-heading">
             <div className="heading-left">
               <div>
-                <div className="breadcrumb workspace-trail">
-                  Ruang kerja <span>/</span> {data.settings.name}
-                  <button type="button" className="workspace-lookup" onClick={() => setModal({ kind: "search" })}
-                    aria-label="Pencarian global" aria-haspopup="dialog" aria-keyshortcuts="Control+k Meta+k">
-                    <Search size={13} /> Cari <kbd>Ctrl K</kbd>
-                  </button>
-                  <span className="workspace-sync" data-paused={syncStatus !== "Pembaruan langsung aktif"}
-                    title={syncStatus + (lastSynced ? " · " + dateLabel(lastSynced) : "")}>
-                    {syncStatus === "Pembaruan langsung aktif" ? "Sinkron" :
-                      syncStatus.startsWith("Menghubungkan") ? "Menghubungkan" : syncStatus}
-                    {lastSynced && <time dateTime={lastSynced.toISOString()} aria-label={"Sinkronisasi terakhir " + clock.format(lastSynced) + " WIB"}>{clock.format(lastSynced)} WIB</time>}
-                  </span>
-                </div>
                 <h1>{title}</h1>
                 <p>{subtitle}</p>
               </div>

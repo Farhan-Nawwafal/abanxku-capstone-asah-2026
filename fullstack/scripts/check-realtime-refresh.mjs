@@ -185,6 +185,18 @@ export async function measureWorkspaceRefresh(context, base) {
     await tick(230);
     await expect.poll(() => count).toBeGreaterThan(beforeOffline);
     await expect.poll(() => inFlight).toBe(0);
+    const afterFallback = count;
+    await page.evaluate(() => window.dispatchEvent(new Event("offline")));
+    await expect(button).toBeDisabled();
+    await expect(page.locator(".workspace-sync")).toContainText("Luring");
+    await page.clock.fastForward(60_500);
+    await tick(240);
+    expect(count).toBe(afterFallback);
+    await page.evaluate(() => window.dispatchEvent(new Event("online")));
+    await signal("ready");
+    await tick(240);
+    await expect.poll(() => count).toBe(afterFallback + 1);
+    await expect(button).toBeEnabled();
     return {
       idleReads,
       hiddenReads,
@@ -192,7 +204,7 @@ export async function measureWorkspaceRefresh(context, base) {
       peakBeforeRelease,
       raceReads,
       appliedLatest,
-      offlineFallbackReads: count - beforeOffline,
+      offlineFallbackReads: afterFallback - beforeOffline,
     };
   } finally {
     await page.close();
