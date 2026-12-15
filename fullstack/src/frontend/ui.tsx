@@ -166,6 +166,7 @@ export function ModalSequence({ children }: { children: ReactNode }) {
 
 export function Modal({
   title,
+  actions,
   description,
   children,
   open = true,
@@ -174,6 +175,7 @@ export function Modal({
   side = false,
 }: {
   title: string;
+  actions?: ReactNode;
   description?: string;
   children: ReactNode;
   open?: boolean;
@@ -222,6 +224,7 @@ export function Modal({
                 {description ?? "Lengkapi informasi berikut."}
               </Dialog.Description>
             </div>
+            {actions}
             <Dialog.Close className="icon-button" aria-label="Tutup dialog">
               <X size={20} />
             </Dialog.Close>

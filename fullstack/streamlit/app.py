@@ -12,6 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
 from dashboard_theme import theme_picker
+from report_access import request_ticket, verified_email
 from report_charts import apply_brand, rupiah, sales_panels
 from report_navigation import login_navigation, public_app_url, report_query
 
@@ -25,9 +26,14 @@ st.title("Kinerja Bengkel Terus Jaya")
 
 def require_workshop_login(report):
     if embedded:
-        query = report_query(report)
-        st.info("Buka laporan di tab baru untuk menggunakan akun Google Pemilik.")
-        st.link_button("Buka laporan di tab baru", f"{public_app_url()}?{query}")
+        ticket = request_ticket()
+        if ticket is None:
+            st.caption("Memeriksa akses Pemilik…")
+        elif verified_email(ticket):
+            return ticket
+        else:
+            st.info("Sesi Pemilik belum terhubung. Buka kembali dasbor dari Analisis atau masuk di tab baru.")
+            st.link_button("Buka laporan di tab baru", f"{public_app_url()}?{report_query(report)}")
         st.stop()
     if login_status is None:
         st.error("Konfigurasi masuk Google belum tersedia. Hubungi pengelola dasbor.")
@@ -96,6 +102,10 @@ def basket_matrix(db, params, catalog):
 
 def read_report(load):
     """Check the viewer and read the report in a single PostgreSQL snapshot."""
+    email = verified_email(report_ticket) if embedded else st.user.email
+    if not email:
+        # Clear all previously rendered panels if a fragment loses its session.
+        st.rerun()
     try:
         conn = st.connection("workshop", type="sql")
     except (StreamlitAPIException, StreamlitSecretNotFoundError, SQLAlchemyError):
@@ -105,7 +115,7 @@ def read_report(load):
         with conn.engine.connect().execution_options(isolation_level="REPEATABLE READ") as db:
             with db.begin():
                 allowed = db.scalar(text("SELECT workshop_reporting.can_view(:email)"),
-                                    {"email": st.user.email})
+                                    {"email": email})
                 if not allowed:
                     st.error("Dasbor tersedia untuk pemilik bengkel yang aktif.")
                     return
@@ -305,7 +315,7 @@ if report == "Arsip penjualan":
     archive_report()
     st.stop()
 
-require_workshop_login(report)
+report_ticket = require_workshop_login(report)
 if report == "Persediaan saat ini":
     inventory()
 elif report == "Arsip dan penjualan baru":

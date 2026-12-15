@@ -88,7 +88,7 @@ Aplikasi tersedia di **http://localhost:3000**. Panduan konfigurasi Windows/Linu
 
 ## Integrasi analisis dan model stok
 
-Pada **Analisis → Dasbor Streamlit**, Pemilik dapat membuka dasbor tim. Pengunjung dapat membuka tautan langsung dan memilih **Arsip penjualan** untuk melihat data sintetis 2024–2025. Laporan nota lunas dan persediaan terbaru menggunakan PostgreSQL bengkel dan login Google Pemilik aktif. [Buka dasbor YONK JAYA](https://dashboard-yonk-jaya-terus.streamlit.app/) · [Konfigurasi dan uji satu nota](docs/SERAH-TERIMA-STREAMLIT.md)
+Pada **Analisis → Dasbor Streamlit**, Pemilik dapat melihat penjualan dan persediaan dari PostgreSQL langsung di dalam modal menggunakan sesi YONK JAYA yang aktif. Pilih **Buka di tab baru** untuk membuka Streamlit terpisah dan masuk dengan Google jika diminta. Pengunjung dapat memilih **Arsip penjualan** untuk melihat data sintetis 2024–2025. [Buka dasbor YONK JAYA](https://dashboard-yonk-jaya-terus.streamlit.app/) · [Konfigurasi dan uji satu nota](docs/SERAH-TERIMA-STREAMLIT.md)
 
 Worker stok menggunakan layanan FastAPI tim AI Engineer. [Kontrak integrasi model](docs/INTEGRATIONS.md)
 

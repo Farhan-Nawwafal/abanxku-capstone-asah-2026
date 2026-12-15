@@ -57,7 +57,7 @@ export function streamlitReportUrl(address: string, selection: AnalysisSelection
     const labels: Record<string, string> = { lunas: "Lunas", selesai: "Selesai", pending: "Menunggu" };
     if (archived && labels[selection.status]) query.set("status", labels[selection.status]);
   }
-  if (embed && query.get("laporan") === "Arsip penjualan") {
+  if (embed) {
     query.set("embed", "true");
     query.set("embed_options", "show_toolbar");
   }

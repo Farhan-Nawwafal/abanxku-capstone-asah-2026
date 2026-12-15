@@ -8,7 +8,7 @@ const selected = {
   category: "Oli & Pelumas", status: "all",
 };
 
-test("laporan operasional membuka periode web di tab mandiri meski URL lama disematkan", () => {
+test("periode penjualan sama di panel dan di tab mandiri", () => {
   const query = new URL(streamlitReportUrl(address, selected)).searchParams;
   assert.equal(query.get("laporan"), "Kinerja penjualan");
   assert.deepEqual(query.getAll("sales_period"), ["2026-11-30", "2026-12-10"]);
@@ -16,7 +16,12 @@ test("laporan operasional membuka periode web di tab mandiri meski URL lama dise
   assert.equal(query.get("tema"), "dark");
   assert.equal(query.has("embed"), false);
   assert.equal(query.has("embed_options"), false);
-  assert.equal(streamlitReportUrl(address, selected, true), streamlitReportUrl(address, selected));
+  const panel = new URL(streamlitReportUrl(address, selected, true)).searchParams;
+  assert.deepEqual(panel.getAll("embed"), ["true"]);
+  assert.deepEqual(panel.getAll("embed_options"), ["show_toolbar"]);
+  panel.delete("embed");
+  panel.delete("embed_options");
+  assert.deepEqual([...panel], [...query]);
 });
 
 test("arsip dan persediaan membawa filter sesuai jenis laporan", () => {
@@ -30,7 +35,15 @@ test("arsip dan persediaan membawa filter sesuai jenis laporan", () => {
   assert.equal(archive.get("embed"), "true");
   const stock = new URL(streamlitReportUrl(address, { ...selected, tab: "restock" }, true)).searchParams;
   assert.equal(stock.get("laporan"), "Persediaan saat ini");
-  assert.equal(stock.has("embed"), false);
+  assert.equal(stock.get("embed"), "true");
+  assert.equal(stock.get("embed_options"), "show_toolbar");
   assert.equal(stock.has("sales_period"), false);
   assert.equal(stock.has("kategori"), false);
+  const standaloneStock = new URL(streamlitReportUrl(address, {
+    ...selected, tab: "restock",
+  })).searchParams;
+  assert.deepEqual([...standaloneStock], [
+    ["tema", "dark"],
+    ["laporan", "Persediaan saat ini"],
+  ]);
 });

@@ -24,7 +24,6 @@ import {
   Sun,
   Moon,
   Plus,
-  ArrowUpRight,
   CircleHelp,
   Menu,
   LogOut,
@@ -45,7 +44,8 @@ import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
 import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel } from "@/lib/format";
-import { streamlitOrigin, streamlitReportUrl, type AnalysisSelection } from "@/lib/streamlit";
+import { streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
+import { StreamlitModal } from "./streamlit-modal";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
 import { Assistant, BusinessModals } from "./workshop-modals";
 import { Overview } from "./overview";
@@ -318,24 +318,11 @@ export function Workshop({
       action = <Button disabled>Dasbor Streamlit belum tersedia</Button>;
     } else if (teamDashboard && !inventory && invalidRange) {
       action = <Button disabled title="Periksa rentang tanggal">Dasbor Streamlit</Button>;
-    } else if (teamDashboard && !inventory && selection.source === "historical") {
+    } else {
       action = (
         <Button variant="primary" onClick={() => setModal({ kind: "streamlit" })}>
           Dasbor Streamlit <ChartNoAxesCombined size={16} />
         </Button>
-      );
-    } else {
-      // Streamlit's Google sign-in needs a top-level browser tab.
-      action = (
-        <a
-          className="button primary"
-          href={teamDashboard ? streamlitReportUrl(address, selection) : address}
-          title="Buka Dasbor Streamlit di tab baru"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          Dasbor Streamlit <ArrowUpRight size={16} />
-        </a>
       );
     }
   }
@@ -535,23 +522,14 @@ export function Workshop({
       )}
       {modal?.kind === "streamlit" &&
         module === "analisis" &&
+        data.settings.streamlitUrl &&
         user.role === "OWNER" && (
-          <Modal title="Dasbor Streamlit" description="Arsip penjualan sintetis 2024–2025" wide onClose={() => setModal(null)}>
-            <a
-              href={streamlitReportUrl(data.settings.streamlitUrl, selection)}
-              className="button mb-3"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              Buka di tab baru <ArrowUpRight size={16} />
-            </a>
-            <iframe
-              className="streamlit-frame"
-              title="Dasbor kinerja Bengkel Terus Jaya Motor"
-              referrerPolicy="no-referrer"
-              src={streamlitReportUrl(data.settings.streamlitUrl, selection, true)}
-            />
-          </Modal>
+          <StreamlitModal
+            key={data.settings.streamlitUrl}
+            address={data.settings.streamlitUrl}
+            selection={selection}
+            onClose={() => setModal(null)}
+          />
         )}
       {(modal?.kind === "notifications" || modal?.kind === "assistant") && (
         <Modal
