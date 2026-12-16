@@ -4,16 +4,54 @@ import { runStockModel, supportsStockQuestion } from "./stock-model";
 import { runModel } from "./model-runner";
 import { safeAnswer } from "./assistant-history";
 import { modelCategories, type ModelOutput } from "../lib/model-contract";
-import type { Prisma } from "@/generated/prisma/client";
+import { Prisma } from "@/generated/prisma/client";
+
+type Predictions = Map<string, ReturnType<typeof runStockModel>>;
+// Prisma writes UTC into TIMESTAMP(3) without a zone. Comparing to NOW()
+// directly would make an active claim look seven hours old on a WIB server.
+const available = Prisma.sql`(status = 'PENDING' OR
+  (status = 'RUNNING' AND "claimedAt" < timezone('UTC', NOW()) - INTERVAL '2 minutes'))`;
+
+/** Vercel can finish committed stock events after sending the response.
+ * Questions and other SKUs always stay outside this batch. */
+export async function processStockEvents(productIds: string[]) {
+  const ids = [...new Set(productIds.filter(Boolean))];
+  if (!ids.length || !process.env.MODEL_SERVICE_URL) return 0;
+  const jobs = await db.$transaction(async (tx) => {
+    await setSystemActor(tx);
+    return tx.$queryRaw<Array<{ id: string }>>`
+      SELECT id FROM "ModelJob"
+      WHERE ${available}
+        AND "eventKey" NOT LIKE 'question:%'
+        AND input->'event'->>'category' = 'stok'
+        AND input->>'productId' IN (${Prisma.join(ids)})
+      ORDER BY "createdAt" DESC, id
+      LIMIT 32`;
+  });
+  // One recommendation per SKU in this batch. Access and persistence remain per recipient.
+  const predictions: Predictions = new Map();
+  const deadline = Date.now() + 20_000;
+  let processed = 0;
+  async function drain() {
+    while (Date.now() < deadline) {
+      const job = jobs.shift();
+      if (!job) break;
+      if (await processModelJob({ id: job.id, predictions })) processed++;
+    }
+  }
+  await Promise.all([drain(), drain()]);
+  return processed;
+}
 
 /** Database-backed bounded queue; each claim owns a unique attempt number. */
-export async function processModelJob() {
+export async function processModelJob(stock?: { id: string; predictions: Predictions }) {
   const claim = await db.$transaction(async (tx) => {
     await setSystemActor(tx);
     const [candidate] = await tx.$queryRaw<
       Array<{ id: string; attempts: number }>
     >`SELECT id, attempts FROM "ModelJob"
-      WHERE status = 'PENDING' OR (status = 'RUNNING' AND "claimedAt" < NOW() - INTERVAL '2 minutes')
+      WHERE ${available}
+      ${stock ? Prisma.sql`AND id = ${stock.id}` : Prisma.empty}
       ORDER BY "createdAt", id LIMIT 1 FOR UPDATE SKIP LOCKED`;
     if (!candidate) return { processed: false };
     if (candidate.attempts >= 3) {
@@ -60,8 +98,17 @@ export async function processModelJob() {
       input.event?.category === "stok" ||
       supportsStockQuestion(input.prompt ?? "");
     const remoteStock = Boolean(process.env.MODEL_SERVICE_URL && stockJob);
-    const output: ModelOutput & { generation?: "gemini" | "fallback" } =
-      remoteStock ? await runStockModel(input) : await runModel(job.input);
+    let output: ModelOutput & { generation?: "gemini" | "fallback" };
+    if (stock) {
+      if (!remoteStock || !input.productId || input.event?.category !== "stok")
+        throw new Error("Invalid stock event");
+      const prediction = stock.predictions.get(input.productId) ??
+        runStockModel({ productId: input.productId });
+      stock.predictions.set(input.productId, prediction);
+      output = await prediction;
+    } else {
+      output = remoteStock ? await runStockModel(input) : await runModel(job.input);
+    }
     if (!safeAnswer(output.answer) || !safeAnswer(output.modelVersion))
       throw new Error("Model output contains private data");
     await db.$transaction(async (tx) => {

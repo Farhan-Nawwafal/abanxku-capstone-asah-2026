@@ -10,14 +10,19 @@ const { createReadStream } = require("node:fs");
     .sort();
   if (!files.length) throw new Error("No installer artifacts found");
   const lines = [];
+  const arch = process.env.INSTALLER_ARCH || process.arch;
+  if (!["x64", "arm64"].includes(arch)) throw new Error("Unsupported target architecture");
   for (const name of files) {
+    // A macOS Intel runner can also package an Apple Silicon DMG.
+    if (name.endsWith(".dmg") && !name.endsWith("-mac-" + arch + ".dmg"))
+      throw new Error("DMG target does not match the checksum architecture");
     const hash = createHash("sha256");
     for await (const chunk of createReadStream(path.join(directory, name)))
       hash.update(chunk);
     lines.push(`${hash.digest("hex")}  ${name}`);
   }
   await fs.writeFile(
-    path.join(directory, `SHA256SUMS-${process.platform}-${process.arch}.txt`),
+    path.join(directory, `SHA256SUMS-${process.platform}-${arch}.txt`),
     lines.join("\n") + "\n",
   );
   console.log(`Checksums created for ${files.length} installer(s).`);

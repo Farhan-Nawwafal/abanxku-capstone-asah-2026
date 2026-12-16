@@ -80,3 +80,12 @@ Jalankan migrasi menggunakan koneksi basis data yang sesuai dengan lingkungan. G
 Pull Request menjalankan pemeriksaan kode, database, browser, dan container. Push ke `main` yang lulus menerbitkan image GHCR bertag SHA commit. Deployment menggunakan environment `production`, SSH host-key verification, migrasi, dan readiness database. Aktivasi dilakukan melalui `DEPLOY_ENABLED` setelah server dan Secrets dikonfigurasi.
 
 Lihat [QA.md](QA.md) untuk pengujian dan [DEPLOYMENT.md](DEPLOYMENT.md) untuk pengoperasian server.
+
+## Paket dari monorepo tim
+
+Setelah perubahan `fullstack/` masuk ke `master`, [Fullstack packages](https://github.com/Farhan-Nawwafal/abanxku-capstone-asah-2026/actions/workflows/fullstack-packages.yml) menggunakan direktori tersebut sebagai konteks Docker. Workflow di akar repositori menguji kedua image dengan PostgreSQL sementara sebelum login ke GHCR. Hanya job publikasi yang memperoleh izin tulis paket melalui token sementara GitHub Actions.
+
+- Image aplikasi menggunakan `ghcr.io/farhan-nawwafal/abanxku-capstone-asah-2026:<SHA_MASTER>`.
+- Image migrasi menggunakan tag yang sama dengan akhiran `-migrate`.
+
+Ganti `<SHA_MASTER>` dengan SHA lengkap commit grup yang lulus. Jangan mencampur SHA dari dua repositori. Lihat ringkasan workflow untuk mencocokkan digest. Paket pribadi tetap mengikuti `main`. Akses unduhan paket mengikuti izin GitHub Packages pemilik repositori.

@@ -19,7 +19,8 @@ import {
   stockHistory,
 } from "../src/backend/history";
 import { inbox, markNotificationsRead } from "../src/backend/notifications";
-import { processModelJob } from "../src/backend/model-worker";
+import { processModelJob, processStockEvents } from "../src/backend/model-worker";
+import { stockWorkerHealth } from "../src/backend/system-health";
 import { runStockModel, targetWeek } from "../src/backend/stock-model";
 import { assistantRequest, assistantResult } from "../src/backend/model-jobs";
 import { assistantHistory, saveModelAnswer } from "../src/backend/assistant-history";
@@ -1741,4 +1742,67 @@ test("ringkasan penjualan disimpan dengan sumber dan filter milik pemilik", asyn
   assert.equal(stored.status, "SUCCEEDED");
   assert.equal(stored.userId, owner);
   assert.ok(!JSON.stringify(stored.input).includes("item_teratas"));
+});
+
+test("stok aktif memicu prediksi terpisah per penerima tanpa memproses SKU lain", async (t) => {
+  const pending = () => db.modelJob.findMany({
+    where: { status: { in: ["PENDING", "RUNNING"] } },
+    select: { id: true, attempts: true },
+    orderBy: { id: "asc" },
+  });
+  const unrelated = await pending();
+  const previous = process.env.MODEL_SERVICE_URL;
+  process.env.MODEL_SERVICE_URL = "http://localhost:8000";
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  const requests: string[] = [];
+  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
+    assert.equal(url, "http://localhost:8000/recommend/restock");
+    const body = JSON.parse(String(init.body));
+    requests.push(body.kode_barang);
+    assert.equal(body.stok_saat_ini, 1);
+    assert.equal(body.stok_minimum, 5);
+    assert.ok(!("userId" in body || "email" in body || "location" in body));
+    return Response.json({
+      kode_barang: body.kode_barang,
+      minggu_target: body.tanggal_target,
+      jumlah_rekomendasi_beli: 7,
+      prediksi_permintaan_mingguan: 2,
+      model: "uji-pekerja",
+    });
+  });
+  const create = (sku: string) => service.createProduct({
+    sku, name: "Oli latihan " + sku, category: "Oli", unit: "botol",
+    location: "A-1", buyPrice: 20000, sellPrice: 30000, stock: 1, minStock: 5,
+  }, owner);
+  await db.user.create({
+    data: {
+      name: "Kasir latihan", email: "kasir-worker@example.test",
+      passwordHash: "not-a-login-hash", role: "CASHIER", status: "ACTIVE",
+    },
+  });
+  const first = await create("WORKER-001");
+  const other = await create("WORKER-002");
+  const jobs = (id: string) => db.modelJob.findMany({
+    where: { input: { path: ["productId"], equals: id } },
+  });
+  const recipients = await jobs(first.id);
+  assert.ok(recipients.length > 1);
+  assert.ok(recipients.every((job) => job.status === "PENDING"));
+  assert.equal(await processStockEvents([]), 0);
+  assert.equal(await processStockEvents([first.id, first.id]), recipients.length);
+  assert.equal(await processStockEvents([first.id]), 0);
+  assert.deepEqual(requests, ["WORKER-001"]);
+  assert.ok((await jobs(other.id)).every((job) => job.status === "PENDING"));
+  assert.ok((await jobs(first.id)).every((job) => job.status === "SUCCEEDED" && job.attempts === 1));
+  const notifications = await db.notification.findMany({ where: { modelVersion: "uji-pekerja" } });
+  assert.deepEqual(notifications.map(n => n.userId).sort(), recipients.map(j => j.userId).sort());
+  assert.equal((await stockWorkerHealth()).status, "partial");
+  const counts = await Promise.all([processStockEvents([other.id]), processStockEvents([other.id])]);
+  assert.equal(counts[0] + counts[1], recipients.length);
+  assert.ok((await jobs(other.id)).every((job) => job.status === "SUCCEEDED" && job.attempts === 1));
+  assert.deepEqual(await pending(), unrelated);
+  assert.match((await stockWorkerHealth()).detail, /hasil tersimpan/);
 });

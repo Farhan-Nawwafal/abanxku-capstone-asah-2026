@@ -6,7 +6,8 @@
 npm ci
 npm run check
 npm run test:integration
-npm audit --audit-level=high
+npm audit --audit-level=moderate
+npm --prefix desktop audit --audit-level=moderate
 npm run build
 npm run test:e2e -- --full-ui
 ```
