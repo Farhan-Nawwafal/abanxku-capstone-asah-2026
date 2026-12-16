@@ -60,7 +60,7 @@ export function SystemHealth() {
       <div role="status" aria-busy={busy}>
         {current && (
           <>
-            <ul className="mt-4 grid gap-4 md:grid-cols-3">
+            <ul className="mt-4 grid gap-4 sm:grid-cols-2">
               {current.checks.map(({ name, status, detail }) => (
                 <li key={name} className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

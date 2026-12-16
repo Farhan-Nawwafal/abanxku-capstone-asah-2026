@@ -87,3 +87,9 @@ Paket awal belum memakai sertifikat code signing Windows atau Apple Developer no
 - Perubahan server menghapus sesi lokal lama. Sesudah memakai komputer bersama, keluar dari akun melalui aplikasi web sebelum menutup jendela.
 
 Kontrol tersebut mengikuti [panduan keamanan Electron](https://www.electronjs.org/docs/latest/tutorial/security). Keamanan data tetap bergantung pada autentikasi dan otorisasi server, pembaruan dependensi, konfigurasi HTTPS, backup, dan pengelolaan perangkat pengguna.
+
+## Pemeriksaan installer
+
+GitHub Actions memeriksa target ARM64 pada program di dalam DMG, versi aplikasi dan keberadaan arsip Electron. Bila kapasitas macOS ARM64 habis, pengelola dapat memilih mesin pembuat Intel melalui variabel repositori `DESKTOP_MACOS_INTEL=true` dan menjalankan ulang workflow. Nilai ini opsional. Target unduhan tetap macOS Apple Silicon. Setelah kapasitas kembali tersedia, hapus variabel tersebut.
+
+Workflow menyimpan artefak dari tag desktop selama tiga hari untuk pemeriksaan. Rilis yang sudah terbit mempertahankan pemasang lama sampai pasangan pemasang dan checksum pengganti diperiksa. Cocokkan setiap SHA-256 dengan berkas platformnya sebelum memperbarui unduhan.

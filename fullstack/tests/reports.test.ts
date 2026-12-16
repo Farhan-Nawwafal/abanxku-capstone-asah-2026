@@ -51,7 +51,19 @@ test("spreadsheet keeps rupiah numeric and user content as text, not formulas", 
   const file = await cashSpreadsheet(report);
   const book = new ExcelJS.Workbook();
   await book.xlsx.load(Buffer.from(file) as unknown as ExcelJS.Buffer);
+  assert.deepEqual(book.worksheets.map((entry) => entry.name), [
+    "Buku kas",
+    "Rekap per metode",
+    "Keterangan",
+  ]);
+  assert.match(book.getWorksheet("Keterangan")!.getCell("A3").text, /^2 transaksi/);
   const sheet = book.getWorksheet("Buku kas")!;
+  assert.equal(sheet.views[0].state, "frozen");
+  assert.equal(sheet.views[0].ySplit, 8);
+  assert.equal(sheet.autoFilter, "A8:F10");
+  assert.equal(sheet.getCell("A1").value, report.name);
+  assert.equal(sheet.getCell("D9").value, "Tunai");
+  assert.equal(sheet.getCell("D10").value, "TRANSFER");
   assert.equal(sheet.getCell("B9").value, report.rows[0].description);
   assert.equal(sheet.getCell("B9").type, ExcelJS.ValueType.String);
   assert.equal(sheet.getCell("E9").value, 125000);
@@ -61,6 +73,35 @@ test("spreadsheet keeps rupiah numeric and user content as text, not formulas", 
   assert.equal(sheet.getCell("E6").value, 90000);
   assert.equal(sheet.getCell("E6").numFmt, '"Rp"#,##0;[Red]("Rp"#,##0)');
   assert.equal(sheet.pageSetup.printTitlesRow, "8:8");
+});
+
+test("rekap XLSX mencocokkan penerimaan, pengeluaran, dan cakupan hasil ekspor", async () => {
+  const items = [
+    ...report.rows,
+    { ...report.rows[1], method: "CASH" },
+    { ...report.rows[0], method: "QRIS", amount: 50000 },
+  ];
+  for (const rows of [items, items.slice(1, 2), []]) {
+    const book = new ExcelJS.Workbook();
+    const file = await cashSpreadsheet({ ...report, rows });
+    await book.xlsx.load(Buffer.from(file) as unknown as ExcelJS.Buffer);
+    const summary = book.getWorksheet("Rekap per metode")!;
+    const end = 5 + new Set(rows.map((row) => row.method)).size;
+    const total = reportTotals(rows);
+    assert.equal(summary.getCell(end, 1).value, "Total");
+    assert.equal(summary.getCell(end, 2).value, rows.length);
+    assert.equal(summary.getCell(end, 3).value, total.income);
+    assert.equal(summary.getCell(end, 4).value, total.expense);
+    assert.equal(summary.getCell(end, 5).value, total.income - total.expense);
+    if (rows === items) {
+      assert.equal(summary.getCell("A5").value, "Tunai");
+      assert.equal(summary.getCell("B5").value, 2);
+      assert.equal(summary.getCell("E5").value, 90000);
+      assert.equal(summary.getCell("E6").value, 50000);
+      assert.equal(summary.getCell("E7").value, -35000);
+    }
+  }
+  assert.throws(() => reportTotals([{ ...items[0], kind: "UNKNOWN" }]), /Jenis arus kas/);
 });
 
 test("PDF paginates long descriptions and accepts unsupported characters explicitly", async () => {

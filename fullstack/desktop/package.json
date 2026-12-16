@@ -83,6 +83,12 @@
   },
   "overrides": {
     "tar": "8.1.2",
-    "minimatch@>=7": "11.0.10"
+    "minimatch@>=7": "11.0.10",
+    "@electron/asar": "4.3.4",
+    "@electron/universal": "3.0.6",
+    "rimraf": {
+      "glob": "14.0.9"
+    },
+    "semver@~7.7.3": "7.8.6"
   }
 }

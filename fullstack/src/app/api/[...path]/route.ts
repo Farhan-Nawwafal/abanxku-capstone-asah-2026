@@ -9,7 +9,7 @@ import {
   deleteTeamAccount,
   deleteMechanicProfile,
 } from "@/backend/team";
-import { NextRequest, NextResponse } from "next/server";
+import { after, NextRequest, NextResponse } from "next/server";
 import { Prisma } from "@/generated/prisma/client";
 import { z, ZodError } from "zod";
 import { db } from "@/backend/db";
@@ -48,6 +48,31 @@ import { financeHistory, saleHistory, stockHistory } from "@/backend/history";
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ path: string[] }> };
+
+// Only schedule after the inventory transaction has returned successfully.
+// Persistent deployments keep using the separate PostgreSQL/Redis worker.
+function stockResponse(
+  result: { id: string; lines?: { productId: string | null }[]; status?: string },
+  status = 200,
+) {
+  if (process.env.VERCEL === "1" && process.env.MODEL_SERVICE_URL) {
+    const ids = result.lines
+      ? result.lines.flatMap((line) =>
+          result.status === "PAID" && line.productId ? [line.productId] : [],
+        )
+      : [result.id];
+    if (ids.length)
+      after(async () => {
+        try {
+          const { processStockEvents } = await import("@/backend/model-worker");
+          await processStockEvents(ids);
+        } catch {
+          console.warn("Antrean prediksi stok belum selesai. Periksa koneksi layanan.");
+        }
+      });
+  }
+  return json(result, status);
+}
 
 function analyticsFilters(q: URLSearchParams) {
   const source = q.get("source") === "live" ? "live" : "historical";
@@ -548,22 +573,22 @@ async function handle(req: NextRequest, context: Context) {
       if (method === "GET" && route === "products/codes")
         return json(await service.productCodes(user.role === "OWNER"));
       if (method === "POST" && path.length === 1)
-        return json(await service.createProduct(body, user.id), 201);
+        return stockResponse(await service.createProduct(body, user.id), 201);
       if (method === "PATCH" && path.length === 2)
-        return json(await service.updateProduct(path[1], body, user.id));
+        return stockResponse(await service.updateProduct(path[1], body, user.id));
       if (method === "DELETE" && path.length === 2) {
         await requireUser(["OWNER"]);
         await service.archiveProduct(path[1], user.id);
         return json({ ok: true });
       }
       if (method === "POST" && path[2] === "receive")
-        return json(await service.receiveStock(path[1], body, user.id));
+        return stockResponse(await service.receiveStock(path[1], body, user.id));
       if (method === "POST" && path[2] === "move") {
         const move = z.object({
           location: z.string(),
           expectedUpdatedAt: z.string().datetime().optional(),
         }).parse(body);
-        return json(await service.moveProduct(
+        return stockResponse(await service.moveProduct(
           path[1], move.location, user.id, move.expectedUpdatedAt,
         ));
       }
@@ -572,9 +597,9 @@ async function handle(req: NextRequest, context: Context) {
       if (method === "POST" && path[2] === "complete")
         return json(await service.completeSale(path[1], user.id));
       if (method === "POST" && path.length === 1)
-        return json(await service.createSale(body, user.id, true), 201);
+        return stockResponse(await service.createSale(body, user.id, true), 201);
       if (method === "POST" && path[2] === "pay")
-        return json(await service.paySale(path[1], body, user.id));
+        return stockResponse(await service.paySale(path[1], body, user.id));
       if (method === "DELETE" && path.length === 2) {
         await service.discardSale(path[1], user.id);
         return json({ ok: true });

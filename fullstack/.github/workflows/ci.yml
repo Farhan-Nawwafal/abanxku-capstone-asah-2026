@@ -62,7 +62,7 @@ jobs:
       - run: npm run test:integration
         env:
           STREAMLIT_PYTHON: ${{ runner.temp }}/streamlit/bin/python
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate
       - run: npm run build
       - run: npx playwright install --with-deps chromium
       - name: Capture operational screens with a fresh fixture

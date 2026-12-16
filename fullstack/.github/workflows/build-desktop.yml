@@ -15,7 +15,9 @@ jobs:
           - os: windows-latest
             platform: win
             arch: x64
-          - os: macos-latest
+          # An Intel builder can package the same ARM64 target if the
+          # Apple Silicon pool is at capacity. Do not accept arbitrary runners.
+          - os: ${{ vars.DESKTOP_MACOS_INTEL == 'true' && 'macos-15-intel' || 'macos-latest' }}
             platform: mac
             arch: arm64
           - os: ubuntu-latest
@@ -42,9 +44,39 @@ jobs:
         run: node -e "require('node:assert/strict').equal(process.env.GITHUB_REF_NAME, 'desktop-v' + require('./package.json').version)"
       - run: npm ci
       - run: npm run check
-      - run: npm audit --audit-level=high
+      - run: npm audit --audit-level=moderate
       - run: npm run dist -- --${{ matrix.platform }} --${{ matrix.arch }}
+      - name: Verify Apple Silicon binary and disk image
+        if: matrix.platform == 'mac'
+        shell: bash
+        run: |
+          set -euo pipefail
+          images=(dist/*-mac-arm64.dmg)
+          [[ ${#images[@]} == 1 && -s "${images[0]}" ]]
+          hdiutil verify "${images[0]}"
+          mount_path="$(mktemp -d "$RUNNER_TEMP/yonk.XXXXXX")"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount_path" "${images[0]}"
+          trap 'hdiutil detach "$mount_path"' EXIT
+          app="$mount_path/YONK JAYA.app/Contents"
+          lipo "$app/MacOS/YONK JAYA" -verify_arch arm64
+          [[ -s "$app/Resources/app.asar" ]]
+          [[ "$(plutil -extract CFBundleShortVersionString raw "$app/Info.plist")" == "$(node -p 'require("./package.json").version')" ]]
       - run: npm run checksums
+        env:
+          INSTALLER_ARCH: ${{ matrix.arch }}
+      - name: Retain checked installers for updating an existing prerelease
+        if: inputs.publish
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: desktop-${{ matrix.platform }}-${{ matrix.arch }}
+          path: |
+            desktop/dist/*.exe
+            desktop/dist/*.dmg
+            desktop/dist/*.AppImage
+            desktop/dist/SHA256SUMS-*.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 3
       - name: Upload the installer and checksum to the draft
         if: inputs.publish
         shell: bash

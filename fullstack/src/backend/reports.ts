@@ -42,6 +42,8 @@ const rowValues = (r: ReportRow) => [
 export function reportTotals(rows: ReportRow[]) {
   return rows.reduce(
     (sum, row) => {
+      if (row.kind !== "INCOME" && row.kind !== "EXPENSE")
+        throw new AppError("Jenis arus kas tidak valid.");
       if (!Number.isSafeInteger(row.amount) || row.amount < 0)
         throw new AppError("Nominal laporan tidak valid.");
       sum[row.kind === "INCOME" ? "income" : "expense"] += row.amount;
@@ -146,6 +148,50 @@ export async function cashSpreadsheet(report: CashReport) {
   sheet.pageSetup.printTitlesRow = "8:8";
   sheet.headerFooter.oddFooter =
     "&LArus kas bukan laba bersih.&RHalaman &P / &N";
+  // Reconcile against the exact same permission-scoped rows as the book.
+  const methods = new Map<string, ReportRow[]>();
+  for (const row of report.rows) {
+    const group = methods.get(row.method);
+    if (group) group.push(row);
+    else methods.set(row.method, [row]);
+  }
+  const summary = book.addWorksheet("Rekap per metode", {
+    pageSetup: { paperSize: 9, orientation: "landscape", fitToPage: true },
+    views: [{ state: "frozen", ySplit: 4 }],
+  });
+  summary.columns = [22, 16, 26, 26, 26].map((width) => ({ width }));
+  summary.mergeCells("A1:E1");
+  summary.getCell("A1").value = report.name;
+  summary.getCell("A1").font = sheet.getCell("A1").font;
+  summary.getRow(1).height = 30;
+  summary.mergeCells("A2:E2");
+  summary.getCell("A2").value = filterDescription(report.filter);
+  summary.getCell("A2").alignment = { wrapText: true, vertical: "middle" };
+  summary.getRow(2).height = 46;
+  summary.getRow(4).values = [
+    "Metode", "Transaksi", "Masuk (Rp)", "Keluar (Rp)", "Arus bersih (Rp)",
+  ];
+  summary.getRow(4).height = 25;
+  summary.getRow(4).eachCell((cell) => { cell.style = sheet.getCell("A8").style; });
+  for (const [method, entries] of [...methods].sort(([a], [b]) => a.localeCompare(b))) {
+    const totals = reportTotals(entries);
+    summary.addRow([
+      method === "CASH" ? "Tunai" : method === "TRANSFER" ? "Transfer" : method,
+      entries.length, totals.income, totals.expense, totals.income - totals.expense,
+    ]);
+  }
+  const total = summary.addRow(["Total", report.rows.length, income, expense, income - expense]);
+  total.font = { bold: true, color: { argb: "FF31216D" } };
+  for (let i = 5; i <= total.number; i++) {
+    summary.getRow(i).height = 21;
+    for (const col of [3, 4, 5])
+      summary.getCell(i, col).numFmt = '"Rp"#,##0;[Red]("Rp"#,##0)';
+  }
+  summary.mergeCells(total.number + 2, 1, total.number + 2, 5);
+  const hint = summary.getCell(total.number + 2, 1);
+  hint.value = "Rekap mengikuti filter saat ekspor. Filter tambahan di lembar Buku kas tidak mengubah rekap. Cocokkan kolom Masuk dengan penerimaan sebelum biaya bank.";
+  hint.alignment = { wrapText: true, vertical: "middle" };
+  summary.getRow(total.number + 2).height = 40;
   const note = book.addWorksheet("Keterangan");
   note.columns = [{ width: 115 }];
   note.addRow([
