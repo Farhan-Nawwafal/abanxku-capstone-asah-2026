@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
+import { clearCheckoutStorage } from "../src/lib/checkout-session";
 import {
   checkoutDraft,
-  clearCheckoutStorage,
   matchesCheckout,
   pendingPayment,
   rejectedCheckout,

@@ -16,6 +16,10 @@
   --accent: #5643dc;
   --accent-soft: #efedff;
   --ink: #11132e;
+  --nav-label: #d9d9eb;
+  --nav-active: #6250cf;
+  --nav-selected: #fff;
+  --nav-hover: #ffffff14;
   --input: rgba(255, 255, 255, 0.55);
   --shadow: 0 4px 6px -3px #3b32700a, 0 16px 38px -22px #5a4bbd38;
   --radius: 28px;
@@ -472,12 +476,15 @@ label {
   gap: 16px;
   min-height: 54px;
 }
-.desktop-nav {
-  display: flex;
-  align-items: center;
+.desktop-nav,
+.mobile-nav {
   background: var(--ink);
   padding: 5px;
   border: 1px solid #ffffff30;
+}
+.desktop-nav {
+  display: flex;
+  align-items: center;
   border-radius: var(--radius-pill);
   gap: 3px;
   box-shadow: 0 5px 14px #13132914;
@@ -486,7 +493,7 @@ label {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: #d9d9eb;
+  color: var(--nav-label);
   border-radius: var(--radius-pill);
   font-size: 11px;
   white-space: nowrap;
@@ -497,17 +504,16 @@ label {
     color 0.18s;
 }
 .nav-link.active {
-  background: #6857ed;
-  color: white;
+  background: var(--nav-active);
+  color: var(--nav-selected);
   box-shadow:
     inset 0 1px 0 #ffffff3b,
     0 3px 10px #0002;
 }
-.nav-link:hover {
-  background: #ffffff14;
-}
-.nav-link.active:hover {
-  background: #7665f0;
+@media (hover: hover) and (pointer: fine) {
+  .nav-link:not(.active):hover {
+    background: var(--nav-hover);
+  }
 }
 .topbar-tools {
   display: flex;
@@ -2617,15 +2623,8 @@ label {
   }
   .desktop-nav {
     display: none;
-
-    border-radius: var(--radius-pill);
   }
   .mobile-nav {
-    --dock-ink: #474968;
-    --dock-surface: #ffffffdc;
-    --dock-edge: #ffffffed;
-    --dock-glint: #ffffffcf;
-    --dock-shadow: #27215826;
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
@@ -2637,23 +2636,12 @@ label {
     margin-inline: auto;
     bottom: calc(12px + env(safe-area-inset-bottom));
     z-index: 50;
-    padding: 5px;
-    background: var(--dock-surface);
-    border: 1px solid var(--dock-edge);
     border-radius: 26px;
     box-shadow:
-      inset 0 1px var(--dock-glint),
-      0 2px 5px #1814420f,
-      0 10px 30px var(--dock-shadow);
+      inset 0 1px #ffffff12,
+      0 10px 30px #07052240;
     -webkit-backdrop-filter: blur(48px) saturate(150%);
     backdrop-filter: blur(48px) saturate(150%);
-  }
-  [data-theme="tinted"] .mobile-nav {
-    --dock-ink: #dedff7;
-    --dock-surface: #1a1939eb;
-    --dock-edge: #d3d4ff3b;
-    --dock-glint: #ffffff12;
-    --dock-shadow: #07052259;
   }
   .mobile-nav :is(a, button) {
     position: relative;
@@ -2665,7 +2653,7 @@ label {
     min-width: 0;
     min-height: 54px;
     padding: 6px 1px;
-    color: var(--dock-ink);
+    color: var(--nav-label);
     font-size: clamp(10px, 2.85vw, 12px);
     line-height: 1.25;
     font-weight: 650;
@@ -2680,41 +2668,34 @@ label {
   }
   .mobile-nav [aria-current] {
     isolation: isolate;
-    color: #4731bf;
+    color: var(--nav-selected);
     font-weight: 800;
   }
-  [data-theme="tinted"] .mobile-nav [aria-current] {
-    color: #cdc6ff;
-  }
   /* The raised lens follows the selected route. Its label stays on the same baseline. */
-  .mobile-nav [aria-current]::before,
-  .mobile-menu-grid a[aria-current] {
-    background-color: #5341d6;
-    background-image: linear-gradient(145deg, #6a55e8, #4834bf);
-    box-shadow: inset 0 1px 1px #ffffff4d, 0 3px 9px #4736c237;
-  }
   .mobile-nav [aria-current]::before {
     content: "";
     position: absolute;
+    background: var(--nav-active);
     width: 42px;
     height: 40px;
     top: -10px;
     left: calc(50% - 21px);
     border-radius: 16px 16px 19px 19px;
     box-shadow:
-      inset 0 1px 1px #ffffff65,
-      0 0 0 4px var(--dock-surface),
-      0 4px 11px #4432bc3b;
+      inset 0 1px 0 #ffffff3b,
+      0 0 0 4px var(--ink),
+      0 3px 10px #0002;
     z-index: -1;
   }
   .mobile-nav [aria-current] svg:not(.menu-cue) {
     position: relative;
     top: -7px;
-    color: white;
     stroke-width: 2.25;
   }
   .mobile-menu-grid a[aria-current] {
-    color: white;
+    color: var(--nav-selected);
+    background: var(--nav-active);
+    box-shadow: inset 0 1px 0 #ffffff3b;
     font-weight: 750;
   }
   .mobile-menu-grid a[aria-current] svg {
@@ -2728,14 +2709,14 @@ label {
     height: 16px;
     padding: 1px;
     border-radius: 50%;
-    color: #4731bf;
-    background: #f3f1ff;
+    color: var(--nav-active);
+    background: var(--nav-selected);
     stroke-width: 2.75;
     box-shadow: 0 1px 4px #29157533;
   }
   @media (hover: hover) and (pointer: fine) {
     .mobile-nav :is(a, button):not([aria-current]):hover {
-      color: var(--text);
+      background: var(--nav-hover);
       text-decoration: underline;
       text-underline-offset: 2px;
     }
@@ -2749,7 +2730,7 @@ label {
     }
   }
   .mobile-nav :is(a, button):focus-visible {
-    outline: 2px solid var(--text);
+    outline: 2px solid var(--nav-selected);
     outline-offset: 1px;
   }
   @media (forced-colors: active) {
@@ -3278,10 +3259,6 @@ label {
 .tabs a {
   min-height: 44px;
 }
-.nav-link.active,
-.nav-link.active:hover {
-  background: #6250cf;
-}
 .profile-button {
   width: 44px;
   height: 44px;
@@ -3800,6 +3777,7 @@ label {
 }
 @media (prefers-reduced-transparency: reduce) {
   .desktop-nav,
+  .mobile-nav,
   .button.secondary,
   .tabs,
   .ink-panel,
@@ -3828,9 +3806,6 @@ label {
   }
   .modal-overlay {
     backdrop-filter: none;
-  }
-  .mobile-nav {
-    background: var(--glass-solid);
   }
 }
 @media print {
@@ -4013,8 +3988,11 @@ label {
     color: #fff;
   }
 }
+.desktop-nav .nav-link:focus-visible {
+  outline: 2px solid var(--nav-selected);
+  outline-offset: 1px;
+}
 .icon-button:focus-visible,
-.nav-link:focus-visible,
 .assistant-panel .quick-prompts button:focus-visible {
   outline: 3px solid var(--accent);
   outline-offset: 3px;

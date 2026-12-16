@@ -164,6 +164,41 @@ class DashboardTests(unittest.TestCase):
             self.assertFalse(list(app.metric))
             self.assertFalse(list(app.text_input))
 
+    def test_inventory_exact_category_scopes_totals_and_shopping_list_across_refreshes(self):
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        db.scalar.return_value = True
+        stock = pd.DataFrame([
+            ["A", "Oli motor", "Oli", "Rak 1", 1, "liter", 1, "Perlu restok", 3000, 5000, 3000],
+            ["B", "Oli gardan", "Oli gardan", "Rak 1", 2, "liter", 3, "Perlu restok", 5000, 7000, 10000],
+            ["C", "Oli motor 2", "Oli", "Rak 2", 3, "liter", 2, "Aman", 3000, 5000, 9000],
+        ], columns="sku name category location stock unit minimum status buy_price sell_price stock_value".split())
+        with patch.object(st, "user", Viewer(email=Viewer.email, email_verified=True)), \
+             patch.object(st, "connection", return_value=connection), \
+             patch.object(pd, "read_sql_query", side_effect=lambda *_: stock.copy()):
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params["laporan"] = "Persediaan saat ini"
+            app.run(timeout=120)
+            app.selectbox(key="stock_category").set_value("Oli").run(timeout=120)
+            self.assertEqual(["A", "C"], app.dataframe[-1].value["SKU"].tolist())
+            self.assertEqual("Rp12.000", app.metric[1].value)
+            self.assertNotIn("stock_category", app.query_params)
+            app.toggle(key="stock_by_rack").set_value(True)
+            app.selectbox(key="stock_location").set_value("Rak 1")
+            app.button(key="stock_attention").click().run(timeout=120)
+            self.assertEqual(["A"], app.dataframe[-1].value["SKU"].tolist())
+            self.assertEqual("Rp3.000", app.metric[1].value)
+            self.assertNotIn("Oli gardan", app.code[0].value)
+            stock.loc[stock.category.eq("Oli"), "category"] = "Pelumas"
+            app.run(timeout=120)
+            self.assertEqual("Oli", app.selectbox(key="stock_category").value)
+            self.assertFalse(list(app.dataframe))
+            self.assertFalse(list(app.code))
+            app.button(key="reset_inventory").click().run(timeout=120)
+            self.assertIsNone(app.selectbox(key="stock_category").value)
+            self.assertEqual("Rp22.000", app.metric[1].value)
+            self.assertFalse(list(app.exception))
+
     def test_inventory_rack_review_scopes_by_exact_location_and_keeps_filters_on_move(self):
         connection = MagicMock()
         db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value

@@ -137,6 +137,7 @@ try {
   await page.goto(base + "/stok");
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-BELANJA");
   await page.getByRole("button", { name: "Filter lanjutan barang" }).click();
+  await expect(page.locator('input[aria-label="Cari barang"]')).toHaveValue("QA-BELANJA");
   await dialog.getByLabel("Pemeriksaan katalog").selectOption("restock");
   await dialog.getByRole("button", { name: "Tampilkan 1 barang", exact: true }).click();
   const shopping = page.getByRole("region", { name: "Hasil pemeriksaan katalog" });

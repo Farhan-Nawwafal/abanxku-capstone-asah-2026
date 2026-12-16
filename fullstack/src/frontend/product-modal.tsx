@@ -108,7 +108,11 @@ export function ProductModal({ product }: { product?: Product }) {
     event.preventDefault();
     if (!catalog.data || taken) return;
     const form = Object.fromEntries(new FormData(event.currentTarget));
-    const schema = product ? editProductSchema : productSchema;
+    const schema = product && form.category === product.category
+      ? editProductSchema
+      : product
+        ? editProductSchema.extend({ category: productSchema.shape.category })
+        : productSchema;
     const result = schema.safeParse({ ...form, sku });
     if (!result.success) {
       setError(result.error.issues[0].message);
@@ -324,8 +328,8 @@ export function ProductModal({ product }: { product?: Product }) {
                 <input
                   required
                   name="category"
-                  maxLength={60}
-                  placeholder="Nama kategori"
+                  maxLength={productLimits.category}
+                  placeholder="Maksimal 50 karakter"
                 />
               </Field>
             )}

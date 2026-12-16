@@ -3,6 +3,7 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { largestDifference, reviewCloses } from "@/lib/workshop-handoff";
 import { settlementDelta } from "@/lib/counter-review";
+import { outflowReview } from "@/lib/workday";
 import {
   Wallet,
   TrendingUp,
@@ -119,6 +120,14 @@ export function Finance() {
   const income = result.data?.income ?? 0;
   const expense = result.data?.expense ?? 0;
   const groups = result.data?.groups ?? [];
+  const outflow =
+    owner &&
+    view === "summary" &&
+    !query.trim() &&
+    kind === "all" &&
+    method === "all"
+      ? outflowReview(groups)
+      : null;
   const group = groups.find(([d]) => d === selected) ?? groups[0];
   const rows = group ? filtered.filter((e) => e.date.startsWith(group[0])) : [];
   const closed = data.closes.some((c) => c.date === data.today);
@@ -368,6 +377,25 @@ export function Finance() {
               ))}
             </div>
           </div>
+          {outflow && (
+            <p className="small mb-3 wrap-anywhere">
+              Pengeluaran melebihi pemasukan pada {outflow.count} dari{" "}
+              {groups.length} periode yang tercatat dalam rentang ini. Selisih
+              terbesar <strong>{money(outflow.peak)}</strong>.{" "}
+              <button
+                type="button"
+                className="py-2 font-semibold underline underline-offset-4"
+                onClick={() => {
+                  setSelected(outflow.date);
+                  setPage(1);
+                  setMobile(true);
+                }}
+              >
+                Periksa{" "}
+                {period === "daily" ? dateLabel(outflow.date) : outflow.date}
+              </button>
+            </p>
+          )}
           {group ? (
             <div className={`master-detail ${mobile ? "has-selection" : ""}`}>
               <div className="master-list">

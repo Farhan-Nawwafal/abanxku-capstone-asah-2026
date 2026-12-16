@@ -46,7 +46,7 @@ import type {
 } from "@/lib/types";
 import { canOpenModule } from "@/lib/access";
 import { api } from "@/lib/client";
-import { clearCheckoutStorage } from "@/lib/checkout-storage";
+import { clearCheckoutStorage } from "@/lib/checkout-session";
 import { announceSessionChange, sessionChanged, sessionChangeKey, workspaceActor } from "@/lib/workspace-actor";
 import { WorkspaceQueries } from "./workspace-queries";
 import { LoadingRows } from "./loading-rows";
@@ -55,16 +55,23 @@ import { useWorkshopSync } from "./use-workshop-sync";
 import { initials, dateLabel, timeLabel } from "@/lib/format";
 import { archiveEnd, archiveStart, streamlitOrigin, type AnalysisSelection } from "@/lib/streamlit";
 import { Button, Modal, ModalSequence, Badge } from "./ui";
-import { Assistant, BusinessModals } from "./workshop-modals";
-import { Overview } from "./overview";
-import { Inventory } from "./inventory";
-import { Cashier } from "./cashier";
-import { Mechanics } from "./mechanics";
 import {
   NotificationInbox,
   useInbox,
   type InboxData,
 } from "./notification-inbox";
+
+// Keep server-rendered pages, but only hydrate the module the operator opened.
+const Overview = dynamic(() => import("./overview").then(m => m.Overview));
+const Inventory = dynamic(() => import("./inventory").then(m => m.Inventory));
+const Cashier = dynamic(() => import("./cashier").then(m => m.Cashier));
+const Mechanics = dynamic(() => import("./mechanics").then(m => m.Mechanics));
+const Assistant = dynamic(() => import("./workshop-modals").then(m => m.Assistant), {
+  loading: () => <LoadingRows label="Menyiapkan asisten" />,
+});
+const BusinessModals = dynamic(() => import("./workshop-modals").then(m => m.BusinessModals), {
+  loading: OpeningDialog,
+});
 const Finance = dynamic(() => import("./finance").then(m => m.Finance), {
   ssr: false,
   loading: () => <LoadingRows label="Memuat keuangan" />,
@@ -116,6 +123,15 @@ export const useWorkshop = () => {
   if (!c) throw new Error("Workshop context missing");
   return c;
 };
+// Trap focus and let the operator cancel while the first dialog is in transit.
+function OpeningDialog() {
+  const { close } = useWorkshop();
+  return (
+    <Modal title="Menyiapkan tampilan" onClose={close}>
+      <LoadingRows label="Memuat komponen…" />
+    </Modal>
+  );
+}
 export const navigation = [
   { id: "dashboard", label: "Dasbor", icon: LayoutDashboard },
   { id: "stok", label: "Stok & Lokasi", icon: Boxes },

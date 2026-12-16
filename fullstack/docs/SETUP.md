@@ -2,7 +2,9 @@
 
 ## Prasyarat
 
-- Node.js 24 dan npm.
+- Node.js 24.x dan npm. Gunakan `npm ci --include=dev` dengan lockfile proyek. Versi Node ini juga dipakai di Docker dan CI.
+- Persetujuan skrip pemasangan di `package.json` mengikat empat paket pada versi yang ditinjau. Setelah memperbarui Prisma, esbuild, atau msgpackr-extract, gunakan [npm install-scripts ls](https://docs.npmjs.com/cli/v11/commands/npm-install-scripts/) pada npm yang mendukungnya. Tinjau perubahan skrip sebelum menyetujui versi baru.
+- ESLint 10 memakai aturan Next.js dan TypeScript. Tiga plugin yang masih mencantumkan rentang lama memakai ESLint yang sama melalui `overrides`. Saat memperbarui dependensi, jalankan lint, tes laporan Excel dan tes antrean Redis di CI. BullMQ memakai AbortController bawaan Node 24. Alias paket hanya memenuhi impor cadangan pustaka itu.
 - PostgreSQL 17 dengan database khusus aplikasi.
 - Git untuk memperoleh sumber proyek.
 - Python 3 untuk membuat galeri dan ZIP.

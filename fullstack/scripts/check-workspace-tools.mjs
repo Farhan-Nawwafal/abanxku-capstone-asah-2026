@@ -11,6 +11,34 @@ if (
   throw new Error("This check needs the isolated UI fixture.");
 
 const expect = baseExpect.configure({ timeout: 15000 });
+async function checkMobileNavigation(page) {
+  const nav = page.getByRole("navigation", { name: "Navigasi ponsel" });
+  await expect(nav.locator("[aria-current]")).toHaveCount(1);
+  const { desktop, mobile, touchTargets } = await nav.evaluate((bar) => {
+    const colors = (node, raised) => {
+      const active = node.querySelector("[aria-current]");
+      return {
+        surface: getComputedStyle(node).backgroundColor,
+        edge: getComputedStyle(node).borderTopColor,
+        label: getComputedStyle(node.querySelector("a:not([aria-current])")).color,
+        selected: getComputedStyle(active).color,
+        fill: getComputedStyle(active, raised ? "::before" : null).backgroundColor,
+      };
+    };
+    return {
+      desktop: colors(document.querySelector(".desktop-nav"), false),
+      mobile: colors(bar, true),
+      touchTargets: [...bar.children].every(
+        (el) => el.clientWidth >= 44 && el.clientHeight >= 44 && el.scrollWidth <= el.clientWidth + 1,
+      ),
+    };
+  });
+  assert.deepEqual(mobile, desktop, "Warna navigasi harus konsisten dalam setiap tema");
+  assert.notEqual(mobile.surface, mobile.fill);
+  assert.ok(touchTargets, "Setiap tombol dapat disentuh tanpa label terpotong");
+  return mobile.surface;
+}
+
 const browser = await chromium.launch({
   channel: process.env.PLAYWRIGHT_CHANNEL || "msedge",
 });
@@ -33,7 +61,7 @@ try {
   await page.goto(base + "/dashboard");
   await expect(page.locator(".workspace-sync time")).toContainText("WIB");
   await mkdir(".work/qa", { recursive: true });
-  for (const width of [320, 390, 481, 768, 1024, 1251, 1440]) {
+  for (const width of [320, 390, 481, 767, 768, 1024, 1251, 1440]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
       const rect = (selector) =>
@@ -58,6 +86,15 @@ try {
       { fit: true, separate: true, usable: true },
       "Header " + width,
     );
+    if (width < 768) {
+      const light = await checkMobileNavigation(page);
+      await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
+      const dark = await checkMobileNavigation(page);
+      assert.notEqual(light, dark, "Tema gelap harus ikut mengubah navigasi");
+      await page.getByRole("button", { name: "Gunakan tema terang" }).click();
+      await expect(page.locator("html")).toHaveAttribute("data-theme", "clear");
+    }
     if ([320, 390, 1440].includes(width)) {
       await page.screenshot({
         path: ".work/qa/header-" + width + ".png",
