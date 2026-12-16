@@ -109,6 +109,48 @@ after(async () => {
   await db.$disconnect();
 });
 
+test("uji prediksi tanpa tugas memeriksa layanan tanpa mengubah data bengkel", async (t) => {
+  const counts = () =>
+    Promise.all([
+      db.product.count(),
+      db.stockMovement.count(),
+      db.sale.count(),
+      db.modelJob.count(),
+      db.notification.count(),
+    ]);
+  const initial = await counts();
+  const previous = process.env.MODEL_SERVICE_URL;
+  t.after(() => {
+    if (previous === undefined) delete process.env.MODEL_SERVICE_URL;
+    else process.env.MODEL_SERVICE_URL = previous;
+  });
+  delete process.env.MODEL_SERVICE_URL;
+  assert.equal((await stockWorkerHealth()).status, "unknown");
+  process.env.MODEL_SERVICE_URL = "http://localhost:8000";
+  let valid = false;
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, init: RequestInit) => {
+      const input = JSON.parse(String(init.body));
+      assert.equal(input.kode_barang, "UJI-KONEKSI");
+      if (!valid) return Response.json({ status: "ok" });
+      return Response.json({
+        kode_barang: input.kode_barang,
+        minggu_target: input.tanggal_target,
+        jumlah_rekomendasi_beli: 13,
+        prediksi_permintaan_mingguan: 2.47,
+        model: "uji",
+      });
+    },
+  );
+  assert.equal((await stockWorkerHealth()).status, "failed");
+  valid = true;
+  assert.equal((await stockWorkerHealth()).status, "tested");
+  assert.equal(fetch.mock.callCount(), 2);
+  assert.deepEqual(await counts(), initial);
+});
+
 test("pemilik dapat mewarisi, mengganti, dan mengosongkan alamat dasbor", async () => {
   const where = { id: "workshop" };
   const settings = await getSettings();
@@ -414,6 +456,7 @@ test("ringkasan ruang kerja memuat katalog dan membaca riwayat hanya saat dibuka
     "workspace",
   );
   assert.deepEqual(mechanicView.cashSummary, { balance: 0, cashBalance: 0 });
+  assert.deepEqual(mechanicView.mechanics, []);
   assert.deepEqual(mechanicView.sales, []);
   assert.deepEqual(mechanicView.dailySales, []);
   assert.ok(
@@ -871,6 +914,12 @@ test("kemajuan servis hanya dapat diubah oleh montir yang ditugaskan atau pengel
   );
   const line = receipt.lines[0];
   assert.equal(line.progress, "PENDING");
+  const workspace = (id: string) => service.snapshot("MECHANIC", id, "workspace");
+  const mine = await workspace(assigned.id);
+  assert.deepEqual(mine.mechanics.map((m) => m.id), [mechanic]);
+  assert.ok(mine.mechanics[0].workload.waiting > 0);
+  assert.deepEqual((await workspace(other.id)).mechanics, []);
+  assert.deepEqual((await workspace(owner)).mechanics, []);
   await assert.rejects(
     service.advanceWork(line.id, { progress: "IN_PROGRESS" }, other),
     /tidak tersedia/,

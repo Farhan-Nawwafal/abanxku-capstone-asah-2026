@@ -164,6 +164,8 @@ export async function updateProduct(
   return transaction(async (tx) => {
     const old = await tx.product.findUnique({ where: { id } });
     if (!old || !old.active) throw new AppError("Barang tidak ditemukan.", 404);
+    if (data.category !== old.category)
+      productSchema.shape.category.parse(data.category);
     if (
       old.needsReview &&
       !(await tx.user.findFirst({
@@ -1010,13 +1012,13 @@ export async function snapshot(
     : role === "CASHIER" && userId
       ? { recordedById: userId }
       : { id: "" };
-  const account =
-    !canReadFinance && userId
-      ? await db.user.findUnique({
-          where: { id: userId },
-          select: { mechanicId: true },
-        })
-      : null;
+  // Resolve the mechanic assignment inside the same RepeatableRead snapshot
+  // as both the staff list and its workload, without a preliminary user query.
+  const ownMechanic: Prisma.MechanicWhereInput | undefined = canReadFinance
+    ? undefined
+    : userId
+      ? { account: { is: { id: userId, role: "MECHANIC", status: "ACTIVE" } } }
+      : { id: { in: [] } };
   const days = Array.from({ length: 7 }, (_, index) => {
     const d = new Date(today + "T12:00:00+07:00");
     d.setUTCDate(d.getUTCDate() - 6 + index);
@@ -1038,7 +1040,7 @@ export async function snapshot(
     db.mechanic.findMany({
       where: {
         ...(role === "OWNER" ? {} : { active: true }),
-        ...(!canReadFinance ? { id: account?.mechanicId ?? "" } : {}),
+        ...ownMechanic,
       },
       orderBy: { name: "asc" },
       include: {
@@ -1068,7 +1070,7 @@ export async function snapshot(
         kind: "service",
         sale: { status: "DRAFT" },
         progress: { not: "DONE" },
-        ...(!canReadFinance ? { mechanicId: account?.mechanicId ?? "" } : {}),
+        ...(ownMechanic && { mechanic: { is: ownMechanic } }),
       },
       _count: { _all: true },
     }),

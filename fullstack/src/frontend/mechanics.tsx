@@ -324,6 +324,7 @@ export function Mechanics() {
 }
 export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const { revision, refreshAfterSave, user } = useWorkshop();
+  const canAdvance = user.role !== "CASHIER";
   const [page, setPage] = useState(1);
   const [pending, setPending] = useState(false);
   const [error, setError] = useState("");
@@ -403,6 +404,7 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
             onChange={(e) => setStage(e.target.value)}
           >
             <option value="all">Semua status</option>
+            <option value="unfinished">Belum selesai</option>
             {Object.entries(workLabels).map(([key, label]) => (
               <option key={key} value={key}>
                 {label}
@@ -441,6 +443,9 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
             <small role="status" className="muted">
               {visible.length} dari {jobs.length} pekerjaan di halaman ini.
               {result.data.count > 10 && " Pencarian berlaku per halaman."}
+              {!visible.length &&
+                jobs.length > 0 &&
+                " Hapus filter untuk melihat semua pekerjaan di halaman ini."}
             </small>
           )}
           {oldestWaiting && visible.length > 1 && (
@@ -495,10 +500,16 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
                 </Link>
               )}{" "}
               · {job.sale.plate || "Nomor kendaraan belum dicatat"} ·{" "}
-              {workLabels[job.progress ?? "PENDING"]}
+              {job.progress ? workLabels[job.progress] : "Menunggu pemeriksaan"}
             </p>
           </div>
-          {user.role !== "CASHIER" && job.progress !== "DONE" && (
+          {job.progress === null && (
+            <p className="small" role="status">
+              Status servis belum tercatat. Periksa nota ini sebelum
+              melanjutkan.
+            </p>
+          )}
+          {canAdvance && job.progress && job.progress !== "DONE" && (
             <div className={`button-row ${styles.workActions}`}>
               {job.progress === "PENDING" ? (
                 <Button

@@ -4,7 +4,7 @@ import { answerGuide, guideFor } from "../src/backend/assistant-guide";
 import { dashboardHealth, modelHealth } from "../src/backend/system-health";
 import { streamlitOrigin } from "../src/lib/streamlit";
 import { assistantPrompts } from "../src/lib/model-contract";
-import { stockSubject } from "../src/backend/stock-model";
+import { stockSubject, verifyRestock } from "../src/backend/stock-model";
 
 function service(t: TestContext) {
   const previous = {
@@ -146,12 +146,16 @@ test("pemeriksaan AI membedakan status sebagian, siap, dan belum dikonfigurasi",
   assert.equal(options?.method, "GET");
   assert.equal(options?.body, undefined);
   Object.assign(state, { rag_loaded: true, intent_model_loaded: true });
+  const noGemini = await modelHealth();
+  assert.equal(noGemini.status, "partial");
+  assert.match(noGemini.detail, /Gemini belum diatur/);
+  state.genai_configured = true;
   assert.equal((await modelHealth()).status, "ready");
   state.status = "degraded";
   assert.equal((await modelHealth()).status, "partial");
   delete process.env.MODEL_SERVICE_URL;
   assert.equal((await modelHealth()).status, "unknown");
-  assert.equal(fetch.mock.callCount(), 3);
+  assert.equal(fetch.mock.callCount(), 4);
 });
 
 test("pemeriksaan Streamlit mengabaikan alamat eksternal dan tidak menganggap halaman login sebagai hasil sehat", async (t) => {
@@ -173,9 +177,81 @@ test("pemeriksaan Streamlit mengabaikan alamat eksternal dan tidak menganggap ha
     "ready",
   );
   const [url, options] = fetch.mock.calls[1].arguments;
-  assert.equal(url, streamlitOrigin + "/_stcore/health");
+  const prefix = new URL(streamlitOrigin).hostname.endsWith(".streamlit.app")
+    ? "/~/+"
+    : "";
+  assert.equal(url, streamlitOrigin + prefix + "/_stcore/health");
   assert.equal(options?.redirect, "manual");
   assert.equal(options?.headers, undefined);
+});
+
+test("dasbor tidak mengikuti pengalihan atau meneruskan kredensial", async (t) => {
+  const fetch = t.mock.method(globalThis, "fetch", async () =>
+    Response.redirect("https://example.test/login", 303),
+  );
+  const address = new URL(streamlitOrigin);
+  address.username = "test";
+  assert.equal((await dashboardHealth(address.href)).status, "unknown");
+  assert.equal(fetch.mock.callCount(), 0);
+  assert.equal((await dashboardHealth(streamlitOrigin)).status, "unknown");
+  assert.equal(fetch.mock.callCount(), 1);
+  assert.equal(fetch.mock.calls[0].arguments[1]?.redirect, "manual");
+});
+
+test("uji contoh hanya mengirim data sintetis dan memvalidasi kontrak prediksi", async (t) => {
+  service(t);
+  let override: Record<string, unknown> = {};
+  let status = 200;
+  const fetch = t.mock.method(
+    globalThis,
+    "fetch",
+    async (_url: string, options: RequestInit) => {
+      const input = JSON.parse(String(options.body));
+      return Response.json(
+        {
+          kode_barang: input.kode_barang,
+          minggu_target: input.tanggal_target,
+          jumlah_rekomendasi_beli: 13,
+          prediksi_permintaan_mingguan: 2.47,
+          model: "stok-v1",
+          ...override,
+        },
+        { status },
+      );
+    },
+  );
+  assert.deepEqual(await verifyRestock(), { valid: true, status: 200 });
+  const [url, options] = fetch.mock.calls[0].arguments;
+  assert.equal(url, "http://127.0.0.1:8000/recommend/restock");
+  assert.equal(options?.method, "POST");
+  assert.equal(options?.redirect, "error");
+  const { tanggal_target, ...body } = JSON.parse(String(options?.body));
+  assert.match(tanggal_target, /^\d{4}-\d{2}-\d{2}$/);
+  assert.deepEqual(body, {
+    kode_barang: "UJI-KONEKSI",
+    nama_barang: "Oli contoh",
+    kategori: "Oli",
+    harga_beli: 50_000,
+    harga_jual: 61_000,
+    stok_minimum: 4,
+    stok_saat_ini: 3,
+    cakupan_minggu: 4,
+    lead_time_minggu: 1,
+    penjualan_8_minggu_terakhir: Array(8).fill(0),
+    rata_rata_mingguan_historis: 0,
+  });
+  for (override of [
+    { kode_barang: "LAIN" },
+    { minggu_target: "2000-01-01" },
+    { model: "katalog" },
+    { model: "" },
+    { jumlah_rekomendasi_beli: -1 },
+    { prediksi_permintaan_mingguan: "tinggi" },
+  ])
+    assert.equal((await verifyRestock()).valid, false);
+  override = {};
+  status = 403;
+  assert.deepEqual(await verifyRestock(), { valid: false, status: 403 });
 });
 
 test("contoh pencarian dari tim AE mempertahankan nama, ukuran, dan kode barang", () => {

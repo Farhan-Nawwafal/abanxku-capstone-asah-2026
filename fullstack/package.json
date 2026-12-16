@@ -36,7 +36,7 @@
     "@prisma/client": "7.10.1",
     "@radix-ui/react-dialog": "1.3.1",
     "@vercel/functions": "4.0.0",
-    "bullmq": "5.81.6",
+    "bullmq": "6.7.15",
     "dotenv": "17.4.2",
     "exceljs": "4.4.0",
     "ioredis": "5.11.1",
@@ -60,7 +60,7 @@
     "@types/pg": "8.23.1",
     "@types/react": "19.3.3",
     "@types/react-dom": "19.3.0",
-    "eslint": "9.39.5",
+    "eslint": "10.17.0",
     "eslint-config-next": "16.4.6",
     "prettier": "3.10.1",
     "prisma": "7.10.1",
@@ -69,7 +69,7 @@
     "typescript": "6.0.3"
   },
   "engines": {
-    "node": ">=22.0.0"
+    "node": "24.x"
   },
   "type": "module",
   "overrides": {
@@ -79,10 +79,26 @@
       "unzipper": "0.12.5",
       "archiver-utils": {
         "glob": "15.0.5"
-      }
+      },
+      "fast-csv": "6.2.0"
     },
     "bullmq": {
-      "semver": "7.8.6"
+      "node-abort-controller": "npm:abort-controller@3.0.0"
+    },
+    "eslint-plugin-import": {
+      "eslint": "$eslint"
+    },
+    "eslint-plugin-react": {
+      "eslint": "$eslint"
+    },
+    "eslint-plugin-jsx-a11y": {
+      "eslint": "$eslint"
     }
+  },
+  "allowScripts": {
+    "@prisma/engines@7.10.1": true,
+    "esbuild@0.28.2": true,
+    "msgpackr-extract@3.0.7": true,
+    "prisma@7.10.1": true
   }
 }

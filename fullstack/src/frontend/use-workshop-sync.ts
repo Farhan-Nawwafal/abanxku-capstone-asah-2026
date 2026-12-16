@@ -3,7 +3,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { api } from "@/lib/client";
 import { AppError } from "@/lib/errors";
-import { clearCheckoutStorage } from "@/lib/checkout-storage";
+import { clearCheckoutStorage } from "@/lib/checkout-session";
 import { localDate } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
 

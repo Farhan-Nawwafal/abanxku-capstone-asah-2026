@@ -115,6 +115,72 @@ type CatalogProduct = Prisma.ProductGetPayload<{
   select: typeof productFields;
 }>;
 
+function predictionInput(
+  product: Pick<
+    CatalogProduct,
+    | "sku"
+    | "name"
+    | "category"
+    | "buyPrice"
+    | "sellPrice"
+    | "minStock"
+    | "stock"
+  >,
+  rows: WeeklySales[],
+  target: string,
+) {
+  const fields = {
+    kode_barang: product.sku,
+    nama_barang: product.name,
+    kategori: product.category,
+    harga_beli: product.buyPrice,
+    harga_jual: product.sellPrice,
+    stok_minimum: product.minStock,
+    tanggal_target: target,
+    ...salesFeatures(rows, target),
+  };
+  return {
+    fields,
+    restock: {
+      ...fields,
+      stok_saat_ini: product.stock,
+      lead_time_minggu: 1,
+      cakupan_minggu: 4,
+    },
+  };
+}
+
+// Exercise the same contract as the worker, without reading a SKU or creating a job.
+export async function verifyRestock() {
+  const target = targetWeek(localDate());
+  const { restock } = predictionInput(
+    {
+      sku: "UJI-KONEKSI",
+      name: "Oli contoh",
+      category: "Oli",
+      buyPrice: 50_000,
+      sellPrice: 61_000,
+      minStock: 4,
+      stock: 3,
+    },
+    [],
+    target,
+  );
+  const response = await requestModel("/recommend/restock", restock);
+  if (!response.ok) return { valid: false, status: response.status };
+  const parsed = recommendation.safeParse(await response.json());
+  return {
+    valid:
+      parsed.success &&
+      parsed.data.kode_barang === restock.kode_barang &&
+      parsed.data.minggu_target === target &&
+      parsed.data.model.trim() !== "" &&
+      parsed.data.model !== "katalog" &&
+      safeAnswer(parsed.data.model),
+    status: response.status,
+  };
+}
+
 // Keep the request bounded, but rank against each item's own reorder point.
 // A stock of 50 with a minimum of 100 takes priority over 1 with a minimum of 0.
 function restockPriorities() {
@@ -251,28 +317,14 @@ export async function runStockModel(job: {
       FROM "SaleLine" l JOIN "Sale" s ON s.id = l."saleId"
      WHERE s.status = 'PAID' AND l."productId" IN (${Prisma.join(products.map((p) => p.id))})
        AND s."paidAt" < (${target}::date - interval '7 hours') GROUP BY 1, 2`;
-  const catalog = products.map((p) => {
-    const fields = {
-      kode_barang: p.sku,
-      nama_barang: p.name,
-      kategori: p.category,
-      harga_beli: p.buyPrice,
-      harga_jual: p.sellPrice,
-      stok_minimum: p.minStock,
-      tanggal_target: target,
-      ...salesFeatures(
-        rows.filter((r) => r.productId === p.id),
-        target,
-      ),
-    };
-    const restock = {
-      ...fields,
-      stok_saat_ini: p.stock,
-      lead_time_minggu: 1,
-      cakupan_minggu: 4,
-    };
-    return { p, fields, restock };
-  });
+  const catalog = products.map((p) => ({
+    p,
+    ...predictionInput(
+      p,
+      rows.filter((r) => r.productId === p.id),
+      target,
+    ),
+  }));
   if (
     path === "/recommend/restock" &&
     /ringkas|rangkuman/i.test(prompt) &&

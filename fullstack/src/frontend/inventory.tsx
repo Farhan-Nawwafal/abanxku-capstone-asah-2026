@@ -1,6 +1,6 @@
 "use client";
 import { WindowedProducts } from "./windowed-products";
-import { useMemo, useState } from "react";
+import { useMemo, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Boxes,
@@ -24,12 +24,16 @@ import { NotchedPanel } from "./notched-panel";
 import { money, number } from "@/lib/format";
 import { stockState } from "@/lib/business";
 import { catalogMatch } from "@/lib/stock-locations";
+import { restockEstimate } from "@/lib/workday";
 import {
   catalogChecks,
   matchesCatalogCheck,
   shoppingList,
 } from "@/lib/catalog-check";
+const subscribe = () => () => {};
 export function Inventory() {
+  // Keep the server-rendered catalog, but don't lose typing before hydration.
+  const ready = useSyncExternalStore(subscribe, () => true, () => false);
   const { data, reviewProducts, user, open, notify, syncStatus } =
     useWorkshop();
   const params = useSearchParams();
@@ -82,6 +86,10 @@ export function Inventory() {
         ? shoppingList(products)
         : null,
     [products, activeCheck],
+  );
+  const estimate = useMemo(
+    () => (user.role === "OWNER" && list ? restockEstimate(products) : null),
+    [user.role, list, products],
   );
   async function copyList() {
     if (!list?.text) return;
@@ -210,6 +218,7 @@ export function Inventory() {
         </div>
         <div className="filter-control">
           <select
+            disabled={!ready}
             value={category}
             onChange={(e) => {
               setCategory(e.target.value);
@@ -225,6 +234,7 @@ export function Inventory() {
         </div>
         <div className="filter-control">
           <select
+            disabled={!ready}
             value={location}
             onChange={(e) => {
               setLocation(e.target.value);
@@ -241,6 +251,7 @@ export function Inventory() {
         <div className="search-box">
           <Search size={16} />
           <input
+            disabled={!ready}
             value={query}
             onChange={(e) => {
               setQuery(e.target.value);
@@ -253,6 +264,7 @@ export function Inventory() {
         <button
           className="icon-button"
           aria-label="Filter lanjutan barang"
+          disabled={!ready}
           onClick={() => setFilters(true)}
         >
           <SlidersHorizontal size={17} />
@@ -284,6 +296,26 @@ export function Inventory() {
                 lokasi terpilih. Target belanja satu unit di atas batas minimum.
                 Periksa stok fisik sebelum memesan.
               </p>
+              {user.role === "OWNER" && (
+                <p className="small wrap-anywhere">
+                  {estimate ? (
+                    <>
+                      Perkiraan belanja <strong>{money(estimate.total)}</strong>
+                      {estimate.empty > 0 &&
+                        estimate.empty < estimate.total && (
+                          <>
+                            , termasuk <strong>{money(estimate.empty)}</strong>{" "}
+                            untuk barang habis
+                          </>
+                        )}
+                      . Berdasarkan harga beli tercatat. Salinan daftar tetap
+                      tanpa harga.
+                    </>
+                  ) : (
+                    "Perkiraan belum tersedia. Periksa harga beli dan jumlah barang."
+                  )}
+                </p>
+              )}
               <details className="small">
                 <summary className="cursor-pointer py-2 font-semibold">
                   Lihat daftar belanja per rak

@@ -10,6 +10,7 @@ import { useWorkshop } from "./workshop";
 
 const labels = {
   ready: ["Terhubung", "success"],
+  tested: ["Lulus uji contoh", "success"],
   partial: ["Sebagian siap", "warning"],
   failed: ["Terkendala", "danger"],
   unknown: ["Belum terverifikasi", "neutral"],
@@ -51,6 +52,10 @@ export function SystemHealth() {
             <Activity size={19} aria-hidden /> Koneksi layanan
           </h2>
           <p className="small muted mt-2">{syncStatus}</p>
+          <p className="small muted mt-2">
+            Jika belum ada tugas stok terbaru, pemeriksaan memakai satu barang
+            contoh.
+          </p>
         </div>
         <Button type="button" busy={busy} onClick={check}>
           {busy ? "Memeriksa…" : current ? "Periksa lagi" : "Periksa koneksi"}
@@ -58,6 +63,11 @@ export function SystemHealth() {
       </div>
       <FormError error={error} />
       <div role="status" aria-busy={busy}>
+        {busy && (
+          <p className="small muted mt-4">
+            Memeriksa akses laporan, layanan AI, dan antrean stok…
+          </p>
+        )}
         {current && (
           <>
             <ul className="mt-4 grid gap-4 sm:grid-cols-2">

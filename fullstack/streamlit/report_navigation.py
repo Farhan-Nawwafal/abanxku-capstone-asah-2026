@@ -22,8 +22,10 @@ def report_help(report):
             st.markdown(
                 "1. Ketik satu atau beberapa kata di **Cari barang**, misalnya `busi rak 2`. "
                 "Setiap kata harus cocok dengan kode, nama, kategori, atau rak. "
-                "Pilih **Lokasi penyimpanan** untuk membatasi pencarian ke satu rak.\n"
+                "Pilih **Kategori barang** untuk melihat satu kategori saja. "
+                "Kosongkan pencarian bila ingin melihat semua jenis barang di kategori itu.\n"
                 "2. Klik **Lihat stok habis dan menipis** untuk memeriksa kedua kondisi sekaligus. "
+                "Pilih **Lokasi penyimpanan** untuk memeriksa satu rak. Kosongkan lokasi untuk memeriksa semua rak. "
                 "Gunakan **Kondisi stok** untuk memilih satu kondisi. *Menipis* berarti stok positif "
                 "dan tidak melebihi batas minimum. *Habis* berarti stok nol.\n"
                 "3. Aktifkan **Ringkasan per lokasi**. Periksa rak dengan barang habis terlebih dahulu. "

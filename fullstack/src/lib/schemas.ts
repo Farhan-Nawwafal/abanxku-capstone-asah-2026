@@ -89,6 +89,7 @@ function productInteger(label: string, maximum: number, minimum = 0) {
     );
 }
 export const productLimits = {
+  category: 50,
   price: MAX_PRODUCT_PRICE,
   initialStock: 1_000_000,
   minimum: 100_000,
@@ -105,7 +106,18 @@ export const productSchema = z.object({
       ),
     ),
   name: catalogText(120),
-  category: catalogText(60),
+  category: z
+    .string()
+    .transform(cleanText)
+    .pipe(
+      z
+        .string()
+        .min(1, "Kategori wajib diisi.")
+        .max(
+          productLimits.category,
+          "Gunakan kategori maksimal 50 karakter agar bisa dibaca oleh model stok.",
+        ),
+    ),
   location: catalogText(60),
   buyPrice: productInteger("Harga beli", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
   sellPrice: productInteger("Harga jual", MAX_PRODUCT_PRICE, MIN_PRODUCT_PRICE),
@@ -115,6 +127,8 @@ export const productSchema = z.object({
 });
 // Receipts can bring existing stock above the limit for a single opening entry.
 export const editProductSchema = productSchema.extend({
+  // The service permits legacy names only while the category stays unchanged.
+  category: catalogText(60),
   stock: productInteger("Stok saat ini", 2_147_483_647),
 });
 export const movementSchema = z.object({

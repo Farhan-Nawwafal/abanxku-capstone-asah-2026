@@ -141,6 +141,8 @@ try {
   const dialog = page.getByRole("dialog"),
     body = dialog.locator(".modal-body");
   await expect(dialog).toBeVisible();
+  // Wait for the lazy form to replace the loading dialog before measuring.
+  await expect(dialog.getByLabel("Kode barang", { exact: true })).toBeVisible();
   assert.match(
     await page
       .locator(".modal-overlay")

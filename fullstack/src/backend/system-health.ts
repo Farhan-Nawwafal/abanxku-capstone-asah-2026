@@ -2,11 +2,12 @@ import { z } from "zod";
 import { db } from "./db";
 import { requestModel } from "./model-service";
 import { setSystemActor } from "./row-access";
+import { verifyRestock } from "./stock-model";
 import { settingsDefaults } from "../lib/settings-contract";
 import { streamlitOrigin } from "../lib/streamlit";
 
 type Probe = {
-  status: "ready" | "partial" | "failed" | "unknown";
+  status: "ready" | "tested" | "partial" | "failed" | "unknown";
   detail: string;
 };
 
@@ -49,7 +50,10 @@ export async function modelHealth(): Promise<Probe> {
         : "Kesiapan panduan belum dilaporkan.";
     return {
       status:
-        state.status === "ok" && state.model_loaded && chat
+        state.status === "ok" &&
+        state.model_loaded &&
+        chat &&
+        state.genai_configured
           ? "ready"
           : "partial",
       detail: [
@@ -76,15 +80,19 @@ export async function dashboardHealth(address: string): Promise<Probe> {
     };
   try {
     // A URL saved in workshop settings is never used as a server-side destination.
-    if (new URL(address).origin !== streamlitOrigin)
+    const url = new URL(address);
+    if (url.origin !== streamlitOrigin || url.username || url.password)
       return {
         status: "unknown",
         detail: "Dasbor eksternal. Periksa melalui halaman Analisis.",
       };
-    const response = await fetch(streamlitOrigin + "/_stcore/health", {
+    // Community Cloud serves the embedded app under /~/+/. The root path
+    // can redirect to sign-in. Never follow it or forward session headers.
+    const base = url.hostname.endsWith(".streamlit.app") ? "/~/+" : "";
+    const response = await fetch(streamlitOrigin + base + "/_stcore/health", {
       cache: "no-store",
       redirect: "manual",
-      signal: AbortSignal.timeout(5_000),
+      signal: AbortSignal.timeout(10_000),
     });
     if (response.status === 200 && (await response.text()).trim() === "ok")
       return {
@@ -104,6 +112,54 @@ export async function dashboardHealth(address: string): Promise<Probe> {
     return {
       status: "failed",
       detail: "Server dasbor belum dapat dijangkau. Coba lagi.",
+    };
+  }
+}
+
+// Inspect grants by OID. The web role itself needs no access to reporting data.
+async function reportingHealth(): Promise<Probe> {
+  try {
+    const [reader] = await db.$queryRaw<
+      Array<{ allowed: boolean; unsafe: boolean; views: number }>
+    >`
+      SELECT r.rolcanlogin AND has_database_privilege(r.oid, current_database(), 'CONNECT')
+             AND has_schema_privilege(r.oid, n.oid, 'USAGE')
+             AND EXISTS (SELECT FROM pg_proc p WHERE p.pronamespace = n.oid
+               AND p.proname = 'can_view' AND p.pronargs = 1 AND p.proargtypes[0] = 'text'::regtype
+               AND has_function_privilege(r.oid, p.oid, 'EXECUTE')) AS allowed,
+             r.rolsuper OR r.rolbypassrls OR r.rolcreaterole OR EXISTS (
+               SELECT FROM pg_class c WHERE c.relnamespace IN ('public'::regnamespace, n.oid)
+                 AND c.relkind IN ('r', 'p', 'v')
+                 AND has_table_privilege(r.oid, c.oid, 'INSERT, UPDATE, DELETE, TRUNCATE')
+             ) AS unsafe,
+             (SELECT count(*)::int FROM pg_class c WHERE c.relnamespace = n.oid
+               AND c.relkind = 'v' AND c.relname IN (
+                 'sales_hourly', 'paid_item_lines', 'item_daily', 'basket_pair_ids',
+                 'stock_status', 'inventory', 'expense_daily'
+               ) AND has_table_privilege(r.oid, c.oid, 'SELECT')) AS views
+      FROM pg_roles r JOIN pg_namespace n ON n.nspname = 'workshop_reporting'
+      WHERE r.rolname = 'streamlit_reader'`;
+    if (reader?.unsafe)
+      return {
+        status: "failed",
+        detail:
+          "Server aktif. Batasi akun streamlit_reader ke akses baca laporan saja.",
+      };
+    if (!reader?.allowed || reader.views !== 7)
+      return {
+        status: "partial",
+        detail:
+          "Server aktif. Periksa izin streamlit_reader dan kelengkapan laporan di PostgreSQL.",
+      };
+    return {
+      status: "ready",
+      detail:
+        "Server aktif dan izin baca 7 sumber laporan sesuai. Buka Analisis untuk menguji sesi dan tampilan data.",
+    };
+  } catch {
+    return {
+      status: "partial",
+      detail: "Server aktif. Izin pembaca laporan belum dapat diperiksa.",
     };
   }
 }
@@ -129,41 +185,101 @@ async function workshopHealth() {
   const dashboard: Probe = workshop
     ? await dashboardHealth(workshop.address)
     : { status: "unknown", detail: "Alamat dasbor belum dapat diperiksa." };
-  return { database, dashboard };
+  return {
+    database,
+    dashboard:
+      dashboard.status === "ready" ? await reportingHealth() : dashboard,
+  };
 }
 
-/** Owner-only evidence from actual stock events, independent of /health and chat history. */
+async function samplePrediction(active: number): Promise<Probe> {
+  const summary = `${active} barang aktif. Belum ada tugas stok dalam 24 jam terakhir.`;
+  if (!process.env.MODEL_SERVICE_URL)
+    return {
+      status: "unknown",
+      detail: `${summary} Layanan prediksi daring belum diatur.`,
+    };
+  try {
+    const { valid, status } = await verifyRestock();
+    if (!valid)
+      return {
+        status: "failed",
+        detail:
+          `${summary} ` +
+          (status >= 400
+            ? `Layanan prediksi merespons dengan HTTP ${status}.`
+            : "Hasil uji tidak sesuai dengan barang, pekan, atau format prediksi."),
+      };
+    return {
+      status: "tested",
+      detail: `${summary} Izin antrean sesuai. Prediksi barang contoh berhasil tanpa mengubah stok atau membuat tugas.`,
+    };
+  } catch {
+    return {
+      status: "failed",
+      detail: `${summary} Uji prediksi gagal. Periksa layanan AI dan coba lagi.`,
+    };
+  }
+}
+
+/** After reading real jobs, test a synthetic SKU only if no recent jobs exist. */
 export async function stockWorkerHealth(): Promise<Probe> {
   try {
     const [report] = await db.$transaction(async (tx) => {
       await setSystemActor(tx);
-      return tx.$queryRaw<Array<{
-        active: number; pending: number; failed: number; completed: number; skipped: number;
-      }>>`
-        SELECT (SELECT count(*)::int FROM "Product" WHERE active AND NOT "needsReview") AS active,
+      return tx.$queryRaw<
+        Array<{
+          permitted: boolean;
+          active: number;
+          pending: number;
+          failed: number;
+          completed: number;
+          skipped: number;
+        }>
+      >`
+        SELECT has_table_privilege('"ModelJob"', 'INSERT')
+          AND has_table_privilege('"ModelJob"', 'UPDATE')
+          AND has_table_privilege('"Notification"', 'INSERT')
+          AND has_table_privilege('"User"', 'SELECT')
+          AND has_table_privilege('"SaleLine"', 'SELECT')
+          AND has_table_privilege('"Sale"', 'SELECT') AS permitted,
+          (SELECT count(*)::int FROM "Product" WHERE active AND NOT "needsReview") AS active,
           (count(*) FILTER (WHERE status IN ('PENDING', 'RUNNING')))::int AS pending,
           (count(*) FILTER (WHERE status = 'FAILED'))::int AS failed,
-          (count(*) FILTER (WHERE status = 'SUCCEEDED' AND output->>'modelVersion' <> 'katalog'))::int AS completed,
-          (count(*) FILTER (WHERE status = 'SUCCEEDED' AND output->>'modelVersion' = 'katalog'))::int AS skipped
-        FROM "ModelJob"
-        WHERE (status IN ('PENDING', 'RUNNING') OR "finishedAt" >= timezone('UTC', NOW()) - INTERVAL '24 hours')
-          AND input->'event'->>'category' = 'stok' AND input->>'productId' IS NOT NULL
-          AND "eventKey" NOT LIKE 'question:%'`;
+          (count(*) FILTER (WHERE status = 'SUCCEEDED' AND predicted))::int AS completed,
+          (count(*) FILTER (WHERE status = 'SUCCEEDED' AND predicted IS NOT TRUE))::int AS skipped
+        FROM (
+          SELECT status, (trim(output->>'modelVersion') NOT IN ('', 'katalog')
+                          AND trim(output->>'answer') <> '') AS predicted
+          FROM "ModelJob"
+          WHERE (status IN ('PENDING', 'RUNNING') OR "finishedAt" >= timezone('UTC', NOW()) - INTERVAL '24 hours')
+            AND input->'event'->>'category' = 'stok' AND input->>'productId' IS NOT NULL
+            AND "eventKey" NOT LIKE 'question:%'
+        ) jobs`;
     });
     const { active, pending, failed, completed, skipped } = report;
-    if (!pending && !failed && !completed && !skipped)
+    if (!report.permitted)
       return {
-        status: "unknown",
-        detail: active
-          ? `${active} barang aktif. Belum ada hasil otomatis dalam 24 jam terakhir.`
-          : "Belum ada barang aktif yang siap dianalisis.",
+        status: "failed",
+        detail:
+          "Periksa izin baca sumber data dan izin tulis antrean serta notifikasi untuk akun aplikasi.",
       };
+    if (!pending && !failed && !completed && !skipped)
+      return samplePrediction(active);
     return {
-      status: failed && !completed ? "failed" : failed || pending || skipped ? "partial" : "ready",
+      status:
+        failed && !completed
+          ? "failed"
+          : failed || pending || skipped
+            ? "partial"
+            : "ready",
       detail: `${active} barang aktif. Antrean saat ini ${pending} tugas. Dalam 24 jam terakhir, ${completed} hasil tersimpan, ${skipped} tanpa prediksi, dan ${failed} gagal.`,
     };
   } catch {
-    return { status: "failed", detail: "Status antrean stok belum dapat dibaca." };
+    return {
+      status: "failed",
+      detail: "Status antrean stok belum dapat dibaca.",
+    };
   }
 }
 

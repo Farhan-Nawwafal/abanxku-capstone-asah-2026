@@ -26,6 +26,7 @@ import {
   recentUnpaidInvoices,
 } from "@/lib/workshop-handoff";
 import { catalogMatch } from "@/lib/stock-locations";
+import { partPickList, serviceReview } from "@/lib/workday";
 import styles from "./workshop-handoff.module.css";
 import { useWorkshop } from "./workshop";
 import { InvoiceList, OperatingKpis } from "./overview";
@@ -100,7 +101,8 @@ function Recovery() {
 function Checkout() {
   const params = useSearchParams();
   const router = useRouter();
-  const { data, user, open, refreshAfterSave, refresh, notify } = useWorkshop();
+  const { data, user, open, refreshAfterSave, refresh, notify, syncStatus } =
+    useWorkshop();
   const [draft] = useState(() => checkoutDraft(user.id).read());
   const [cart, setCart] = useState<CartLine[]>(
     () =>
@@ -153,6 +155,7 @@ function Checkout() {
     difficulty: "Ringan" as "Ringan" | "Sedang" | "Berat",
   };
   const [serviceForm, setServiceForm] = useState(initialService);
+  const review = service && serviceReview(cart, serviceForm, editing);
   function closeService() {
     setEditing(null);
     setServiceForm(initialService);
@@ -256,6 +259,19 @@ function Checkout() {
     () => (previous ? repeatItems(previous.lines, inventory) : []),
     [previous, inventory],
   );
+  const picking = useMemo(
+    () => partPickList(cart, inventory),
+    [cart, inventory],
+  );
+  async function copyPickingList() {
+    if (!picking) return;
+    try {
+      await navigator.clipboard.writeText(picking.text);
+      notify("Daftar pengambilan disalin tanpa harga dan data pelanggan.");
+    } catch {
+      notify("Izinkan akses papan klip atau salin daftar secara manual.", true);
+    }
+  }
   const categories = useMemo(
     () => [...new Set(data.products.map((p) => p.category))].sort(),
     [data.products],
@@ -742,14 +758,31 @@ function Checkout() {
               </div>
             )}
             {previous && (
-              <div className="small" role="status">
-                Ada nota lunas kendaraan ini di daftar terbaru.{" "}
+              <div className="small wrap-anywhere" role="status">
+                Nota lunas kendaraan ini ·{" "}
+                {dateLabel(previous.paidAt ?? previous.createdAt)}.{" "}
                 <button
+                  type="button"
                   className="text-link"
                   onClick={() => open({ kind: "receipt", sale: previous })}
                 >
                   Periksa {previous.number}
                 </button>
+                {!customer.trim() && previous.customer.trim() && (
+                  <div>
+                    <p className="muted mt-1">
+                      Pastikan pelanggan hari ini sama dengan yang tertera di
+                      nota.
+                    </p>
+                    <button
+                      type="button"
+                      className="text-link py-2 wrap-anywhere"
+                      onClick={() => setCustomer(previous.customer)}
+                    >
+                      Gunakan nama {previous.customer}
+                    </button>
+                  </div>
+                )}
               </div>
             )}
             {previous && repeat.length > 0 && (
@@ -800,6 +833,36 @@ function Checkout() {
                     );
                   })}
                 </ul>
+              </details>
+            )}
+            {picking && (
+              <details className="small">
+                <summary className="cursor-pointer py-2 font-semibold">
+                  Ambil {picking.products} jenis barang di {picking.racks}{" "}
+                  lokasi
+                </summary>
+                <p
+                  className="my-2 max-h-48 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  tabIndex={0}
+                >
+                  {picking.text}
+                </p>
+                {syncStatus === "Luring" ||
+                syncStatus === "Data belum diperbarui" ? (
+                  <p role="status">
+                    Tunggu sinkronisasi sebelum menyalin daftar.
+                  </p>
+                ) : (
+                  <>
+                    <Button type="button" onClick={copyPickingList}>
+                      Salin daftar pengambilan
+                    </Button>
+                    <p className="muted mt-2">
+                      Tanpa harga dan data pelanggan. Salin ulang jika isi nota
+                      berubah.
+                    </p>
+                  </>
+                )}
               </details>
             )}
           </div>
@@ -1116,6 +1179,18 @@ function Checkout() {
                 />
               </Field>
             </div>
+            {review && review.assigned > 0 && (
+              <p className="data-note" role="status">
+                Montir ini sudah mendapat {review.assigned} pekerjaan lain pada
+                nota ini.{" "}
+                {review.repeated && (
+                  <strong>
+                    Nama pekerjaan sama. Periksa kembali agar pelanggan tidak
+                    ditagih dua kali.
+                  </strong>
+                )}
+              </p>
+            )}
             <div className="modal-footer">
               <Button type="button" onClick={closeService}>
                 Kembali ke nota

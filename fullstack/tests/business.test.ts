@@ -176,6 +176,9 @@ test("identitas katalog mengabaikan kapital dan variasi spasi serta membedakan r
     minStock: 0,
   };
   const clean = productSchema.parse(entry);
+  const category = "A".repeat(50);
+  assert.equal(productSchema.shape.category.parse(" " + category + " "), category);
+  assert.equal(productSchema.safeParse({ ...entry, category: category + "B" }).success, false);
   assert.equal(clean.sku, "AB-12");
   assert.equal(clean.name, "Oli Matic");
   assert.equal(

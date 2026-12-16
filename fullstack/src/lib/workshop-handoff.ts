@@ -60,7 +60,11 @@ export function serviceMatch(query: string, stage: string) {
     progress: WorkStage | null;
     sale: { number: string; plate: string };
   }) => {
-    if (stage !== "all" && (job.progress ?? "PENDING") !== stage) return false;
+    if (stage === "unfinished") {
+      if (job.progress === "DONE") return false;
+    } else if (stage !== "all" && (job.progress ?? "PENDING") !== stage) {
+      return false;
+    }
     const { number, plate } = job.sale;
     const keys = [job.name, number, plate, plateKey(plate)]
       .join(" ")

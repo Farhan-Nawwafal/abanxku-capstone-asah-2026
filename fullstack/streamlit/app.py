@@ -137,27 +137,35 @@ def read_report(load):
 
 
 def clear_stock_filters():
-    st.session_state.update(stock_query="", stock_condition="Semua kondisi", stock_location=None)
+    st.session_state.update(stock_query="", stock_condition="Semua kondisi",
+                            stock_location=None, stock_category=None)
 
 
 def choose_attention():
     st.session_state.stock_condition = "Habis dan menipis"
 
 
-def filter_inventory(stock):
-    # Retain a selected rack emptied by a move while the report is open.
-    # A live refresh must never silently broaden that selection to all racks.
-    locations = set(stock.location)
-    previous = st.session_state.get("stock_location")
+def inventory_options(values, key):
+    # A category change or rack move during refresh must never widen the user's selection.
+    options = set(values)
+    previous = st.session_state.get(key)
     if previous:
-        locations.add(previous)
-    search, rack, condition = st.columns([1.6, 1, 1])
+        options.add(previous)
+    return sorted(options, key=lambda value: (value.casefold(), value))
+
+
+def filter_inventory(stock):
+    search, group, rack, condition = st.columns([1.5, 1, 1, 1])
     keyword = search.text_input("Cari barang", key="stock_query", max_chars=100,
                                 placeholder="Kode, nama, kategori, atau rak").strip().casefold()
-    location = rack.selectbox("Lokasi penyimpanan", sorted(locations, key=str.casefold), index=None,
+    category = group.selectbox("Kategori barang", inventory_options(stock.category, "stock_category"), index=None,
+                               placeholder="Semua kategori", key="stock_category")
+    location = rack.selectbox("Lokasi penyimpanan", inventory_options(stock.location, "stock_location"), index=None,
                               placeholder="Semua lokasi", key="stock_location")
     selected = condition.selectbox("Kondisi stok", ["Semua kondisi", "Habis dan menipis", "Habis", "Menipis", "Aman"],
                                    key="stock_condition")
+    if category is not None:
+        stock = stock.loc[stock.category.eq(category)]
     if location is not None:
         stock = stock.loc[stock.location.eq(location)]
     if keyword:
@@ -167,7 +175,7 @@ def filter_inventory(stock):
     with st.container(horizontal=True, vertical_alignment="center"):
         if selected != "Habis dan menipis":
             st.button("Lihat stok habis dan menipis", key="stock_attention", on_click=choose_attention)
-        if keyword or location is not None or selected != "Semua kondisi":
+        if keyword or category is not None or location is not None or selected != "Semua kondisi":
             st.button("Atur ulang filter", key="reset_inventory", on_click=clear_stock_filters)
         st.toggle("Ringkasan per lokasi", key="stock_by_rack")
     if selected == "Habis dan menipis":
@@ -233,7 +241,7 @@ def inventory():
     st.caption(f"Menampilkan {len(stock)} dari {total} jenis barang. Nilai stok mengikuti filter. "
                f"Diperbarui pukul {checked_at}.")
     if stock.empty:
-        st.info("Tidak ada barang yang cocok. Periksa kata kunci, lokasi, atau kondisi stok. "
+        st.info("Tidak ada barang yang cocok. Periksa kata kunci, kategori, lokasi, atau kondisi stok. "
                 "Klik Atur ulang filter untuk melihat seluruh persediaan."
                 if total else "Belum ada barang aktif dalam persediaan.")
         return

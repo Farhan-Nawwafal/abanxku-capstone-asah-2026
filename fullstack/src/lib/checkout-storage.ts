@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { saleSchema } from "./schemas";
 import { AppError } from "./errors";
+import { checkoutPrefix } from "./checkout-session";
 import type { Sale } from "./types";
 
-const prefix = "yonk-checkout:";
 const lifetime = 2 * 60 * 60 * 1000;
 const draftSchema = saleSchema.extend({
   customer: z.string().max(100),
@@ -87,20 +87,9 @@ function stored<T>(key: string, schema: z.ZodType<T>) {
 }
 
 export const checkoutDraft = (id: string) =>
-  stored(prefix + "draft:" + id, draftSchema);
+  stored(checkoutPrefix + "draft:" + id, draftSchema);
 export const pendingPayment = (id: string) =>
-  stored(prefix + "payment:" + id, z.string().min(1).max(100));
-
-export function clearCheckoutStorage() {
-  try {
-    for (let i = sessionStorage.length - 1; i >= 0; i--) {
-      const key = sessionStorage.key(i);
-      if (key?.startsWith(prefix)) sessionStorage.removeItem(key);
-    }
-  } catch {
-    // Logout must also work with storage disabled.
-  }
-}
+  stored(checkoutPrefix + "payment:" + id, z.string().min(1).max(100));
 
 // Network loss, an aborted response or a gateway error cannot establish rollback.
 export function rejectedCheckout(error: unknown): error is AppError {
