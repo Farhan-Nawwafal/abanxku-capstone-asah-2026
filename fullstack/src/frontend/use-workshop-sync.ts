@@ -7,6 +7,29 @@ import { clearCheckoutStorage } from "@/lib/checkout-session";
 import { localDate } from "@/lib/format";
 import type { Snapshot } from "@/lib/types";
 
+// Both inputs are JSON payloads. Stop at the first change instead of allocating
+// two large strings for the whole catalog on the browser's main thread.
+function samePayload(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (!a || !b || typeof a !== "object" || typeof b !== "object") return false;
+  if (Array.isArray(a)) {
+    if (!Array.isArray(b) || a.length !== b.length) return false;
+    for (let i = 0; i < a.length; i++) {
+      if (!samePayload(a[i], b[i])) return false;
+    }
+    return true;
+  }
+  if (Array.isArray(b)) return false;
+  const left = a as Record<string, unknown>;
+  const right = b as Record<string, unknown>;
+  const keys = Object.keys(left);
+  if (keys.length !== Object.keys(right).length) return false;
+  for (const key of keys) {
+    if (!samePayload(left[key], right[key])) return false;
+  }
+  return true;
+}
+
 export function useWorkshopSync(initialData: Snapshot) {
   const router = useRouter();
   const [data, setData] = useState(initialData);
@@ -26,6 +49,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     undefined,
   );
   const initial = useRef<Snapshot | undefined>(initialData);
+  const products = useRef(initialData.products);
   const dirty = useRef(false);
 
   const readWorkspace = useCallback((initialCheck = false) => {
@@ -44,12 +68,13 @@ export function useWorkshopSync(initialData: Snapshot) {
         // on an identical first snapshot. Later events may affect history only.
         const first = initial.current;
         initial.current = undefined;
-        if (
-          initialCheck &&
-          first &&
-          JSON.stringify(snapshot) === JSON.stringify(first)
-        )
-          return;
+        // A cash or staffing event needn't rebuild inventory filters and indexes.
+        if (samePayload(products.current, snapshot.products)) {
+          snapshot.products = products.current;
+          if (initialCheck && first && samePayload(first, snapshot)) return;
+        } else {
+          products.current = snapshot.products;
+        }
         setData(snapshot);
         setRevision((n) => n + 1);
       } catch (error) {

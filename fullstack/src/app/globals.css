@@ -476,24 +476,31 @@ label {
   gap: 16px;
   min-height: 54px;
 }
+/* Both bars use the same surface in each theme, including the glass and its edge. */
 .desktop-nav,
 .mobile-nav {
+  --nav-active-shadow: inset 0 1px 0 #ffffff3b, 0 3px 10px #0002;
   background: var(--ink);
   padding: 5px;
   border: 1px solid #ffffff30;
+  box-shadow: 0 5px 14px #13132914;
+  -webkit-backdrop-filter: blur(40px);
+  backdrop-filter: blur(40px);
 }
 .desktop-nav {
   display: flex;
   align-items: center;
   border-radius: var(--radius-pill);
   gap: 3px;
-  box-shadow: 0 5px 14px #13132914;
+}
+.nav-link,
+.mobile-nav :is(a, button) {
+  color: var(--nav-label);
 }
 .nav-link {
   display: flex;
   align-items: center;
   gap: 7px;
-  color: var(--nav-label);
   border-radius: var(--radius-pill);
   font-size: 11px;
   white-space: nowrap;
@@ -503,15 +510,18 @@ label {
     background 0.18s,
     color 0.18s;
 }
-.nav-link.active {
-  background: var(--nav-active);
+.nav-link.active,
+.mobile-nav [aria-current] {
   color: var(--nav-selected);
-  box-shadow:
-    inset 0 1px 0 #ffffff3b,
-    0 3px 10px #0002;
+}
+.nav-link.active,
+.mobile-nav [aria-current]::before {
+  background: var(--nav-active);
+  box-shadow: var(--nav-active-shadow);
 }
 @media (hover: hover) and (pointer: fine) {
-  .nav-link:not(.active):hover {
+  .nav-link:not(.active):hover,
+  .mobile-nav :is(a, button):not([aria-current]):hover {
     background: var(--nav-hover);
   }
 }
@@ -524,6 +534,10 @@ label {
   width: 44px;
   min-width: 44px;
   height: 44px;
+}
+:root:not([data-theme="tinted"]) .theme-toggle .to-clear,
+[data-theme="tinted"] .theme-toggle .to-tinted {
+  display: none;
 }
 .profile-button {
   padding: 0;
@@ -2637,11 +2651,6 @@ label {
     bottom: calc(12px + env(safe-area-inset-bottom));
     z-index: 50;
     border-radius: 26px;
-    box-shadow:
-      inset 0 1px #ffffff12,
-      0 10px 30px #07052240;
-    -webkit-backdrop-filter: blur(48px) saturate(150%);
-    backdrop-filter: blur(48px) saturate(150%);
   }
   .mobile-nav :is(a, button) {
     position: relative;
@@ -2653,7 +2662,6 @@ label {
     min-width: 0;
     min-height: 54px;
     padding: 6px 1px;
-    color: var(--nav-label);
     font-size: clamp(10px, 2.85vw, 12px);
     line-height: 1.25;
     font-weight: 650;
@@ -2668,23 +2676,18 @@ label {
   }
   .mobile-nav [aria-current] {
     isolation: isolate;
-    color: var(--nav-selected);
     font-weight: 800;
   }
   /* The raised lens follows the selected route. Its label stays on the same baseline. */
   .mobile-nav [aria-current]::before {
     content: "";
     position: absolute;
-    background: var(--nav-active);
     width: 42px;
     height: 40px;
     top: -10px;
     left: calc(50% - 21px);
     border-radius: 16px 16px 19px 19px;
-    box-shadow:
-      inset 0 1px 0 #ffffff3b,
-      0 0 0 4px var(--ink),
-      0 3px 10px #0002;
+    box-shadow: 0 0 0 4px var(--ink), var(--nav-active-shadow);
     z-index: -1;
   }
   .mobile-nav [aria-current] svg:not(.menu-cue) {
@@ -2716,7 +2719,6 @@ label {
   }
   @media (hover: hover) and (pointer: fine) {
     .mobile-nav :is(a, button):not([aria-current]):hover {
-      background: var(--nav-hover);
       text-decoration: underline;
       text-underline-offset: 2px;
     }
@@ -3249,10 +3251,6 @@ label {
   --r-parent: 32;
   --r-distance: 29;
   --r-native: 20;
-}
-.desktop-nav {
-  -webkit-backdrop-filter: blur(40px);
-  backdrop-filter: blur(40px);
 }
 .nav-link,
 .tabs button,

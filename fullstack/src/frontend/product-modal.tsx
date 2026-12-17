@@ -108,11 +108,12 @@ export function ProductModal({ product }: { product?: Product }) {
     event.preventDefault();
     if (!catalog.data || taken) return;
     const form = Object.fromEntries(new FormData(event.currentTarget));
-    const schema = product && form.category === product.category
-      ? editProductSchema
-      : product
-        ? editProductSchema.extend({ category: productSchema.shape.category })
-        : productSchema;
+    const schema =
+      product && form.category === product.category
+        ? editProductSchema
+        : product
+          ? editProductSchema.extend({ category: productSchema.shape.category })
+          : productSchema;
     const result = schema.safeParse({ ...form, sku });
     if (!result.success) {
       setError(result.error.issues[0].message);
@@ -470,6 +471,19 @@ export function ProductModal({ product }: { product?: Product }) {
               </div>
             ))}
           </dl>
+          {review.stock <= review.minStock && (
+            <p className="data-note wrap-anywhere">
+              {review.stock === 0
+                ? "Stok habis."
+                : "Stok di batas minimum atau lebih rendah."}{" "}
+              Barang akan masuk daftar belanja di {review.location}. Untuk
+              melewati batas minimum, tambahkan{" "}
+              <strong>
+                {number(review.minStock + 1 - review.stock)} {review.unit}
+              </strong>{" "}
+              saat barang diterima.
+            </p>
+          )}
           <CatalogPriceWarning review={priceReview} />
           <FormError error={conflict || error} />
           <div className="modal-footer">

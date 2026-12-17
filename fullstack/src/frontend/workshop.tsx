@@ -5,6 +5,7 @@ import {
   useContext,
   useState,
   useEffect,
+  useLayoutEffect,
   useCallback,
   useMemo,
   type ReactNode,
@@ -123,6 +124,49 @@ export const useWorkshop = () => {
   if (!c) throw new Error("Workshop context missing");
   return c;
 };
+// The icon, accessible name and both nav bars follow the same DOM attribute.
+// Changing a visual preference doesn't need to render the workspace again.
+function ThemeToggle() {
+  useLayoutEffect(() => {
+    const root = document.documentElement;
+    const restore = () => {
+      try {
+        root.dataset.theme =
+          localStorage.getItem("yonk-theme") === "tinted" ? "tinted" : "clear";
+      } catch {
+        root.dataset.theme ??= "clear";
+      }
+    };
+    const onStorage = (event: StorageEvent) => {
+      if (event.key === "yonk-theme" || event.key === null) restore();
+    };
+    restore();
+    window.addEventListener("storage", onStorage);
+    return () => window.removeEventListener("storage", onStorage);
+  }, []);
+  const toggle = () => {
+    const root = document.documentElement;
+    const next = root.dataset.theme === "tinted" ? "clear" : "tinted";
+    root.dataset.theme = next;
+    try {
+      localStorage.setItem("yonk-theme", next);
+    } catch {
+      // The current tab still works when persistent storage is disabled.
+    }
+  };
+  return (
+    <button type="button" className="icon-button theme-toggle" onClick={toggle}>
+      <span className="to-tinted">
+        <Moon size={16} aria-hidden="true" />
+        <span className="sr-only">Gunakan tema gelap</span>
+      </span>
+      <span className="to-clear">
+        <Sun size={16} aria-hidden="true" />
+        <span className="sr-only">Gunakan tema terang</span>
+      </span>
+    </button>
+  );
+}
 // Trap focus and let the operator cancel while the first dialog is in transit.
 function OpeningDialog() {
   const { close } = useWorkshop();
@@ -186,20 +230,16 @@ export function Workshop({
   const { data, revision, syncStatus, lastSynced, refresh, inboxRevision } =
     useWorkshopSync(initialData);
   const [refreshing, setRefreshing] = useState(false);
-  const operationalData = useMemo(
-    () => ({
-      ...data,
-      products: data.products.filter((item) => !item.needsReview),
-    }),
-    [data],
-  );
-  const reviewProducts = useMemo(
-    () =>
-      user.role === "OWNER"
-        ? data.products.filter((item) => item.needsReview)
-        : [],
-    [data.products, user.role],
-  );
+  const { products, reviewProducts } = useMemo(() => {
+    const products: Product[] = [];
+    const reviewProducts: Product[] = [];
+    for (const item of data.products) {
+      if (!item.needsReview) products.push(item);
+      else if (user.role === "OWNER") reviewProducts.push(item);
+    }
+    return { products, reviewProducts };
+  }, [data.products, user.role]);
+  const operationalData = useMemo(() => ({ ...data, products }), [data, products]);
   const [modal, showModal] = useState<ModalRequest | null>(null);
   const setModal = useCallback((next: ModalRequest | null) => {
     // Save focus before the first dynamic import or a transition between dialogs.
@@ -208,7 +248,6 @@ export function Workshop({
       !element.closest('[role="dialog"]') ? element : null;
     showModal((current) => next && { ...next, opener: current?.opener ?? opener });
   }, []);
-  const [theme, setTheme] = useState("clear");
   const [toast, setToast] = useState<{
     message: string;
     error: boolean;
@@ -237,12 +276,6 @@ export function Workshop({
     window.addEventListener("keydown", keyboard);
     return () => window.removeEventListener("keydown", keyboard);
   }, [setModal]);
-  useEffect(() => {
-    const saved = localStorage.getItem("yonk-theme") ?? "clear";
-    document.documentElement.dataset.theme = saved;
-    // Load a persisted preference after hydration without changing server markup.
-    requestAnimationFrame(() => setTheme(saved));
-  }, []);
   useEffect(() => {
     if (!toast) return;
     const id = setTimeout(() => setToast(null), 5000);
@@ -285,12 +318,6 @@ export function Workshop({
       case "panduan": return <Guide />;
     }
   }, [module, selection, params]);
-  const toggleTheme = () => {
-    const next = theme === "clear" ? "tinted" : "clear";
-    setTheme(next);
-    localStorage.setItem("yonk-theme", next);
-    document.documentElement.dataset.theme = next;
-  };
   const actor = workspaceActor(user);
   const [sessionEnded, setSessionEnded] = useState(false);
   useEffect(() => {
@@ -492,15 +519,7 @@ export function Workshop({
               <Search size={17} aria-hidden="true" />
               <span>Cari</span><kbd>Ctrl K</kbd>
             </button>
-            <button
-              className="icon-button"
-              onClick={toggleTheme}
-              aria-label={
-                theme === "clear" ? "Gunakan tema gelap" : "Gunakan tema terang"
-              }
-            >
-              {theme === "clear" ? <Moon size={16} /> : <Sun size={16} />}
-            </button>
+            <ThemeToggle />
             <button
               className="icon-button relative"
               onClick={() => setModal({ kind: "notifications" })}
@@ -669,6 +688,7 @@ export function Workshop({
           <StreamlitModal
             key={data.settings.streamlitUrl}
             address={data.settings.streamlitUrl}
+            revision={revision}
             selection={selection}
             onClose={(next) => {
               if (next) setSelection(next);

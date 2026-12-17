@@ -45,12 +45,13 @@ def report_help(report):
                     "Tombol periode di panel kiri langsung mengganti tanggal.")
         if report == "Kinerja penjualan":
             st.markdown("Laporan ini memuat **nota lunas** berdasarkan waktu pembayaran. "
-                        "Perubahan diperiksa setiap 15 detik. Untuk meninjau transaksi lama "
-                        "berdasarkan kategori, pilih **Arsip penjualan**.")
+                        "Untuk meninjau transaksi lama berdasarkan kategori, pilih **Arsip penjualan**.")
         else:
             st.markdown("Pilih **Status nota**, lalu **Kategori** agar daftar **Barang atau jasa** "
                         "lebih singkat. Angka penjualan hanya mencakup baris yang cocok. "
-                        "Satu nota yang memuat beberapa barang tetap dihitung satu kali.")
+                        "Satu nota yang memuat beberapa barang tetap dihitung satu kali. "
+                        "Jika status tidak cocok, pilih salah satu status yang tersedia di bawah "
+                        "pesan hasil kosong. Tanggal, kategori, dan barang tetap sama.")
             if report == "Arsip penjualan":
                 st.markdown("Sebagai contoh, pilih 1 sampai 31 Januari 2024, **Menunggu**, lalu **Oli**. "
                             "Dengan semua barang dan jasa, hasilnya **21 nota** dari arsip sintetis.")
@@ -63,8 +64,24 @@ def report_help(report):
                 st.markdown("Arsip sintetis berakhir pada **31 Desember 2025**. Mulai **1 Januari 2026**, "
                             "hanya nota lunas bengkel yang masuk. Pilih **Lunas** saat membandingkan "
                             "kedua periode. Pilihan **Menunggu** dan **Selesai** hanya berlaku pada arsip.")
+        if report != "Arsip penjualan":
+            st.markdown("Saat dasbor dibuka dari Analisis, perubahan dari bengkel memicu pembacaan baru. "
+                        "Dasbor juga memeriksa perubahan setiap 15 detik. Klik **Perbarui sekarang** "
+                        "untuk membaca ulang data tanpa mengganti filter.")
         st.markdown("Arahkan penunjuk atau ketuk grafik untuk melihat nilai. Pengeluaran mengikuti "
                     "periode seluruh bengkel. Klik **Atur ulang filter** untuk kembali ke pilihan awal laporan.")
+
+
+def sales_option(label, options, key):
+    """A stale link or a changed catalog must never silently select every receipt."""
+    previous = st.session_state.get(key, st.query_params.get(key))
+    choices = options if previous is None or previous in options else [*options, previous]
+    selected = st.sidebar.selectbox(label, choices, key=key, bind="query-params")
+    if selected in options:
+        return selected
+    st.warning(f"Pilihan **{label}** tidak tersedia untuk filter ini. "
+               "Pilih nilai lain di panel kiri atau klik Atur ulang filter.")
+    return None
 
 
 def _set_period(period_key, period):
@@ -98,6 +115,16 @@ def sales_shortcuts(period_key, default):
 def show_all_in_period(period_key, period):
     st.button("Lihat semua nota pada periode ini", key="clear_sales_filters",
               on_click=_set_sales, args=(period_key, period))
+
+
+def show_matching_statuses(labels, counts):
+    st.caption("Ganti hanya status nota. Tanggal, kategori, dan barang tetap sama.")
+    with st.container(horizontal=True):
+        for label, status in labels.items():
+            count = counts.get(status, 0)
+            if count:
+                st.button(f"{label} · {count} nota", key=f"matching_{status}",
+                          on_click=st.session_state.update, kwargs={"status": label})
 
 
 def show_matching_day(day):

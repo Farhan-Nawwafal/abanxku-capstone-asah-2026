@@ -11,32 +11,49 @@ if (
   throw new Error("This check needs the isolated UI fixture.");
 
 const expect = baseExpect.configure({ timeout: 15000 });
-async function checkMobileNavigation(page) {
-  const nav = page.getByRole("navigation", { name: "Navigasi ponsel" });
+async function navigationPalette(page, width) {
+  const mobile = width < 768;
+  const nav = page.getByRole("navigation", {
+    name: mobile ? "Navigasi ponsel" : "Navigasi utama",
+  });
+  await expect(nav).toBeInViewport();
   await expect(nav.locator("[aria-current]")).toHaveCount(1);
-  const { desktop, mobile, touchTargets } = await nav.evaluate((bar) => {
-    const colors = (node, raised) => {
-      const active = node.querySelector("[aria-current]");
-      return {
-        surface: getComputedStyle(node).backgroundColor,
-        edge: getComputedStyle(node).borderTopColor,
-        label: getComputedStyle(node.querySelector("a:not([aria-current])")).color,
-        selected: getComputedStyle(active).color,
-        fill: getComputedStyle(active, raised ? "::before" : null).backgroundColor,
-      };
-    };
+  await page.mouse.move(0, 0);
+  const { colors, touchTargets } = await nav.evaluate((bar, raised) => {
+    const surface = getComputedStyle(bar);
+    const active = bar.querySelector("[aria-current]");
+    const inactive = bar.querySelector("a:not([aria-current])");
     return {
-      desktop: colors(document.querySelector(".desktop-nav"), false),
-      mobile: colors(bar, true),
+      colors: {
+        surface: surface.backgroundColor,
+        image: surface.backgroundImage,
+        edge: surface.borderTopColor,
+        shadow: surface.boxShadow,
+        glass: surface.backdropFilter,
+        label: getComputedStyle(inactive).color,
+        icon: getComputedStyle(inactive.querySelector("svg")).stroke,
+        selected: getComputedStyle(active).color,
+        selectedIcon: getComputedStyle(active.querySelector("svg")).stroke,
+        fill: getComputedStyle(active, raised ? "::before" : null).backgroundColor,
+      },
       touchTargets: [...bar.children].every(
-        (el) => el.clientWidth >= 44 && el.clientHeight >= 44 && el.scrollWidth <= el.clientWidth + 1,
+        (el) =>
+          el.clientWidth >= 44 &&
+          el.clientHeight >= 44 &&
+          el.scrollWidth <= el.clientWidth + 1,
       ),
     };
-  });
-  assert.deepEqual(mobile, desktop, "Warna navigasi harus konsisten dalam setiap tema");
-  assert.notEqual(mobile.surface, mobile.fill);
-  assert.ok(touchTargets, "Setiap tombol dapat disentuh tanpa label terpotong");
-  return mobile.surface;
+  }, mobile);
+  assert.notEqual(colors.surface, colors.fill);
+  assert.match(colors.glass, /blur\(/);
+  if (mobile)
+    assert.ok(touchTargets, "Setiap tombol dapat disentuh tanpa label terpotong");
+  const link = nav.locator("a:not([aria-current])").first();
+  await link.hover();
+  const hover = await link.evaluate((el) => getComputedStyle(el).backgroundColor);
+  assert.notEqual(hover, "rgba(0, 0, 0, 0)");
+  await page.mouse.move(0, 0);
+  return { ...colors, hover };
 }
 
 const browser = await chromium.launch({
@@ -61,7 +78,10 @@ try {
   await page.goto(base + "/dashboard");
   await expect(page.locator(".workspace-sync time")).toContainText("WIB");
   await mkdir(".work/qa", { recursive: true });
-  for (const width of [320, 390, 481, 767, 768, 1024, 1251, 1440]) {
+  // Sample each bar while it is visible. A hidden desktop nav at a phone
+  // breakpoint cannot serve as the desktop reference for responsive styles.
+  let desktop;
+  for (const width of [1440, 320, 390, 481, 767, 768, 1024, 1251]) {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
       const rect = (selector) =>
@@ -86,15 +106,15 @@ try {
       { fit: true, separate: true, usable: true },
       "Header " + width,
     );
-    if (width < 768) {
-      const light = await checkMobileNavigation(page);
-      await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
-      const dark = await checkMobileNavigation(page);
-      assert.notEqual(light, dark, "Tema gelap harus ikut mengubah navigasi");
-      await page.getByRole("button", { name: "Gunakan tema terang" }).click();
-      await expect(page.locator("html")).toHaveAttribute("data-theme", "clear");
-    }
+    const clear = await navigationPalette(page, width);
+    await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
+    const tinted = await navigationPalette(page, width);
+    assert.notEqual(clear.surface, tinted.surface, "Tema gelap harus ikut mengubah navigasi");
+    desktop ??= { clear, tinted };
+    assert.deepEqual({ clear, tinted }, desktop, "Warna navigasi pada lebar " + width);
+    await page.getByRole("button", { name: "Gunakan tema terang" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "clear");
     if ([320, 390, 1440].includes(width)) {
       await page.screenshot({
         path: ".work/qa/header-" + width + ".png",
@@ -102,6 +122,7 @@ try {
       });
     }
   }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await page.getByRole("button", { name: "Buka peta rak stok" }).click();
   const rack = page.getByRole("dialog");
   await rack.getByLabel("Cari barang atau lokasi").fill("xyz-tidak-ada-45000");

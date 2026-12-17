@@ -337,7 +337,7 @@ async function handle(req: NextRequest, context: Context) {
       requireRole(user.role, ["OWNER"]);
       await rateLimit("system-health", user.id, 12);
       const { systemHealth } = await import("@/backend/system-health");
-      return json(await systemHealth());
+      return json(await systemHealth(user.id));
     }
     if (method === "GET" && route === "sales/confirmation") {
       requireRole(user.role, ["OWNER", "CASHIER"]);

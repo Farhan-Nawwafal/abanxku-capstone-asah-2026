@@ -183,6 +183,17 @@ test("pemeriksaan Streamlit mengabaikan alamat eksternal dan tidak menganggap ha
   assert.equal(url, streamlitOrigin + prefix + "/_stcore/health");
   assert.equal(options?.redirect, "manual");
   assert.equal(options?.headers, undefined);
+  if (prefix) {
+    for (const status of [400, 503]) {
+      fetch.mock.mockImplementationOnce(async () => new Response("", { status }));
+      const probe = await dashboardHealth(streamlitOrigin);
+      assert.equal(probe.status, status === 400 ? "unknown" : "failed");
+      assert.equal(probe.recovery, "open-dashboard");
+    }
+    const online = await dashboardHealth(streamlitOrigin);
+    assert.equal(online.status, "ready");
+    assert.equal(online.recovery, undefined);
+  }
 });
 
 test("dasbor tidak mengikuti pengalihan atau meneruskan kredensial", async (t) => {

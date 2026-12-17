@@ -4,6 +4,7 @@ import { useSearchParams } from "next/navigation";
 import { availability, workLabels, type WorkStage } from "@/lib/service-work";
 import { matchesWorkload, serviceMatch } from "@/lib/workshop-handoff";
 import { compareAssignments } from "@/lib/counter-review";
+import { paymentSlip, payrollNeighbors } from "@/lib/workday";
 import styles from "./workshop-handoff.module.css";
 import { useRef, useState } from "react";
 import {
@@ -25,6 +26,7 @@ import {
   FormError,
   Pagination,
   Field,
+  Modal,
 } from "./ui";
 import { money, initials, dateLabel } from "@/lib/format";
 import { cycleLabels } from "@/lib/payroll";
@@ -571,6 +573,11 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
     revision,
   );
   const quote = result.data;
+  const neighbors = quote && payrollNeighbors(quote.period, data.today);
+  function selectDate(value: string) {
+    setDate(value);
+    setWorkPage(1);
+  }
   return (
     <>
       <Field label="Tanggal dalam periode kerja">
@@ -578,12 +585,30 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
           value={date}
           max={data.today}
           required
-          onChange={(e) => {
-            setDate(e.target.value);
-            setWorkPage(1);
-          }}
+          onChange={(e) => selectDate(e.target.value)}
         />
       </Field>
+      <div className="button-row mt-3 flex-wrap">
+        <Button
+          variant="ghost"
+          disabled={!neighbors}
+          onClick={() => neighbors && selectDate(neighbors.previous)}
+        >
+          Periode sebelumnya
+        </Button>
+        <Button
+          variant="ghost"
+          disabled={!neighbors?.next}
+          onClick={() => neighbors?.next && selectDate(neighbors.next)}
+        >
+          Periode berikutnya
+        </Button>
+        {date !== data.today && (
+          <Button variant="ghost" onClick={() => selectDate(data.today)}>
+            Hari ini
+          </Button>
+        )}
+      </div>
       <FormError error={result.error ?? ""} />
       {result.loading && (
         <p role="status" className="small py-5">
@@ -592,10 +617,16 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
       )}
       {quote && (
         <>
-          <p className="small mt-3">
+          <p className="small mt-3" role="status">
             {cycleLabels[quote.cycle]} · {dateLabel(quote.period.from)} -{" "}
             {dateLabel(quote.period.to)}
           </p>
+          {quote.pending > 0 && (
+            <p className="small mt-2">
+              {quote.pending} pekerjaan di nota belum lunas dari semua tanggal
+              belum masuk perhitungan ongkos.
+            </p>
+          )}
           <div className="detail-cards">
             <div className="detail-card">
               <strong>{quote.workCount}</strong>
@@ -631,6 +662,7 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
                       {l.name}
                       <small className="block text-white/70">
                         {l.sale.number}
+                        {l.sale.paidAt && ` · ${dateLabel(l.sale.paidAt)}`}
                       </small>
                     </td>
                     <td>{l.difficulty ?? "-"}</td>
@@ -692,7 +724,8 @@ function PayrollDetail({ mechanic }: { mechanic: Mechanic }) {
   );
 }
 function PayrollLedger() {
-  const { data, user, revision } = useWorkshop();
+  const { data, user, revision, notify } = useWorkshop();
+  const [slip, setSlip] = useState("");
   const [mechanicId, setMechanicId] = useState("");
   const [from, setFrom] = useState("");
   const [to, setTo] = useState("");
@@ -788,6 +821,13 @@ function PayrollLedger() {
               <tr key={w.id}>
                 <td>
                   {dateLabel(w.periodStart)} - {dateLabel(w.date)}
+                  <button
+                    className="text-link block py-2"
+                    aria-label={`Lihat slip ${w.mechanic.name} hingga ${dateLabel(w.date)}`}
+                    onClick={() => setSlip(paymentSlip(w))}
+                  >
+                    Lihat slip
+                  </button>
                 </td>
                 <td>{w.mechanic.name}</td>
                 <td>{cycleLabels[w.cycle]}</td>
@@ -814,6 +854,33 @@ function PayrollLedger() {
         onChange={setPage}
         disabled={result.loading}
       />
+      {slip && (
+        <Modal
+          title="Slip pembayaran ongkos"
+          onClose={() => setSlip("")}
+          description="Periksa nama dan periode sebelum menyerahkan slip kepada montir."
+        >
+          <p className="small whitespace-pre-wrap wrap-anywhere leading-7">
+            {slip}
+          </p>
+          <div className="modal-footer">
+            <Button onClick={() => setSlip("")}>Kembali</Button>
+            <Button
+              variant="primary"
+              onClick={async () => {
+                try {
+                  await navigator.clipboard.writeText(slip);
+                  notify("Slip ongkos disalin.");
+                } catch {
+                  notify("Pilih dan salin teks slip secara manual.", true);
+                }
+              }}
+            >
+              Salin slip
+            </Button>
+          </div>
+        </Modal>
+      )}
     </section>
   );
 }

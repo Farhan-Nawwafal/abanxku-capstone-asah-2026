@@ -1,12 +1,138 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
+  cartQuantity,
+  customerEstimate,
+  ledgerRange,
   outflowReview,
   partPickList,
+  paymentSlip,
+  payrollNeighbors,
+  restockBudget,
   restockEstimate,
   serviceReview,
 } from "../src/lib/workday";
 import { serviceMatch } from "../src/lib/workshop-handoff";
+
+test("jumlah langsung tidak memotong masukan atau melampaui stok terbaru", () => {
+  assert.equal(cartQuantity("25", 25), 25);
+  assert.equal(cartQuantity("1000", 2000), 1000);
+  assert.equal(cartQuantity("25", 24), null);
+  assert.equal(cartQuantity("1", 0), null);
+  for (const input of ["", "0", "-1", "1.5", "1e2", "1001", "10000"])
+    assert.equal(cartQuantity(input, 2000), null);
+});
+
+test("anggaran membedakan kebutuhan barang habis dan keseluruhan belanja", () => {
+  const estimate = { total: 24000, empty: 20000 };
+  for (const budget of ["", "-1", "1.000", "1.5", "1e3", "9007199254740992"]) {
+    assert.equal(restockBudget(estimate, budget), null);
+  }
+  assert.deepEqual(restockBudget(estimate, "20000"), {
+    remaining: -4000,
+    coversEmpty: true,
+  });
+  assert.deepEqual(restockBudget(estimate, "0"), {
+    remaining: -24000,
+    coversEmpty: false,
+  });
+  assert.deepEqual(restockBudget(estimate, "24000"), {
+    remaining: 0,
+    coversEmpty: true,
+  });
+  assert.deepEqual(restockBudget(estimate, "25000"), {
+    remaining: 1000,
+    coversEmpty: true,
+  });
+});
+
+test("estimasi pelanggan memuat subtotal, potongan dan jasa tanpa data internal", () => {
+  const product = {
+    kind: "product",
+    productId: "internal",
+    name: "Oli",
+    quantity: 2,
+    price: 70000,
+  } as const;
+  const service = {
+    kind: "service",
+    name: "Ganti\noli",
+    quantity: 1,
+    price: 20000,
+    wage: 12000,
+    mechanicId: "montir",
+  } as const;
+  const estimate = customerEstimate(
+    [product, service],
+    5000,
+    "Bengkel",
+    "2026-03-01",
+  );
+  assert.ok(estimate);
+  assert.match(estimate, /Oli · 2 × Rp70\.000 = Rp140\.000/);
+  assert.match(estimate, /Jasa · Ganti oli/);
+  assert.match(
+    estimate,
+    /Subtotal Rp160\.000\nDiskon Rp5\.000\nTotal estimasi Rp155\.000/,
+  );
+  assert.doesNotMatch(estimate, /internal|12\.000|montir|lunas/i);
+  assert.equal(customerEstimate([], 0, "Bengkel", "2026-03-01"), null);
+  assert.throws(() =>
+    customerEstimate([product], 150000, "Bengkel", "2026-03-01"),
+  );
+});
+
+test("buku kas hanya menelusuri bagian periode yang tercakup filter", () => {
+  const from = "2024-02-12";
+  const to = "2024-03-05";
+  assert.deepEqual(ledgerRange("2024", from, to), { from, to });
+  assert.deepEqual(ledgerRange("2024-02", from, to), {
+    from,
+    to: "2024-02-29",
+  });
+  assert.deepEqual(ledgerRange("2024-03", from, to), {
+    from: "2024-03-01",
+    to,
+  });
+  assert.deepEqual(ledgerRange(from, from, to), { from, to: from });
+  assert.equal(ledgerRange("2024-02-30", from, to), null);
+  assert.equal(ledgerRange("2024-01", from, to), null);
+  assert.equal(ledgerRange("2024", to, from), null);
+});
+
+test("navigasi ongkos melintasi akhir Februari dan membatasi periode mendatang", () => {
+  assert.deepEqual(
+    payrollNeighbors({ from: "2024-03-01", to: "2024-03-31" }, "2024-04-01"),
+    { previous: "2024-02-29", next: "2024-04-01" },
+  );
+  assert.deepEqual(
+    payrollNeighbors({ from: "2024-01-01", to: "2024-01-07" }, "2024-01-04"),
+    { previous: "2023-12-31", next: null },
+  );
+});
+
+test("slip memakai nilai pembayaran tersimpan dan tanggal bayar WIB", () => {
+  const payment = {
+    mechanic: { name: "Ari" },
+    cycle: "DAILY" as const,
+    periodStart: "2026-01-10",
+    date: "2026-01-10",
+    createdAt: "2026-01-10T17:30:00.000Z",
+    earned: 15000,
+    minimum: 35000,
+    bonus: 5000,
+    total: 40000,
+  };
+  const slip = paymentSlip(payment);
+  assert.match(slip, /Ari/);
+  assert.match(slip, /Penyesuaian minimum Rp20\.000/);
+  assert.match(slip, /Bonus Rp5\.000/);
+  assert.match(slip, /Total dibayar Rp40\.000 · 11 Jan 2026/);
+  assert.match(
+    paymentSlip({ ...payment, earned: 40000, total: 45000 }),
+    /Penyesuaian minimum Rp0/,
+  );
+});
 
 test("belanja mengikuti batas minimum + 1 dan memisahkan biaya barang habis", () => {
   assert.deepEqual(
