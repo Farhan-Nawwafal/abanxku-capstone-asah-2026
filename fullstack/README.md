@@ -115,6 +115,8 @@ Pada **Analisis → Dasbor Streamlit**, Pemilik dapat melihat penjualan dan pers
 
 Setelah stok berubah di Vercel, aplikasi menjalankan prediksi untuk barang terkait. Pemilik dapat memantau hasil dan antrean melalui **Pengaturan → Koneksi layanan → Periksa koneksi**. Di Keuangan, lembar Excel **Rekap per metode** menyajikan jumlah transaksi dan arus kas untuk mencocokkan tunai, QRIS, dan transfer.
 
+Untuk membuat estimasi pelanggan, pilih barang dan jasa di Kasir, ketuk jumlah untuk mengubahnya, lalu salin estimasi sebelum menerbitkan nota. Di Keuangan, pilih periode untuk meninjau transaksi yang membentuk saldo. Pemilik juga dapat mencocokkan hasil GenAI dengan riwayat akun melalui [pemeriksaan layanan](docs/INTEGRATIONS.md).
+
 Worker stok menggunakan layanan FastAPI tim AI Engineer. [Kontrak integrasi model](docs/INTEGRATIONS.md)
 
 ## Pengembangan

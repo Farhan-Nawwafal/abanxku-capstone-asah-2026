@@ -24,8 +24,9 @@ function reportLink(address: string, query: unknown) {
   return url.href;
 }
 
-export function StreamlitModal({ address, selection, onClose }: {
+export function StreamlitModal({ address, revision, selection, onClose }: {
   address: string;
+  revision: number;
   selection: AnalysisSelection;
   onClose: (filters?: AnalysisSelection) => void;
 }) {
@@ -36,6 +37,7 @@ export function StreamlitModal({ address, selection, onClose }: {
   const [reload, setReload] = useState(0);
   const [error, setError] = useState("");
   const frame = useRef<HTMLIFrameElement>(null);
+  const wakeReport = useRef<(() => void) | undefined>(undefined);
   const query = trusted ? new URL(link).searchParams : undefined;
   const report = query?.get("laporan");
   const next = query ? analysisFromReport(query, selection) : undefined;
@@ -46,6 +48,17 @@ export function StreamlitModal({ address, selection, onClose }: {
       ? "Saat ditutup, Analisis mengikuti tanggal, kategori, dan status." +
         (item && item !== "Semua barang dan jasa" ? " Filter barang hanya berlaku di Streamlit." : "")
       : "Saat ditutup, Analisis mengikuti tanggal penjualan.";
+
+  // No report data or credentials cross frames on a workspace update.
+  // Only wake the same, still-authorized report. Streamlit reads the DB again.
+  useEffect(() => {
+    const wake = wakeReport.current;
+    if (!wake) return;
+    const timer = window.setTimeout(() => {
+      if (wakeReport.current === wake) wake();
+    }, 350);
+    return () => window.clearTimeout(timer);
+  }, [revision]);
 
   useEffect(() => {
     if (!src) return;
@@ -62,6 +75,7 @@ export function StreamlitModal({ address, selection, onClose }: {
 
     async function authorize(request: { source: Window; challenge: string }) {
       pending = true;
+      wakeReport.current = undefined;
       window.clearTimeout(timer);
       try {
         const ticket = await api<Ticket>("streamlit/authorize", "POST", { challenge: request.challenge });
@@ -72,6 +86,14 @@ export function StreamlitModal({ address, selection, onClose }: {
           proof: ticket.proof,
           expiresAt: ticket.expiresAt,
         }, streamlitOrigin);
+        wakeReport.current = () => {
+          if (!active || current !== request || Date.now() >= ticket.expiresAt ||
+              !belongsToDialog(request.source)) return;
+          request.source.postMessage({
+            type: "yonk:report-refresh",
+            challenge: request.challenge,
+          }, streamlitOrigin);
+        };
         setError("");
         timer = window.setTimeout(() => void authorize(request), 240_000);
       } catch {
@@ -93,6 +115,8 @@ export function StreamlitModal({ address, selection, onClose }: {
           setLink(next);
           if (new URL(next).searchParams.get("laporan") === "Arsip penjualan") {
             current = undefined;
+            pending = false;
+            wakeReport.current = undefined;
             window.clearTimeout(timer);
             setError("");
           }
@@ -110,6 +134,7 @@ export function StreamlitModal({ address, selection, onClose }: {
     window.addEventListener("message", receive);
     return () => {
       active = false;
+      wakeReport.current = undefined;
       window.clearTimeout(timer);
       window.removeEventListener("message", receive);
     };

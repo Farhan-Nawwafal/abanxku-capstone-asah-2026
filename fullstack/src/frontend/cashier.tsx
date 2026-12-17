@@ -26,7 +26,12 @@ import {
   recentUnpaidInvoices,
 } from "@/lib/workshop-handoff";
 import { catalogMatch } from "@/lib/stock-locations";
-import { partPickList, serviceReview } from "@/lib/workday";
+import {
+  cartQuantity,
+  customerEstimate,
+  partPickList,
+  serviceReview,
+} from "@/lib/workday";
 import styles from "./workshop-handoff.module.css";
 import { useWorkshop } from "./workshop";
 import { InvoiceList, OperatingKpis } from "./overview";
@@ -144,6 +149,10 @@ function Checkout() {
   const requested = params.get("montir");
   const [service, setService] = useState(Boolean(requested && !draft));
   const [editing, setEditing] = useState<number | null>(null);
+  const [quantityEdit, setQuantityEdit] = useState<{
+    id: string;
+    value: string;
+  } | null>(null);
   const initialService = {
     name: "Servis ringan",
     price: 50000,
@@ -263,13 +272,18 @@ function Checkout() {
     () => partPickList(cart, inventory),
     [cart, inventory],
   );
-  async function copyPickingList() {
-    if (!picking) return;
+  const quantityItem = quantityEdit ? inventory.get(quantityEdit.id) : null;
+  const maxQuantity = Math.min(quantityItem?.stock ?? 0, 1000);
+  const quantity =
+    quantityEdit && cartQuantity(quantityEdit.value, maxQuantity);
+  const stale =
+    syncStatus === "Luring" || syncStatus === "Data belum diperbarui";
+  async function copyText(text: string, success: string) {
     try {
-      await navigator.clipboard.writeText(picking.text);
-      notify("Daftar pengambilan disalin tanpa harga dan data pelanggan.");
+      await navigator.clipboard.writeText(text);
+      notify(success);
     } catch {
-      notify("Izinkan akses papan klip atau salin daftar secara manual.", true);
+      notify("Izinkan akses papan klip atau salin teks secara manual.", true);
     }
   }
   const categories = useMemo(
@@ -312,6 +326,13 @@ function Checkout() {
             : "";
   const blocked =
     !cart.length || !!conflict || discount > subtotal || discount < 0;
+  const estimate = useMemo(
+    () =>
+      blocked || stale
+        ? null
+        : customerEstimate(cart, discount, data.settings.name, data.today),
+    [blocked, stale, cart, discount, data.settings.name, data.today],
+  );
   useEffect(() => {
     if (!dirty || pending) return;
     const warn = (event: BeforeUnloadEvent) => {
@@ -847,14 +868,21 @@ function Checkout() {
                 >
                   {picking.text}
                 </p>
-                {syncStatus === "Luring" ||
-                syncStatus === "Data belum diperbarui" ? (
+                {stale ? (
                   <p role="status">
                     Tunggu sinkronisasi sebelum menyalin daftar.
                   </p>
                 ) : (
                   <>
-                    <Button type="button" onClick={copyPickingList}>
+                    <Button
+                      type="button"
+                      onClick={() =>
+                        copyText(
+                          picking.text,
+                          "Daftar pengambilan disalin tanpa harga dan data pelanggan.",
+                        )
+                      }
+                    >
                       Salin daftar pengambilan
                     </Button>
                     <p className="muted mt-2">
@@ -929,7 +957,24 @@ function Checkout() {
                       >
                         <Minus size={12} />
                       </button>
-                      <span>{l.quantity}</span>
+                      {l.productId ? (
+                        <button
+                          className="text-xs font-semibold underline underline-offset-2"
+                          aria-label={`Ubah jumlah ${l.name}, saat ini ${l.quantity}`}
+                          title="Ubah jumlah"
+                          onClick={() => {
+                            if (l.productId)
+                              setQuantityEdit({
+                                id: l.productId,
+                                value: String(l.quantity),
+                              });
+                          }}
+                        >
+                          {l.quantity}
+                        </button>
+                      ) : (
+                        <span>{l.quantity}</span>
+                      )}
                       <button
                         aria-label={`Tambah jumlah ${l.name}`}
                         disabled={
@@ -996,6 +1041,31 @@ function Checkout() {
               <span>Total</span>
               <strong>{money(total)}</strong>
             </div>
+            {estimate && (
+              <details className="small">
+                <summary className="cursor-pointer py-2 font-semibold">
+                  Estimasi biaya untuk pelanggan
+                </summary>
+                <p
+                  className="my-2 max-h-56 overflow-auto whitespace-pre-wrap wrap-anywhere"
+                  tabIndex={0}
+                >
+                  {estimate}
+                </p>
+                <Button
+                  type="button"
+                  onClick={() =>
+                    copyText(estimate, "Estimasi disalin. Nota belum disimpan.")
+                  }
+                >
+                  Salin estimasi
+                </Button>
+                <p className="muted mt-2">
+                  Tanpa identitas pelanggan, catatan internal, atau ongkos
+                  montir. Salin ulang setelah mengubah nota.
+                </p>
+              </details>
+            )}
           </div>
           <Field label="Catatan (opsional)">
             <textarea
@@ -1063,6 +1133,66 @@ function Checkout() {
           </p>
         </aside>
       </div>
+      {quantityEdit && (
+        <Modal
+          title="Ubah jumlah barang"
+          description={quantityItem?.name}
+          onClose={() => setQuantityEdit(null)}
+        >
+          <form
+            onSubmit={(event) => {
+              event.preventDefault();
+              if (quantity === null) return;
+              setCart((lines) =>
+                lines.map((line) =>
+                  line.productId === quantityEdit.id
+                    ? { ...line, quantity }
+                    : line,
+                ),
+              );
+              setQuantityEdit(null);
+            }}
+          >
+            {maxQuantity > 0 && quantityItem ? (
+              <Field
+                label={`Jumlah (${quantityItem.unit})`}
+                hint={`Stok tersedia ${quantityItem.stock} ${quantityItem.unit}. Maksimal ${maxQuantity} per baris.`}
+                error={
+                  quantity !== null
+                    ? ""
+                    : `Masukkan angka bulat dari 1 hingga ${maxQuantity}.`
+                }
+              >
+                <input
+                  inputMode="numeric"
+                  value={quantityEdit.value}
+                  onFocus={(event) => event.target.select()}
+                  onChange={(event) =>
+                    setQuantityEdit({
+                      id: quantityEdit.id,
+                      value: event.target.value,
+                    })
+                  }
+                />
+              </Field>
+            ) : (
+              <FormError error="Barang tidak tersedia. Hapus dari nota." />
+            )}
+            <div className="modal-footer">
+              <Button type="button" onClick={() => setQuantityEdit(null)}>
+                Batal
+              </Button>
+              <Button
+                variant="primary"
+                type="submit"
+                disabled={quantity === null}
+              >
+                Terapkan jumlah
+              </Button>
+            </div>
+          </form>
+        </Modal>
+      )}
       {service && (
         <Modal
           title={editing === null ? "Tambah jasa servis" : "Ubah jasa servis"}

@@ -14,6 +14,7 @@ test-results/
 data/private/
 backups/
 /*.zip
+/docs/previews.zip
 next-env.d.ts
 **/__pycache__/
 

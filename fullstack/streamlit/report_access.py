@@ -17,14 +17,20 @@ if not re.fullmatch(r"(?:https://[a-zA-Z0-9.-]+|http://(?:localhost|127\.0\.0\.1
     raise ValueError("YONK_REPORT_ORIGIN harus berupa origin HTTPS atau alamat lokal.")
 
 BRIDGE = """
-export default function({ data, setStateValue }) {
+export default function({ data, setStateValue, setTriggerValue }) {
     const { origin, challenge, pending } = data;
     const timers = [];
     const clear = () => timers.forEach(clearTimeout);
     function receive(event) {
         const message = event.data;
-        if (event.source !== window.top || event.origin !== origin ||
-            message?.type !== "yonk:report-access" || message.challenge !== challenge) return;
+        if (event.source !== window.top || event.origin !== origin || message?.challenge !== challenge) return;
+        // A refresh only wakes the app. Keep the ticket and repeat the
+        // normal owner checks on the new read, with no data from the frame.
+        if (message.type === "yonk:report-refresh" && !pending) {
+            setTriggerValue("refresh", true);
+            return;
+        }
+        if (message.type !== "yonk:report-access") return;
         const { proof, expiresAt } = message;
         if (typeof proof !== "string" || !/^[a-f0-9]{64}$/.test(proof) ||
             !Number.isSafeInteger(expiresAt)) return;
@@ -59,7 +65,7 @@ def request_ticket():
     pending = not state.get("report_bridge", {}).get("ticket")
     result = bridge(
         key="report_bridge", data={"origin": WEB_ORIGIN, "challenge": challenge, "pending": pending},
-        on_ticket_change=lambda: None,
+        on_ticket_change=lambda: None, on_refresh_change=lambda: None,
     )
     return result.ticket
 

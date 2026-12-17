@@ -1,6 +1,6 @@
 "use client";
 import { WindowedProducts } from "./windowed-products";
-import { useMemo, useState, useSyncExternalStore } from "react";
+import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import {
   Boxes,
@@ -24,16 +24,63 @@ import { NotchedPanel } from "./notched-panel";
 import { money, number } from "@/lib/format";
 import { stockState } from "@/lib/business";
 import { catalogMatch } from "@/lib/stock-locations";
-import { restockEstimate } from "@/lib/workday";
+import { restockBudget, restockEstimate } from "@/lib/workday";
 import {
   catalogChecks,
   matchesCatalogCheck,
   shoppingList,
 } from "@/lib/catalog-check";
 const subscribe = () => () => {};
+
+function RestockBudget({
+  estimate,
+}: {
+  estimate: NonNullable<ReturnType<typeof restockEstimate>>;
+}) {
+  const [budget, setBudget] = useState("");
+  const plan = restockBudget(estimate, budget);
+  return (
+    <details className="small">
+      <summary className="cursor-pointer py-2 font-semibold">
+        Cek anggaran belanja
+      </summary>
+      <Field
+        label="Anggaran untuk daftar ini (Rp)"
+        hint="Simulasi mengikuti filter barang. Buku kas dan stok tetap sama."
+        error={budget && !plan ? "Masukkan rupiah bulat tanpa pemisah." : ""}
+      >
+        <input
+          value={budget}
+          inputMode="numeric"
+          autoComplete="off"
+          maxLength={16}
+          onChange={(event) => setBudget(event.target.value)}
+        />
+      </Field>
+      <p role="status" className="mt-2 wrap-anywhere">
+        {plan &&
+          (plan.remaining === 0
+            ? "Anggaran pas untuk semua barang dalam daftar."
+            : plan.remaining > 0
+              ? `Perkiraan sisa anggaran ${money(plan.remaining)}.`
+              : `Anggaran kurang ${money(-plan.remaining)} untuk seluruh daftar.`)}
+        {plan &&
+          plan.remaining < 0 &&
+          plan.coversEmpty &&
+          estimate.empty > 0 &&
+          " Anggaran cukup jika mendahulukan semua barang yang habis."}
+      </p>
+    </details>
+  );
+}
+
 export function Inventory() {
   // Keep the server-rendered catalog, but don't lose typing before hydration.
-  const ready = useSyncExternalStore(subscribe, () => true, () => false);
+  const ready = useSyncExternalStore(
+    subscribe,
+    () => true,
+    () => false,
+  );
   const { data, reviewProducts, user, open, notify, syncStatus } =
     useWorkshop();
   const params = useSearchParams();
@@ -46,6 +93,7 @@ export function Inventory() {
   const [filters, setFilters] = useState(false);
   const [maxPrice, setMaxPrice] = useState("");
   const [check, setCheck] = useState("");
+  const reviewPanel = useRef<HTMLElement>(null);
   const canWrite = user.role !== "MECHANIC";
   const activeCheck = canWrite ? check : "";
   const { categories, locations } = useMemo(
@@ -139,8 +187,24 @@ export function Inventory() {
         <Kpi
           label="Stok perlu perhatian"
           value={data.products.filter((p) => p.stock <= p.minStock).length}
-          caption="Sesuai batas minimum tiap barang"
+          caption={
+            canWrite
+              ? "Lihat daftar belanja semua rak"
+              : "Sesuai batas minimum tiap barang"
+          }
           icon={<TriangleAlert size={16} />}
+          onClick={
+            canWrite
+              ? () => {
+                  reset();
+                  setCheck("restock");
+                  requestAnimationFrame(() => {
+                    reviewPanel.current?.focus({ preventScroll: true });
+                    reviewPanel.current?.scrollIntoView({ block: "center" });
+                  });
+                }
+              : undefined
+          }
         />
         <Kpi
           label="Lokasi penyimpanan"
@@ -274,6 +338,8 @@ export function Inventory() {
         <section
           className="glass mb-4 grid gap-3 p-4"
           aria-label="Hasil pemeriksaan katalog"
+          ref={reviewPanel}
+          tabIndex={-1}
         >
           <div className="flex flex-wrap items-center justify-between gap-2">
             <strong className="small" role="status">
@@ -316,6 +382,7 @@ export function Inventory() {
                   )}
                 </p>
               )}
+              {estimate && <RestockBudget estimate={estimate} />}
               <details className="small">
                 <summary className="cursor-pointer py-2 font-semibold">
                   Lihat daftar belanja per rak

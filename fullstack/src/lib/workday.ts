@@ -1,3 +1,7 @@
+import { totals } from "./business";
+import { settlementDelta } from "./counter-review";
+import { dateLabel, money, number } from "./format";
+import { cycleLabels, type PayCycle } from "./payroll";
 import { groupRacks } from "./stock-locations";
 import type { CartLine, Product } from "./types";
 
@@ -28,6 +32,102 @@ export function restockEstimate(
     if (item.stock === 0) empty += cost;
   }
   return { total, empty };
+}
+
+export function restockBudget(
+  estimate: NonNullable<ReturnType<typeof restockEstimate>>,
+  budget: string,
+) {
+  const remaining = settlementDelta(estimate.total, budget);
+  if (remaining === null) return null;
+  return { remaining, coversEmpty: Number(budget) >= estimate.empty };
+}
+
+export function cartQuantity(input: string, stock: number) {
+  if (!/^\d+$/.test(input) || !Number.isSafeInteger(stock)) return null;
+  const value = Number(input);
+  return value >= 1 && value <= Math.min(stock, 1000) ? value : null;
+}
+
+// A customer estimate is intentionally limited to public prices and work names.
+export function customerEstimate(
+  cart: Pick<CartLine, "name" | "price" | "quantity" | "kind">[],
+  discount: number,
+  workshop: string,
+  date: string,
+) {
+  if (!cart.length) return null;
+  const summary = totals(cart, discount);
+  const singleLine = (text: string) => text.trim().replace(/\s+/gu, " ");
+  return [
+    singleLine(workshop),
+    `Estimasi biaya · ${dateLabel(date)}`,
+    ...cart.map(
+      (line) =>
+        `• ${line.kind === "service" ? "Jasa" : "Barang"} · ${singleLine(line.name)} · ${number(line.quantity)} × ${money(line.price)} = ${money(line.quantity * line.price)}`,
+    ),
+    ...(discount
+      ? [`Subtotal ${money(summary.subtotal)}`, `Diskon ${money(discount)}`]
+      : []),
+    `Total estimasi ${money(summary.total)}`,
+    "Harga dan ketersediaan perlu dikonfirmasi. Estimasi ini tidak berlaku sebagai bukti pembayaran.",
+  ].join("\n");
+}
+
+// Use the dates returned for the whole pay period, even for short months.
+export function payrollNeighbors(
+  period: { from: string; to: string },
+  today: string,
+) {
+  const shift = (date: string, days: number) =>
+    new Date(Date.parse(date) + days * 86_400_000).toISOString().slice(0, 10);
+  return {
+    previous: shift(period.from, -1),
+    next: period.to < today ? shift(period.to, 1) : null,
+  };
+}
+
+export function paymentSlip(payment: {
+  mechanic: { name: string };
+  cycle: PayCycle;
+  periodStart: string;
+  date: string;
+  createdAt: string;
+  earned: number;
+  minimum: number;
+  bonus: number;
+  total: number;
+}) {
+  return [
+    `Slip ongkos · ${payment.mechanic.name}`,
+    `${cycleLabels[payment.cycle]} · ${dateLabel(payment.periodStart)} – ${dateLabel(payment.date)}`,
+    `Ongkos pekerjaan ${money(payment.earned)}`,
+    `Penyesuaian minimum ${money(Math.max(0, payment.minimum - payment.earned))}`,
+    `Bonus ${money(payment.bonus)}`,
+    `Total dibayar ${money(payment.total)} · ${dateLabel(payment.createdAt)}`,
+  ].join("\n");
+}
+
+// Group dates are formatted by financeHistory as YYYY, YYYY-MM or YYYY-MM-DD.
+// Drill down only inside the original filter, including partial months and years.
+export function ledgerRange(group: string, from: string, to: string) {
+  const start =
+    group.length === 4
+      ? group + "-01-01"
+      : group.length === 7
+        ? group + "-01"
+        : group;
+  const end = new Date(start);
+  if (
+    !Number.isFinite(end.getTime()) ||
+    end.toISOString().slice(0, 10) !== start
+  )
+    return null;
+  if (group.length === 4) end.setUTCMonth(11, 31);
+  if (group.length === 7) end.setUTCMonth(end.getUTCMonth() + 1, 0);
+  const last = end.toISOString().slice(0, 10);
+  if (from > to || last < from || start > to) return null;
+  return { from: start < from ? from : start, to: last > to ? to : last };
 }
 
 // Never send customer, service, or pricing data to the shelf picker.

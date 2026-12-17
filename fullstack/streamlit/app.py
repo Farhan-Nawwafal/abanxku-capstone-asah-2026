@@ -15,8 +15,8 @@ from dashboard_theme import theme_picker
 from report_access import request_ticket, verified_email
 from report_charts import apply_brand, archive_summary, number, rupiah, sales_panels
 from report_navigation import (
-    login_navigation, public_app_url, report_help, report_period, report_query, sales_shortcuts, show_all_in_period,
-    show_matching_day,
+    login_navigation, public_app_url, report_help, report_period, report_query, sales_option,
+    sales_shortcuts, show_all_in_period, show_matching_day, show_matching_statuses,
 )
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
@@ -178,10 +178,14 @@ def filter_inventory(stock):
         if keyword or category is not None or location is not None or selected != "Semua kondisi":
             st.button("Atur ulang filter", key="reset_inventory", on_click=clear_stock_filters)
         st.toggle("Ringkasan per lokasi", key="stock_by_rack")
+    matches = len(stock)
     if selected == "Habis dan menipis":
         stock = stock.loc[stock.stock.le(stock.minimum)]
     elif selected != "Semua kondisi":
         stock = stock.loc[stock.status.eq(selected)]
+    if stock.empty and matches:
+        st.button(f"Lihat {number(matches)} jenis barang pada semua kondisi", key="clear_stock_condition",
+                  on_click=st.session_state.update, kwargs={"stock_condition": "Semua kondisi"})
     return stock.copy()
 
 
@@ -257,7 +261,6 @@ def inventory():
     }), hide_index=True)
 
 
-@st.fragment(run_every="15s")
 def dashboard(period):
     params = {"start": period[0], "end": period[1]}
     where = " WHERE day BETWEEN :start AND :end"
@@ -274,15 +277,15 @@ def dashboard(period):
         matrix = basket_matrix(db, params, catalog)
         stock = query("SELECT status, products FROM workshop_reporting.stock_status")
         expense = query("SELECT day, expense FROM workshop_reporting.expense_daily" + where)
-        return hourly, items, catalog, matrix, stock, expense
+        return (hourly, items, catalog, matrix, stock, expense), revision(db, params)
 
     result = read_report(load)
+    watch_sales(params, result[1] if result else None, monotonic())
     if result is not None:
         days = (period[1] - period[0]).days + 1
         st.caption(f"{period[0]:%d/%m/%Y} sampai {period[1]:%d/%m/%Y} WIB · {days} hari · "
                    "Nota lunas menurut tanggal pembayaran")
-        sales_panels(result, "live")
-        st.caption("Diperbarui pukul " + datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB"))
+        sales_panels(result[0], "live")
 
 
 @st.cache_data(show_spinner=False)
@@ -325,14 +328,15 @@ def load_fresh(db, params):
 
 
 @st.fragment(run_every="15s")
-def watch_combined(params, rendered_revision, loaded_at):
-    if monotonic() - loaded_at < 1:
-        return
-    current = read_report(lambda db: revision(db, params))
-    if current is None or current != rendered_revision:
-        # Rerun the whole app to refresh both the sidebar options and the graphs,
-        # or to clear previously rendered data if the session lost its access.
-        st.rerun()
+def watch_sales(params, rendered_revision, loaded_at):
+    """Recheck access on each tick. Leave unchanged graphs and filters in place."""
+    if monotonic() - loaded_at >= 1:
+        current = read_report(lambda db: revision(db, params))
+        if current != rendered_revision:
+            # Losing access must clear the entire report, including the sidebar.
+            st.rerun()
+    if rendered_revision is not None:
+        st.caption("Data diperiksa pukul " + datetime.now(ZoneInfo("Asia/Jakarta")).strftime("%H.%M.%S WIB"))
 
 
 def archive_report(combined=False):
@@ -353,14 +357,14 @@ def archive_report(combined=False):
             return show_navigation()
         params = {"start": max(period[0], ARCHIVE_END + timedelta(days=1)), "end": period[1]}
         fresh = read_report(lambda db: load_fresh(db, params))
+        watch_sales(params, fresh[3] if fresh else None, monotonic())
         if fresh is None:
             return show_navigation({period_key: period})
-        live_sales, live_expenses, stock, fingerprint = fresh
+        live_sales, live_expenses, stock, _ = fresh
         if not live_sales.empty:
             sales = pd.concat([sales, live_sales], ignore_index=True)
         if not live_expenses.empty:
             expenses = pd.concat([expenses, live_expenses], ignore_index=True)
-        watch_combined(params, fingerprint, monotonic())
         st.caption("Arsip sintetis berakhir pada 31 Desember 2025. Penjualan sesudahnya berasal dari nota "
                    "yang telah lunas di PostgreSQL. Waktu transaksi mengikuti WIB. Perubahan diperiksa setiap 15 detik.")
     else:
@@ -372,10 +376,10 @@ def archive_report(combined=False):
         in_range = sales.date.between(start, end)
         available = sales.loc[in_range, "sale_id"].nunique()
     status_labels = {"Semua status": None, "Lunas": "lunas", "Selesai": "selesai", "Menunggu": "pending"}
-    status_label = st.sidebar.selectbox("Status nota", list(status_labels), key="status", bind="query-params")
-    status = status_labels[status_label]
+    status_label = sales_option("Status nota", list(status_labels), "status")
+    status = status_labels.get(status_label)
     categories = sorted(sales.category.unique(), key=str.casefold)
-    category = st.sidebar.selectbox("Kategori", ["Semua kategori", *categories], key="kategori", bind="query-params")
+    category = sales_option("Kategori", ["Semua kategori", *categories], "kategori")
     if category != "Semua kategori":
         sales = sales.loc[sales.category.eq(category)]
         if not combined:
@@ -385,8 +389,11 @@ def archive_report(combined=False):
     repeated = options.item.duplicated(keep=False)
     labels = options.item.where(~repeated, options.item + " (" + options.item_id + ")")
     lookup = dict(zip(labels, options.item_id))
-    choice = st.sidebar.selectbox("Barang atau jasa", ["Semua barang dan jasa", *lookup], key="barang", bind="query-params")
+    choice = sales_option("Barang atau jasa", ["Semua barang dan jasa", *lookup], "barang")
     sales_shortcuts(period_key, (ARCHIVE_START, last_day))
+    if None in (category, choice, status_label):
+        # Do not carry an incomplete selection back to Analisis on close.
+        return show_navigation({period_key: ()})
     if not period:
         return show_navigation()
     show_navigation({period_key: period, "kategori": category, "status": status_label, "barang": choice})
@@ -409,7 +416,8 @@ def archive_report(combined=False):
     ).rename(columns={"item": "name"})
     catalog = item_catalog(items)
     counts = Counter()
-    for basket in sales.groupby("sale_id")["item_id"].unique():
+    baskets = sales[["sale_id", "item_id"]].drop_duplicates()
+    for basket in baskets.groupby("sale_id", sort=False)["item_id"].agg(list):
         counts.update(combinations(sorted(basket), 2))
     strongest = sorted(counts, key=lambda pair: (-counts[pair], pair))[:12]
     selected = matrix_items(catalog, strongest)
@@ -439,6 +447,8 @@ def archive_report(combined=False):
             reason = (f"Sebanyak {number(item_count)} nota memenuhi filter barang dan kategori. "
                       "Tidak ada yang sesuai dengan status ini. Pilih Semua status.")
         st.info(f"Tersedia {number(available)} nota dalam periode ini. {reason}")
+        if item_count:
+            show_matching_statuses(status_labels, item_lines.loc[in_range].groupby("status").sale_id.nunique())
         show_all_in_period(period_key, period)
     elif selected_count != available:
         st.caption(f"Menampilkan {number(selected_count)} dari {number(available)} nota pada periode ini.")
@@ -471,6 +481,8 @@ if report == "Arsip penjualan":
     st.stop()
 
 report_ticket = require_workshop_login(report)
+if report != "Persediaan saat ini":
+    st.sidebar.button("Perbarui sekarang", key="refresh_sales", width="stretch")
 if report == "Persediaan saat ini":
     show_navigation()
     inventory()

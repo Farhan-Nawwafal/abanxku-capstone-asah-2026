@@ -3,7 +3,8 @@ import Link from "next/link";
 import { useRef, useState } from "react";
 import { largestDifference, reviewCloses } from "@/lib/workshop-handoff";
 import { settlementDelta } from "@/lib/counter-review";
-import { outflowReview } from "@/lib/workday";
+import { ledgerRange, outflowReview } from "@/lib/workday";
+import { reportingRanges } from "@/lib/comparison";
 import {
   Wallet,
   TrendingUp,
@@ -93,6 +94,15 @@ export function Finance() {
   const [query, setQuery] = useState("");
   const [kind, setKind] = useState("all");
   const [selected, setSelected] = useState("");
+  const [previousReport, setPreviousReport] = useState<{
+    from: string;
+    to: string;
+    group: string;
+    query: string;
+    method: string;
+    kind: string;
+    page: number;
+  } | null>(null);
   const [mobile, setMobile] = useState(false);
   const [period, setPeriod] = useState("daily");
   const [dates, setDates] = useState(false);
@@ -129,11 +139,13 @@ export function Finance() {
       ? outflowReview(groups)
       : null;
   const group = groups.find(([d]) => d === selected) ?? groups[0];
+  const range = group && ledgerRange(group[0], from, to);
   const rows = group ? filtered.filter((e) => e.date.startsWith(group[0])) : [];
   const closed = data.closes.some((c) => c.date === data.today);
   const totalPages = result.data?.pages ?? 1;
   const currentPage = result.data?.page ?? 1;
   function resetFilters() {
+    setPreviousReport(null);
     setFrom(data.today.slice(0, 7) + "-01");
     setTo(data.today);
     setQuery("");
@@ -143,11 +155,24 @@ export function Finance() {
     setPage(1);
   }
   function reviewCashDay(date: string) {
-    setFrom(date);
-    setTo(date);
     setMethod("CASH");
     setQuery("");
     setKind("all");
+    openLedger(date, date);
+  }
+  function openLedger(start: string, end: string) {
+    if (view === "summary" && group)
+      setPreviousReport({
+        from,
+        to,
+        group: group[0],
+        query,
+        kind,
+        method,
+        page: currentPage,
+      });
+    setFrom(start);
+    setTo(end);
     setSelected("");
     setPage(1);
     setView("ledger");
@@ -306,6 +331,7 @@ export function Finance() {
             <button
               className={view === "summary" ? "active" : ""}
               onClick={() => {
+                setPreviousReport(null);
                 setPage(1);
                 setView("summary");
               }}
@@ -340,6 +366,26 @@ export function Finance() {
           <option value="EXPENSE">Pengeluaran</option>
         </select>
       </div>
+      {view === "ledger" && previousReport && (
+        <button
+          type="button"
+          className="text-link mb-4 py-2"
+          onClick={() => {
+            setFrom(previousReport.from);
+            setTo(previousReport.to);
+            setSelected(previousReport.group);
+            setQuery(previousReport.query);
+            setMethod(previousReport.method);
+            setKind(previousReport.kind);
+            setPage(previousReport.page);
+            setView("summary");
+            setPreviousReport(null);
+          }}
+        >
+          Kembali ke rekap {dateLabel(previousReport.from)} –{" "}
+          {dateLabel(previousReport.to)}
+        </button>
+      )}
       {owner &&
         result.data &&
         !query.trim() &&
@@ -488,13 +534,13 @@ export function Finance() {
                   </p>
                   <Button
                     variant="light"
+                    disabled={!range}
                     onClick={() => {
-                      setPage(1);
-                      setView("ledger");
+                      if (range) openLedger(range.from, range.to);
                     }}
                   >
                     <BookOpen size={15} />
-                    Buka buku kas
+                    Buku kas periode ini
                   </Button>
                 </div>
               </article>
@@ -696,14 +742,17 @@ export function Finance() {
             >
               Hari ini
             </Button>
-            <Button
-              onClick={() => {
-                setDraftFrom(data.today.slice(0, 7) + "-01");
-                setDraftTo(data.today);
-              }}
-            >
-              Bulan ini
-            </Button>
+            {reportingRanges(data.today).map((range) => (
+              <Button
+                key={range.label}
+                onClick={() => {
+                  setDraftFrom(range.from);
+                  setDraftTo(range.to);
+                }}
+              >
+                {range.label === "Bulan berjalan" ? "Bulan ini" : range.label}
+              </Button>
+            ))}
             <Button
               onClick={() => {
                 setDraftFrom(data.today.slice(0, 4) + "-01-01");

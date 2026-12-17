@@ -75,6 +75,63 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual("7.770", app.metric[2].value)
             db.assert_not_called()
 
+    def test_stale_sales_filters_never_expand_to_all_receipts(self):
+        context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
+        with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
+            for name in ("status", "kategori", "barang"):
+                with self.subTest(name=name):
+                    app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+                    app.query_params.update({"laporan": "Arsip penjualan", name: "Pilihan lama"})
+                    for _ in range(2):
+                        app.run(timeout=120)
+                        self.assertFalse(list(app.exception))
+                        self.assertFalse(list(app.metric))
+                        self.assertIn("tidak tersedia", app.warning[0].value)
+                        self.assertNotIn("archive_period", self.embedded_view(app))
+            app.button(key="reset_sales").click().run(timeout=120)
+            self.assertEqual("7.770", app.metric[2].value)
+            db.assert_not_called()
+
+    def test_combined_refresh_and_status_recovery_preserve_filters_and_recheck_owner(self):
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        db.scalar.return_value = True
+        day = date(2026, 1, 1)
+        rows = [["live:a", day, 8, "lunas", "part", "Ban baru", "Ban", 1, 12000, 8000]]
+
+        def query(sql, *args, **kwargs):
+            if "paid_item_lines" in str(sql):
+                return pd.DataFrame(rows, columns="sale_id date hour status item_id item category quantity revenue cogs".split())
+            if "expense_daily" in str(sql):
+                return pd.DataFrame(columns=["date", "expense"])
+            return pd.DataFrame(columns=["category", "stock", "minimum", "sku"])
+
+        with patch.object(st, "user", Viewer(email=Viewer.email, email_verified=True)), \
+             patch.object(st, "connection", return_value=connection), \
+             patch.object(pd, "read_sql_query", side_effect=query):
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"laporan": "Arsip dan penjualan baru", "combined_period": [day.isoformat()] * 2,
+                                     "status": "Menunggu", "kategori": "Ban", "barang": "Ban baru"})
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("0", app.metric[2].value)
+            self.assertEqual("Lunas · 1 nota", app.button(key="matching_lunas").label)
+            app.button(key="matching_lunas").click().run(timeout=120)
+            self.assertEqual("Rp12.000", app.metric[0].value)
+            rows.append(["live:b", day, 9, "lunas", "part", "Ban baru", "Ban", 2, 24000, 16000])
+            app.button(key="refresh_sales").click().run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual("Rp36.000", app.metric[0].value)
+            self.assertEqual((day, day), app.date_input[0].value)
+            self.assertEqual("Lunas", app.selectbox(key="status").value)
+            self.assertEqual("Ban baru", app.selectbox(key="barang").value)
+            self.assertEqual("Ban", app.selectbox(key="kategori").value)
+            db.scalar.return_value = False
+            app.button(key="refresh_sales").click().run(timeout=120)
+            self.assertFalse(list(app.metric))
+            self.assertFalse(list(app.dataframe))
+            self.assertEqual(4, db.scalar.call_count)
+
     def test_archive_comparison_uses_only_matching_lines_and_finds_nearest_day(self):
         context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="light"))
         with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
@@ -155,6 +212,9 @@ class DashboardTests(unittest.TestCase):
             app.selectbox(key="stock_condition").set_value("Aman").run(timeout=120)
             self.assertFalse(list(app.dataframe))
             self.assertIn("Tidak ada barang", app.info[0].value)
+            app.button(key="clear_stock_condition").click().run(timeout=120)
+            self.assertEqual("rAK [1]", app.text_input(key="stock_query").value)
+            self.assertEqual(["A1", "A2"], app.dataframe[0].value["SKU"].tolist())
             app.button(key="reset_inventory").click().run(timeout=120)
             self.assertEqual("Rp18.000", app.metric[1].value)
             self.assertEqual(3, len(app.dataframe[0].value))
