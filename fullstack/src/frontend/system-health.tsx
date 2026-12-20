@@ -4,6 +4,7 @@ import { useState } from "react";
 import { Activity } from "lucide-react";
 import type { HealthReport } from "@/backend/system-health";
 import { api } from "@/lib/client";
+import { checkConnection } from "@/lib/connection-check";
 import { dateLabel, timeLabel } from "@/lib/format";
 import { streamlitOrigin } from "@/lib/streamlit";
 import { Badge, Button, FormError } from "./ui";
@@ -25,6 +26,8 @@ export function SystemHealth() {
     result: HealthReport;
   }>();
   const [busy, setBusy] = useState(false);
+  const [connection, setConnection] =
+    useState<Awaited<ReturnType<typeof checkConnection>>>();
   const [error, setError] = useState("");
   const current =
     report?.ownerId === user.id && report.address === data.settings.streamlitUrl
@@ -33,14 +36,20 @@ export function SystemHealth() {
 
   async function check() {
     setBusy(true);
+    setConnection(undefined);
     setError("");
     setReport(undefined);
     try {
-      const response = await api<HealthReport>("system/health");
+      const [probe, report] = await Promise.allSettled([
+        checkConnection(),
+        api<HealthReport>("system/health"),
+      ]);
+      setConnection(probe.status === "fulfilled" ? probe.value : null);
+      if (report.status === "rejected") throw report.reason;
       setReport({
         ownerId: user.id,
         address: data.settings.streamlitUrl,
-        result: response,
+        result: report.value,
       });
     } catch {
       setError(
@@ -73,6 +82,13 @@ export function SystemHealth() {
       </div>
       <FormError error={error} />
       <div role="status" aria-busy={busy}>
+        {!busy && connection !== undefined && (
+          <p className="small muted mt-4">
+            {connection
+              ? `API v1 · ${connection.name} · ${connection.elapsed} ms untuk memeriksa akses database.`
+              : "API v1 belum terverifikasi. Periksa koneksi dan alamat server sebelum mengulang pemeriksaan."}
+          </p>
+        )}
         {busy && (
           <p className="small muted mt-4">
             Memeriksa akses laporan, layanan AI, dan antrean stok…
@@ -91,7 +107,9 @@ export function SystemHealth() {
                   {recovery === "open-dashboard" && (
                     <a
                       className="button secondary mt-2"
-                      href={streamlitOrigin + "/?embed=true&laporan=Arsip+penjualan"}
+                      href={
+                        streamlitOrigin + "/?embed=true&laporan=Arsip+penjualan"
+                      }
                       target="_blank"
                       rel="noopener noreferrer"
                     >

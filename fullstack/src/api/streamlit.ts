@@ -1,7 +1,6 @@
 import { acquireRequest } from "@/backend/capacity";
 import { verifyStreamlitProof } from "@/backend/streamlit-access";
 
-export const runtime = "nodejs";
 const maxBytes = 512;
 const headers = { "Cache-Control": "no-store" };
 function deny(status: number) {

@@ -12,6 +12,7 @@ import {
   saveModelAnswer,
 } from "./assistant-history";
 import { randomUUID } from "node:crypto";
+import { inlineModels } from "./environment";
 import { db } from "./db";
 import { withRowActor } from "./row-access";
 import { AppError } from "../lib/errors";
@@ -109,10 +110,10 @@ export async function assistantRequest(
   )
     return { mode: "catalog", answer: await catalogAnswer(prompt) };
 
-  // Serverless deployments do not run the persistent worker. Keep data queries
+  // Deployments without a persistent worker keep data queries
   // and the bounded HTTP request in the same invocation, without a polling job.
   if (
-    process.env.VERCEL === "1" &&
+    inlineModels() &&
     process.env.MODEL_SERVICE_URL &&
     supportsStockQuestion(prompt)
   ) {

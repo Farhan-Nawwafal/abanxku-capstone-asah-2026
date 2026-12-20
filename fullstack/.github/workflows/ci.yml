@@ -64,10 +64,14 @@ jobs:
           STREAMLIT_PYTHON: ${{ runner.temp }}/streamlit/bin/python
       - run: npm audit --audit-level=moderate
       - run: npm run build
+      - name: Check legacy routes and the standalone Express API
+        run: npm run test:api
       - run: npx playwright install --with-deps chromium
       - name: Capture operational screens with a fresh fixture
         run: npm run test:e2e -- --operation-previews
       - run: npm run test:e2e -- --full-ui
+      - name: Run workshop flows through Express
+        run: npm run test:e2e -- --split-api
       - name: Verify development hydration on login and finance
         shell: bash
         run: |

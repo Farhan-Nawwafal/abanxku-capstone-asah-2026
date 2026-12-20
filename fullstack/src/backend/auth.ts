@@ -1,12 +1,11 @@
-import { cookies } from "next/headers";
+import { serialize } from "cookie";
+import { SESSION_COOKIE } from "@/lib/session-cookie";
 import { db } from "./db";
 import { applicationUrls } from "./environment";
 import { AppError } from "../lib/errors";
 import { hashToken, randomToken } from "./password";
 import type { Role } from "@/generated/prisma/client";
-export const SESSION_COOKIE = "yonk_session";
-export async function currentUser() {
-  const raw = (await cookies()).get(SESSION_COOKIE)?.value;
+export async function currentUser(raw: string | undefined) {
   if (!raw || !/^[a-f0-9]{64}$/.test(raw)) return null;
   // Resolve both authorization conditions in one statement, scoped to this request.
   return db.user.findFirst({
@@ -32,9 +31,10 @@ export function requireRole(role: Role, roles: readonly Role[]) {
     );
 }
 export async function requireUser(
+  token: string | undefined,
   roles: Role[] = ["OWNER", "CASHIER", "MECHANIC"],
 ) {
-  const user = await currentUser();
+  const user = await currentUser(token);
   if (!user) throw new AppError("Sesi berakhir. Silakan masuk kembali.", 401);
   requireRole(user.role, roles);
   return user;
@@ -49,7 +49,7 @@ export async function createSession(userId: string, remember: boolean) {
       expiresAt: new Date(Date.now() + duration * 1000),
     },
   });
-  (await cookies()).set(SESSION_COOKIE, token, {
+  return serialize(SESSION_COOKIE, token, {
     httpOnly: true,
     secure: new URL(applicationUrls()[0]).protocol === "https:",
     sameSite: "lax",
@@ -57,11 +57,15 @@ export async function createSession(userId: string, remember: boolean) {
     ...(remember ? { maxAge: duration } : {}),
   });
 }
-export async function destroySession() {
-  const jar = await cookies();
-  const token = jar.get(SESSION_COOKIE)?.value;
+export async function destroySession(token: string | undefined) {
   if (token) await db.session.deleteMany({ where: { id: hashToken(token) } });
-  jar.delete(SESSION_COOKIE);
+  return serialize(SESSION_COOKIE, "", {
+    httpOnly: true,
+    secure: new URL(applicationUrls()[0]).protocol === "https:",
+    sameSite: "lax",
+    path: "/",
+    maxAge: 0,
+  });
 }
 export async function rateLimit(scope: string, identifier: string, limit = 10) {
   const key = hashToken(scope + ":" + identifier.toLowerCase());

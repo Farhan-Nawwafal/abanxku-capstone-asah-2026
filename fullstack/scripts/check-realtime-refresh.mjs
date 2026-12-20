@@ -22,7 +22,7 @@ export async function measureWorkspaceRefresh(context, base) {
         readyState = 0;
         constructor(url) {
           super();
-          if (url !== "/api/events") return new original(url);
+          if (url !== "/api/v1/events") return new original(url);
           window.fixtureStreams.push(this);
         }
         close() {
@@ -45,7 +45,7 @@ export async function measureWorkspaceRefresh(context, base) {
       gate,
       release;
     await page.route(
-      (url) => url.pathname === "/api/snapshot",
+      (url) => url.pathname === "/api/v1/snapshot",
       async (route) => {
         const seq = ++count;
         inFlight++;
@@ -219,7 +219,7 @@ export async function checkStockReceiptRefresh(context, base) {
   let attempts = 0;
   try {
     await page.route(
-      (url) => url.pathname === "/api/snapshot",
+      (url) => url.pathname === "/api/v1/snapshot",
       (route) =>
         saved
           ? route.fulfill({
@@ -229,7 +229,7 @@ export async function checkStockReceiptRefresh(context, base) {
           : route.continue(),
     );
     await page.route(
-      (url) => /^\/api\/products\/[^/]+\/receive$/.test(url.pathname),
+      (url) => /^\/api\/v1\/products\/[^/]+\/receive$/.test(url.pathname),
       (route) => {
         attempts++;
         if (attempts === 1)
@@ -243,7 +243,7 @@ export async function checkStockReceiptRefresh(context, base) {
     );
     await Promise.all([
       page.waitForRequest(
-        (req) => new URL(req.url()).pathname === "/api/notifications",
+        (req) => new URL(req.url()).pathname === "/api/v1/notifications",
         { timeout: 90000 },
       ),
       page.goto(base + "/stok", {

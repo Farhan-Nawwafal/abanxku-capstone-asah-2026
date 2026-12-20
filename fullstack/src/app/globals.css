@@ -4133,7 +4133,7 @@ label {
   width: 100%;
   border-radius: inherit;
 }
-.brand-mark[src^="/api/photos/"] {
+.brand-mark[src^="/api/v1/photos/"] {
   object-fit: cover;
   border-radius: 50%;
 }

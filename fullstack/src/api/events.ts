@@ -1,14 +1,10 @@
-import { NextRequest } from "next/server";
-import { currentUser, SESSION_COOKIE } from "@/backend/auth";
+import { sessionToken } from "@/lib/session-cookie";
+import { currentUser } from "@/backend/auth";
 import { hashToken } from "@/backend/password";
 import { realtime } from "@/backend/realtime";
 import { AppError } from "@/lib/errors";
 
-export const runtime = "nodejs";
-export const dynamic = "force-dynamic";
-export const maxDuration = 300;
-
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
   const started = Date.now();
   let rotation: ReturnType<typeof setTimeout> | undefined;
   let unsubscribe: (() => void) | undefined;
@@ -28,8 +24,9 @@ export async function GET(request: NextRequest) {
     }
   };
   try {
-    const user = await currentUser();
-    if (!user)
+    const token = sessionToken(request.headers);
+    const user = await currentUser(token);
+    if (!user || !token)
       return Response.json(
         { error: "Sesi berakhir." },
         { status: 401, headers: { "Cache-Control": "no-store" } },
@@ -43,7 +40,7 @@ export async function GET(request: NextRequest) {
       controller.enqueue(encoder.encode(`event: ${event}\ndata: {}\n\n`));
     };
     unsubscribe = await realtime.subscribe({
-      sessionId: hashToken(request.cookies.get(SESSION_COOKIE)!.value),
+      sessionId: hashToken(token),
       userId: user.id,
       send,
       close: dispose,

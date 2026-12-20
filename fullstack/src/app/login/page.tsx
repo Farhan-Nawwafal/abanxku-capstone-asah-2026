@@ -1,8 +1,7 @@
 import { AuthScreen } from "@/frontend/auth-screen";
 import { redirect } from "next/navigation";
-import { currentUser } from "@/backend/auth";
+import { webSession } from "@/gateway/session";
 export default async function LoginPage() {
-  const user = await currentUser();
-  if (user) redirect("/dashboard");
+  if (await webSession(false)) redirect("/dashboard");
   return <AuthScreen mode="login" />;
 }

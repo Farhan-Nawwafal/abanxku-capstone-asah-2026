@@ -153,7 +153,7 @@ try {
   await expect(send).toBeInViewport();
   const pending = Promise.withResolvers();
   let requests = 0;
-  await page.route("**/api/assistant", async (route) => {
+  await page.route("**/api/v1/assistant", async (route) => {
     requests++;
     await pending.promise;
     await route.fulfill({
@@ -190,7 +190,7 @@ try {
   await expect(dialog.getByRole("textbox")).toHaveValue(
     "Ringkas kondisi bengkel",
   );
-  await page.unroute("**/api/assistant");
+  await page.unroute("**/api/v1/assistant");
   await send.click();
   await expect(
     dialog.getByText("Ringkasan aturan", { exact: true }),

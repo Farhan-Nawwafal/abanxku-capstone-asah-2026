@@ -235,7 +235,7 @@ try {
       page.waitForResponse((response) => {
         const url = new URL(response.url());
         return (
-          url.pathname === "/api/analytics" &&
+          url.pathname === "/api/v1/analytics" &&
           url.searchParams.get("source") === value
         );
       }),

@@ -1,3 +1,4 @@
+import axios from "axios";
 import { z } from "zod";
 import { db } from "./db";
 import { assistantHistory } from "./assistant-history";
@@ -91,12 +92,18 @@ export async function dashboardHealth(address: string): Promise<Probe> {
     // Community Cloud serves the embedded app under /~/+/. The root path
     // can redirect to sign-in. Never follow it or forward session headers.
     const base = url.hostname.endsWith(".streamlit.app") ? "/~/+" : "";
-    const response = await fetch(streamlitOrigin + base + "/_stcore/health", {
-      cache: "no-store",
-      redirect: "manual",
-      signal: AbortSignal.timeout(10_000),
-    });
-    if (response.status === 200 && (await response.text()).trim() === "ok")
+    const response = await axios.get<string>(
+      streamlitOrigin + base + "/_stcore/health",
+      {
+        adapter: "fetch",
+        fetchOptions: { cache: "no-store", redirect: "manual" },
+        timeout: 10_000,
+        responseType: "text",
+        maxContentLength: 64 * 1024,
+        validateStatus: () => true,
+      },
+    );
+    if (response.status === 200 && response.data.trim() === "ok")
       return {
         status: "ready",
         detail: "Server merespons. Periksa login dan isi laporan di Analisis.",

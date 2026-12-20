@@ -46,7 +46,7 @@ try {
   const [login] = await Promise.all([
     page.waitForResponse(
       (response) =>
-        new URL(response.url()).pathname === "/api/auth/login" &&
+        new URL(response.url()).pathname === "/api/v1/auth/login" &&
         response.request().method() === "POST",
     ),
     page.getByRole("button", { name: "Masuk ke bengkel" }).click(),

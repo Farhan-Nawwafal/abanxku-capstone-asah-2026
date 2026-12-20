@@ -22,7 +22,7 @@ page.setDefaultTimeout(15000);
 page.setDefaultNavigationTimeout(60000);
 const streamStatuses = [];
 page.on("response", (response) => {
-  if (new URL(response.url()).pathname === "/api/events")
+  if (new URL(response.url()).pathname === "/api/v1/events")
     streamStatuses.push(response.status());
 });
 const results = [],
@@ -92,7 +92,7 @@ try {
   await expect(loginButton).toBeEnabled();
   const [login] = await Promise.all([
     page.waitForResponse(
-      (response) => new URL(response.url()).pathname === "/api/auth/login",
+      (response) => new URL(response.url()).pathname === "/api/v1/auth/login",
     ),
     loginButton.click(),
   ]);
@@ -345,7 +345,7 @@ try {
   page.on("request", (request) => {
     if (
       request.method() === "POST" &&
-      new URL(request.url()).pathname === "/api/products"
+      new URL(request.url()).pathname === "/api/v1/products"
     )
       productPosts++;
   });
@@ -689,7 +689,7 @@ try {
     // Let the database commit, then lose the HTTP response. Only the lookup
     // should be retried. A duplicate POST would dispatch the job twice.
     let submitted = 0;
-    await page.route("**/api/sales", async (route) => {
+    await page.route("**/api/v1/sales", async (route) => {
       if (route.request().method() !== "POST") return route.continue();
       submitted++;
       const response = await route.fetch();
@@ -697,7 +697,7 @@ try {
       await route.abort("connectionreset");
     });
     const recovered = page.waitForResponse(
-      "**/api/sales/confirmation?requestKey=*",
+      "**/api/v1/sales/confirmation?requestKey=*",
     );
     await page
       .getByRole("button", { name: "Kirim pekerjaan ke montir" })
@@ -705,7 +705,7 @@ try {
     assert.equal((await recovered).status(), 200);
     await page.waitForURL("**/kasir?nota=*");
     assert.equal(submitted, 1);
-    await page.unroute("**/api/sales");
+    await page.unroute("**/api/v1/sales");
     pass(
       "Draf pulih setelah muat ulang dan status dikonfirmasi tanpa transaksi kedua",
     );
@@ -746,7 +746,7 @@ try {
     await page.getByRole("button", { name: "Bayar nota", exact: true }).click();
     await dialog.getByLabel("Uang diterima (Rp)").fill("100000");
     await page.route(
-      "**/api/sales/*/pay",
+      "**/api/v1/sales/*/pay",
       async (route) => {
         const response = await route.fetch();
         assert.equal(response.status(), 200);
@@ -755,7 +755,7 @@ try {
       { times: 1 },
     );
     const recoveredPayment = page.waitForResponse(
-      "**/api/sales/confirmation?saleId=*",
+      "**/api/v1/sales/confirmation?saleId=*",
     );
     await dialog.getByRole("button", { name: /Selesaikan pembayaran/ }).click();
     assert.equal((await recoveredPayment).status(), 200);

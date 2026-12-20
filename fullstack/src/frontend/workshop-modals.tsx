@@ -939,6 +939,7 @@ function ExportForm({ filters }: { filters?: Record<string, string> }) {
     filters?.from ?? data.today.slice(0, 7) + "-01",
   );
   const [to, setTo] = useState(filters?.to ?? data.today);
+  // Installed Desktop 1.0.0 only allows file downloads from this exact path.
   return (
     <form action="/api/export" method="get" target="_blank" rel="noopener">
       <div className="form-grid">

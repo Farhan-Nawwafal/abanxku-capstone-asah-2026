@@ -2,7 +2,7 @@
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { ImagePlus } from "lucide-react";
-import { api } from "@/lib/client";
+import { api, apiPath } from "@/lib/client";
 import { Button, FormError } from "./ui";
 import { useWorkshop } from "./workshop";
 
@@ -60,7 +60,7 @@ export function PhotoEditor({
   const [error, setError] = useState("");
   const label =
     scope === "profile" ? "Foto profil saya" : "Foto profil bengkel";
-  const src = preview || (version ? `/api/photos/${scope}?v=${version}` : "");
+  const src = preview || (version ? apiPath(`photos/${scope}?v=${version}`) : "");
   async function save(image: string | null) {
     setBusy(true);
     setError("");

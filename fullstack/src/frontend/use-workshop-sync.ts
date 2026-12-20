@@ -1,7 +1,7 @@
 ﻿"use client";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { api } from "@/lib/client";
+import { api, apiPath } from "@/lib/client";
 import { AppError } from "@/lib/errors";
 import { clearCheckoutStorage } from "@/lib/checkout-session";
 import { localDate } from "@/lib/format";
@@ -147,7 +147,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     };
     const connect = () => {
       source?.close();
-      source = new EventSource("/api/events");
+      source = new EventSource(apiPath("events"));
       source.addEventListener("ready", () => {
         signal();
         setSyncStatus("Pembaruan langsung aktif");

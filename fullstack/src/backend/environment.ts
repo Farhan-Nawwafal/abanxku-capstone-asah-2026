@@ -17,6 +17,17 @@ export function configureTeamModel(env: NodeJS.ProcessEnv) {
   env.MODEL_SERVICE_ALLOWED_HOST = host;
 }
 
+// A standalone Express deployment can use the same post-commit processing
+// as Vercel without a second persistent worker or a new Redis instance.
+export function inlineModels(env: Partial<NodeJS.ProcessEnv> = process.env) {
+  return (
+    env.VERCEL === "1" ||
+    (env.MODEL_EXECUTION === "inline" &&
+      !env.MODEL_QUEUE_REDIS_URL &&
+      !env.MODEL_EXECUTABLE)
+  );
+}
+
 /** Preview aliases come exclusively from this deployment's platform environment. */
 export function applicationUrls(env: NodeJS.ProcessEnv = process.env) {
   const urls = env.APP_URL ? [env.APP_URL] : [];

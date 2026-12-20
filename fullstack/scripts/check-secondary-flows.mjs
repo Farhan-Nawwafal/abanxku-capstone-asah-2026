@@ -92,7 +92,7 @@ try {
   page.on("request", (request) => {
     if (
       request.method() === "PATCH" &&
-      new URL(request.url()).pathname.startsWith("/api/products/")
+      new URL(request.url()).pathname.startsWith("/api/v1/products/")
     )
       productUpdates++;
   });

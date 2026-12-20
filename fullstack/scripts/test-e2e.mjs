@@ -1,29 +1,28 @@
 import "dotenv/config";
-import { Client } from "pg";
+import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
 import { cp, mkdir } from "node:fs/promises";
 import { openSync, closeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
+import { once } from "node:events";
+import { createServer } from "node:net";
+import { setTimeout as delay } from "node:timers/promises";
+import { prepareFixture } from "./test-fixture.mjs";
 
-const target = new URL(process.env.DATABASE_URL);
-target.pathname += "_ui_test";
-const name = target.pathname.slice(1);
-if (!/^[a-zA-Z0-9_]+_ui_test$/.test(name))
-  throw new Error("Unsafe UI test database name");
-const adminUrl = new URL(target);
-adminUrl.pathname = "/postgres";
-const admin = new Client({ connectionString: adminUrl.toString() });
-await admin.connect();
-if (
-  !(await admin.query("SELECT 1 FROM pg_database WHERE datname = $1", [name]))
-    .rowCount
-)
-  await admin.query(`CREATE DATABASE "${name}"`);
-await admin.end();
+const split = process.argv.includes("--split-api");
+const apiOrigin = "http://127.0.0.1:3101";
+// Never send fixture credentials to an existing server or reset another run.
+for (const port of split ? [3100, 3101] : [3100]) {
+  const probe = createServer().listen(port, "127.0.0.1");
+  await once(probe, "listening");
+  probe.close();
+  await once(probe, "close");
+}
+const { db: fixtureDb, env: isolated } = await prepareFixture("ui");
 const env = {
-  ...process.env,
-  DATABASE_URL: target.toString(),
+  ...isolated,
   APP_URL: "http://localhost:3100",
+  API_ORIGIN: split ? apiOrigin : "",
   HOSTNAME: "127.0.0.1",
   PORT: "3100",
   DEMO_DATA: "true",
@@ -36,14 +35,15 @@ function run(args) {
   if (result.status !== 0)
     throw new Error(`Test preparation failed: ${args.join(" ")}`);
 }
-run(["node_modules/prisma/build/index.js", "migrate", "deploy"]);
-const fixtureDb = new Client({ connectionString: target.toString() });
-await fixtureDb.connect();
-// All cleanup is confined to the explicitly named _ui_test database.
-await fixtureDb.query(
-  'TRUNCATE "WorkshopSettings", "AuditLog", "CashClose", "CashEntry", "WagePayment", "SaleLine", "Sale", "StockMovement", "Product", "Mechanic", "Session", "PasswordReset", "LoginAttempt", "User" CASCADE',
-);
-await fixtureDb.end();
+try {
+  run(["node_modules/prisma/build/index.js", "migrate", "deploy"]);
+  // This connection has already verified current_database() against _ui_test.
+  await fixtureDb.query(
+    'TRUNCATE "WorkshopSettings", "AuditLog", "CashClose", "CashEntry", "WagePayment", "SaleLine", "Sale", "StockMovement", "Product", "Mechanic", "Session", "PasswordReset", "LoginAttempt", "User" CASCADE',
+  );
+} finally {
+  await fixtureDb.end();
+}
 run(["node_modules/tsx/dist/cli.mjs", "prisma/seed.ts"]);
 await cp("public", ".next/standalone/public", {
   recursive: true,
@@ -54,25 +54,79 @@ await cp(".next/static", ".next/standalone/.next/static", {
   force: false,
 });
 await mkdir(".work/qa", { recursive: true });
-const log = openSync(".work/qa/fixture-server.log", "w");
-const server = spawn(process.execPath, [".next/standalone/server.js"], {
-  env,
-  stdio: ["ignore", log, log],
-});
-closeSync(log);
-try {
-  let ready = false;
-  for (let attempt = 0; attempt < 30; attempt++) {
-    try {
-      ready = (await fetch(env.APP_URL + "/login")).ok;
-    } catch {
-      /* startup */
-    }
-    if (ready) break;
-    await new Promise((resolve) => setTimeout(resolve, 500));
+function start(name, args, childEnv) {
+  const log = openSync(`.work/qa/fixture-${name}.log`, "w");
+  try {
+    return spawn(process.execPath, args, {
+      env: childEnv,
+      stdio: ["ignore", log, log],
+    });
+  } finally {
+    closeSync(log);
   }
-  if (!ready) throw new Error("UI test server unavailable");
-  if (process.argv.includes("--operation-previews")) {
+}
+async function stop(child) {
+  if (!child || child.exitCode !== null || child.signalCode !== null) return;
+  const exited = once(child, "exit");
+  const timeout = setTimeout(() => child.kill("SIGKILL"), 5000);
+  try {
+    child.kill("SIGTERM");
+    await exited;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+async function waitForServer(child, origin, name) {
+  for (let attempt = 0; attempt < 40; attempt++) {
+    if (child.exitCode !== null || child.signalCode !== null) break;
+    try {
+      const response = await fetch(origin + "/api/v1/health/ready", {
+        signal: AbortSignal.timeout(2000),
+        redirect: "manual",
+      });
+      if (response.ok && (await response.json()).status === "ready") {
+        assert.equal(
+          response.headers.get("x-yonk-api"),
+          split ? "express" : "next",
+        );
+        return;
+      }
+      await response.body?.cancel();
+    } catch (error) {
+      if (error.code === "ERR_ASSERTION") throw error;
+    }
+    await delay(500);
+  }
+  throw new Error(`Fixture unavailable. See .work/qa/fixture-${name}.log`);
+}
+
+let server, api;
+try {
+  if (split) {
+    api = start("api", ["--import", "tsx", "src/api/server.ts"], {
+      ...env,
+      API_ORIGIN: "",
+      API_HOST: "127.0.0.1",
+      API_PORT: "3101",
+      NODE_ENV: "production",
+    });
+    await waitForServer(api, apiOrigin, "api");
+  }
+  // Prove that the split web process cannot fall back to a database connection.
+  const webEnv = split
+    ? { ...env, DATABASE_URL: "", SSE_DATABASE_URL: "" }
+    : env;
+  server = start("server", [".next/standalone/server.js"], webEnv);
+  await waitForServer(server, env.APP_URL, "server");
+  if (process.argv.includes("--api-only"))
+    run([
+      "scripts/verify-deployment.mjs",
+      env.APP_URL,
+      split ? "express" : "next",
+    ]);
+  if (process.argv.includes("--api-only")) {
+    run(["scripts/check-api-compatibility.mjs"]);
+  } else if (process.argv.includes("--operation-previews")) {
     run(["scripts/check-operation-previews.mjs"]);
   } else if (process.argv.includes("--accounts-only")) {
     run(["scripts/check-account-privacy.mjs"]);
@@ -103,6 +157,44 @@ try {
         run([`scripts/${script}.mjs`]);
     }
   }
+  if (split) {
+    assert.ok(
+      api.exitCode === null && api.signalCode === null,
+      "Express must stay available throughout the suite",
+    );
+    await stop(api);
+    for (const prefix of ["/api", "/api/v1"]) {
+      for (const [route, options] of [
+        ["/health/ready", {}],
+        [
+          "/auth/login",
+          {
+            method: "POST",
+            headers: {
+              Origin: env.APP_URL,
+              "Content-Type": "application/json",
+            },
+            body: "{}",
+          },
+        ],
+      ]) {
+        const response = await fetch(env.APP_URL + prefix + route, {
+          ...options,
+          signal: AbortSignal.timeout(10000),
+          redirect: "manual",
+        });
+        assert.equal(
+          response.status,
+          503,
+          "An Express outage must not silently fall back to Next",
+        );
+        assert.match(response.headers.get("cache-control") ?? "", /no-store/);
+        assert.ok(Number(response.headers.get("retry-after")) > 0);
+        assert.ok((await response.json()).error);
+      }
+    }
+    console.log("PASS Proxy reports an Express outage on both API paths");
+  }
 } finally {
-  server.kill("SIGTERM");
+  await Promise.all([stop(server), stop(api)]);
 }

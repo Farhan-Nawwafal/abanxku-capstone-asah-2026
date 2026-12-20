@@ -131,8 +131,8 @@ test("uji prediksi tanpa tugas memeriksa layanan tanpa mengubah data bengkel", a
   const fetch = t.mock.method(
     globalThis,
     "fetch",
-    async (_url: string, init: RequestInit) => {
-      const input = JSON.parse(String(init.body));
+    async (request: Request) => {
+      const input = await request.json();
       assert.equal(input.kode_barang, "UJI-KONEKSI");
       if (!valid) return Response.json({ status: "ok" });
       return Response.json({
@@ -1494,8 +1494,8 @@ test("asisten stok memakai SKU atau nama yang diminta dan membedakan pekan targe
   t.mock.method(
     globalThis,
     "fetch",
-    async (_url: unknown, init: RequestInit) => {
-      const input = JSON.parse(String(init.body));
+    async (request: Request) => {
+      const input = await request.json();
       requests.push(input);
       return Response.json({
         ...input,
@@ -1715,8 +1715,8 @@ test("restok umum memprioritaskan kekurangan terhadap batas minimum", async (t) 
     owner,
   );
   const requested: string[] = [];
-  t.mock.method(globalThis, "fetch", async (_url: unknown, init: RequestInit) => {
-    const input = JSON.parse(String(init.body));
+  t.mock.method(globalThis, "fetch", async (request: Request) => {
+    const input = await request.json();
     requested.push(input.kode_barang);
     return Response.json({
       kode_barang: input.kode_barang,
@@ -1770,9 +1770,9 @@ test("ringkasan penjualan disimpan dengan sumber dan filter milik pemilik", asyn
   });
   const period = { source: "historical", from: "2024-01-01", to: "2024-01-31" };
   const filters = { ...period, category: "Oli", status: "pending" };
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    assert.equal(url, "http://localhost:8000/generate/key-insights");
-    const body = JSON.parse(String(init.body));
+  t.mock.method(globalThis, "fetch", async (request: Request) => {
+    assert.equal(request.url, "http://localhost:8000/generate/key-insights");
+    const body = await request.json();
     assert.equal(body.transaksi, 21);
     assert.equal(body.pendapatan, 3978000);
     return Response.json({
@@ -1807,9 +1807,9 @@ test("stok aktif memicu prediksi terpisah per penerima tanpa memproses SKU lain"
     else process.env.MODEL_SERVICE_URL = previous;
   });
   const requests: string[] = [];
-  t.mock.method(globalThis, "fetch", async (url: string, init: RequestInit) => {
-    assert.equal(url, "http://localhost:8000/recommend/restock");
-    const body = JSON.parse(String(init.body));
+  t.mock.method(globalThis, "fetch", async (request: Request) => {
+    assert.equal(request.url, "http://localhost:8000/recommend/restock");
+    const body = await request.json();
     requests.push(body.kode_barang);
     assert.equal(body.stok_saat_ini, 1);
     assert.equal(body.stok_minimum, 5);

@@ -46,7 +46,7 @@ import type {
   Mechanic,
 } from "@/lib/types";
 import { canOpenModule } from "@/lib/access";
-import { api } from "@/lib/client";
+import { api, apiPath } from "@/lib/client";
 import { clearCheckoutStorage } from "@/lib/checkout-session";
 import { announceSessionChange, sessionChanged, sessionChangeKey, workspaceActor } from "@/lib/workspace-actor";
 import { WorkspaceQueries } from "./workspace-queries";
@@ -485,7 +485,7 @@ export function Workshop({
               className="brand-mark"
               src={
                 data.settings.photoVersion
-                  ? `/api/photos/workshop?v=${data.settings.photoVersion}`
+                  ? apiPath(`photos/workshop?v=${data.settings.photoVersion}`)
                   : "/icon.svg"
               }
               alt=""
@@ -558,7 +558,7 @@ export function Workshop({
               <span className="avatar">
                 {user.photoVersion ? (
                   <img
-                    src={`/api/photos/profile?v=${user.photoVersion}`}
+                    src={apiPath(`photos/profile?v=${user.photoVersion}`)}
                     alt=""
                   />
                 ) : (

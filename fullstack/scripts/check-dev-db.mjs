@@ -3,6 +3,8 @@ import { spawnSync } from "node:child_process";
 
 // Match the database chosen by next dev, including .env.development.local.
 env.loadEnvConfig(process.cwd(), true);
+// The Express process owns the database in a split deployment.
+if (process.env.API_ORIGIN) process.exit(0);
 const check = spawnSync(
   process.execPath,
   ["node_modules/prisma/build/index.js", "migrate", "status"],

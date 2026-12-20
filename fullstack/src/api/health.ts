@@ -1,5 +1,4 @@
 import { db } from "@/backend/db";
-export const dynamic = "force-dynamic";
 export async function GET() {
   try {
     await db.$queryRaw`SELECT "payCycle", "weeklyMinimum", "monthlyMinimum" FROM "Mechanic" LIMIT 0`;

@@ -15,6 +15,19 @@ RUN npm run build
 FROM builder AS migrate
 CMD ["node", "node_modules/prisma/build/index.js", "migrate", "deploy"]
 
+# The API runs without Next.js, its build output or the browser UI.
+FROM dependencies AS api
+COPY tsconfig.json ./
+COPY src/api ./src/api
+COPY src/backend ./src/backend
+COPY src/lib ./src/lib
+COPY data/historical-analytics.json ./data/historical-analytics.json
+COPY public/fonts/report-sans.ttf ./public/fonts/report-sans.ttf
+ENV NODE_ENV=production API_HOST=0.0.0.0 PORT=4000
+USER node
+EXPOSE 4000
+CMD ["node", "--import", "tsx", "src/api/server.ts"]
+
 FROM node:24-bookworm-slim AS runner
 WORKDIR /app
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 HOSTNAME=0.0.0.0 PORT=3000

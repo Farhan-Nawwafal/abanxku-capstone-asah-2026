@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
+import { once } from "node:events";
+import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { answerGuide, guideFor } from "../src/backend/assistant-guide";
+import { requestModel } from "../src/backend/model-service";
 import { dashboardHealth, modelHealth } from "../src/backend/system-health";
 import { streamlitOrigin } from "../src/lib/streamlit";
 import { assistantPrompts } from "../src/lib/model-contract";
@@ -34,6 +37,47 @@ const reply = {
   warning: "internal-only",
 };
 
+test("HTTP AE mempertahankan status, menolak pengalihan, dan membatasi respons bertahap", async (t) => {
+  service(t);
+  const paths: string[] = [];
+  const server = createServer((request, response) => {
+    paths.push(request.url ?? "");
+    if (request.url === "/health") {
+      response.writeHead(307, { Location: "/login" }).end();
+    } else if (request.url === "/generate/stock-summary") {
+      response.write("x".repeat(1024 * 1024));
+      response.end("x");
+    } else {
+      response.writeHead(422, { "Content-Type": "application/json" });
+      response.end(JSON.stringify({ message: "Di luar cakupan" }));
+    }
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  t.after(() => server[Symbol.asyncDispose]());
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  process.env.MODEL_SERVICE_URL = "http://127.0.0.1:" + address.port;
+  const result = await requestModel("/recommend/restock", {});
+  assert.equal(result.status, 422);
+  assert.equal(result.headers.get("content-type"), "application/json");
+  assert.equal(result.ok, false);
+  assert.deepEqual(await result.json(), { message: "Di luar cakupan" });
+  await assert.rejects(requestModel("/health"), (error) => {
+    assert.doesNotMatch(JSON.stringify(error), /test-only/);
+    return true;
+  });
+  await assert.rejects(
+    requestModel("/generate/stock-summary", {}),
+    /maxContentLength/,
+  );
+  assert.deepEqual(paths, [
+    "/recommend/restock",
+    "/health",
+    "/generate/stock-summary",
+  ]);
+});
+
 test("panduan AE hanya mengirim pertanyaan baku dan mengenali sumber jawaban", async (t) => {
   service(t);
   const guide = guideFor(
@@ -53,11 +97,15 @@ test("panduan AE hanya mengirim pertanyaan baku dan mengenali sumber jawaban", a
       answer: reply.answer,
     });
   }
-  const [url, options] = fetch.mock.calls[0].arguments;
-  assert.equal(url, "http://127.0.0.1:8000/assistant/chat");
-  assert.equal(options?.method, "POST");
-  assert.equal(options?.redirect, "error");
-  assert.deepEqual(JSON.parse(String(options?.body)), {
+  const [request] = fetch.mock.calls[0].arguments;
+  assert.ok(request instanceof Request);
+  assert.equal(request.url, "http://127.0.0.1:8000/assistant/chat");
+  assert.equal(request.method, "POST");
+  assert.equal(request.redirect, "error");
+  assert.equal(request.cache, "no-store");
+  assert.equal(request.headers.get("authorization"), "Bearer test-only");
+  assert.equal(request.headers.get("content-type"), "application/json");
+  assert.deepEqual(await request.json(), {
     question: guide.question,
     top_k: 1,
   });
@@ -141,10 +189,12 @@ test("pemeriksaan AI membedakan status sebagian, siap, dan belum dikonfigurasi",
   const legacy = await modelHealth();
   assert.equal(legacy.status, "partial");
   assert.doesNotMatch(legacy.detail, /internal/);
-  const [url, options] = fetch.mock.calls[0].arguments;
-  assert.equal(url, "http://127.0.0.1:8000/health");
-  assert.equal(options?.method, "GET");
-  assert.equal(options?.body, undefined);
+  const [request] = fetch.mock.calls[0].arguments;
+  assert.ok(request instanceof Request);
+  assert.equal(request.url, "http://127.0.0.1:8000/health");
+  assert.equal(request.method, "GET");
+  assert.equal(request.body, null);
+  assert.equal(request.redirect, "error");
   Object.assign(state, { rag_loaded: true, intent_model_loaded: true });
   const noGemini = await modelHealth();
   assert.equal(noGemini.status, "partial");
@@ -159,6 +209,7 @@ test("pemeriksaan AI membedakan status sebagian, siap, dan belum dikonfigurasi",
 });
 
 test("pemeriksaan Streamlit mengabaikan alamat eksternal dan tidak menganggap halaman login sebagai hasil sehat", async (t) => {
+  service(t);
   let body = "<html>login</html>";
   const fetch = t.mock.method(
     globalThis,
@@ -176,13 +227,16 @@ test("pemeriksaan Streamlit mengabaikan alamat eksternal dan tidak menganggap ha
     (await dashboardHealth(streamlitOrigin + "/?key=hidden")).status,
     "ready",
   );
-  const [url, options] = fetch.mock.calls[1].arguments;
+  const [request] = fetch.mock.calls[1].arguments;
+  assert.ok(request instanceof Request);
   const prefix = new URL(streamlitOrigin).hostname.endsWith(".streamlit.app")
     ? "/~/+"
     : "";
-  assert.equal(url, streamlitOrigin + prefix + "/_stcore/health");
-  assert.equal(options?.redirect, "manual");
-  assert.equal(options?.headers, undefined);
+  assert.equal(request.url, streamlitOrigin + prefix + "/_stcore/health");
+  assert.equal(request.redirect, "manual");
+  assert.equal(request.cache, "no-store");
+  assert.equal(request.headers.has("authorization"), false);
+  assert.equal(request.headers.has("cookie"), false);
   if (prefix) {
     for (const status of [400, 503]) {
       fetch.mock.mockImplementationOnce(async () => new Response("", { status }));
@@ -206,7 +260,9 @@ test("dasbor tidak mengikuti pengalihan atau meneruskan kredensial", async (t) =
   assert.equal(fetch.mock.callCount(), 0);
   assert.equal((await dashboardHealth(streamlitOrigin)).status, "unknown");
   assert.equal(fetch.mock.callCount(), 1);
-  assert.equal(fetch.mock.calls[0].arguments[1]?.redirect, "manual");
+  const [request] = fetch.mock.calls[0].arguments;
+  assert.ok(request instanceof Request);
+  assert.equal(request.redirect, "manual");
 });
 
 test("uji contoh hanya mengirim data sintetis dan memvalidasi kontrak prediksi", async (t) => {
@@ -216,8 +272,8 @@ test("uji contoh hanya mengirim data sintetis dan memvalidasi kontrak prediksi",
   const fetch = t.mock.method(
     globalThis,
     "fetch",
-    async (_url: string, options: RequestInit) => {
-      const input = JSON.parse(String(options.body));
+    async (request: Request) => {
+      const input = await request.clone().json();
       return Response.json(
         {
           kode_barang: input.kode_barang,
@@ -232,11 +288,12 @@ test("uji contoh hanya mengirim data sintetis dan memvalidasi kontrak prediksi",
     },
   );
   assert.deepEqual(await verifyRestock(), { valid: true, status: 200 });
-  const [url, options] = fetch.mock.calls[0].arguments;
-  assert.equal(url, "http://127.0.0.1:8000/recommend/restock");
-  assert.equal(options?.method, "POST");
-  assert.equal(options?.redirect, "error");
-  const { tanggal_target, ...body } = JSON.parse(String(options?.body));
+  const [request] = fetch.mock.calls[0].arguments;
+  assert.ok(request instanceof Request);
+  assert.equal(request.url, "http://127.0.0.1:8000/recommend/restock");
+  assert.equal(request.method, "POST");
+  assert.equal(request.redirect, "error");
+  const { tanggal_target, ...body } = await request.json();
   assert.match(tanggal_target, /^\d{4}-\d{2}-\d{2}$/);
   assert.deepEqual(body, {
     kode_barang: "UJI-KONEKSI",

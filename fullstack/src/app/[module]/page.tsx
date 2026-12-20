@@ -1,9 +1,8 @@
 import { notFound, redirect } from "next/navigation";
 import { canOpenModule } from "@/lib/access";
-import { currentUser } from "@/backend/auth";
-import { snapshot } from "@/backend/services";
+import { webSession } from "@/gateway/session";
 import { Workshop } from "@/frontend/workshop";
-import type { Module, Snapshot } from "@/lib/types";
+import type { Module } from "@/lib/types";
 export const dynamic = "force-dynamic";
 export default async function ModulePage({
   params,
@@ -24,12 +23,10 @@ export default async function ModulePage({
     ].includes(module)
   )
     notFound();
-  const user = await currentUser();
-  if (!user) redirect("/login");
+  const session = await webSession(true);
+  if (!session) redirect("/login");
+  const { user, data } = session;
   if (!canOpenModule(user.role, module as Module)) redirect("/dashboard");
-  const data = JSON.parse(
-    JSON.stringify(await snapshot(user.role, user.id, "workspace")),
-  ) as Snapshot;
   return (
     <Workshop
       key={module}
