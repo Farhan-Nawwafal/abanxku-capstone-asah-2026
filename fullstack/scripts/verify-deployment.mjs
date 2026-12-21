@@ -1,10 +1,21 @@
 import assert from "node:assert/strict";
 
 // Public, read-only checks. No dotenv, credentials, redirects or checkout calls.
-const [raw, expected] = process.argv.slice(2);
-if (!raw || (expected && !["next", "express", "legacy"].includes(expected))) {
+const [raw, expected, flag, ...extra] = process.argv.slice(2);
+const apiOnly = flag === "--api-only";
+if (
+  !raw ||
+  !URL.canParse(raw) ||
+  (expected !== undefined &&
+    !["next", "express", "legacy"].includes(expected)) ||
+  (flag !== undefined && !apiOnly) ||
+  (apiOnly && expected !== "express") ||
+  extra.length
+) {
   console.error(
-    "npm run verify:deployment -- https://alamat-web next|express|legacy",
+    "npm run verify:deployment -- https://alamat-web [next|express|legacy]\n" +
+      "npm run verify:deployment -- https://alamat-api express --api-only\n" +
+      "Opsi --api-only hanya berlaku untuk mode express.",
   );
   process.exit(1);
 }
@@ -38,13 +49,15 @@ async function read(path, status) {
   return response;
 }
 
-const login = await read("/login", 200);
-assert.match(login.headers.get("content-type") ?? "", /text\/html/);
-assert.ok(
-  (await login.text()).includes('type="password"'),
-  "Formulir masuk tidak ditemukan",
-);
-console.log("PASS Formulir masuk tersedia");
+if (!apiOnly) {
+  const login = await read("/login", 200);
+  assert.match(login.headers.get("content-type") ?? "", /text\/html/);
+  assert.ok(
+    (await login.text()).includes('type="password"'),
+    "Formulir masuk tidak ditemukan",
+  );
+  console.log("PASS Formulir masuk tersedia");
+}
 let engine;
 for (const prefix of expected === "legacy" ? ["/api"] : ["/api", "/api/v1"]) {
   const ready = await read(prefix + "/health/ready", 200);
@@ -54,16 +67,22 @@ for (const prefix of expected === "legacy" ? ["/api"] : ["/api", "/api/v1"]) {
   if (expected !== "legacy") {
     assert.ok(
       ["next", "express"].includes(marker),
-      "Versi API belum teridentifikasi",
+      prefix + "/health/ready tidak mengenali X-Yonk-API",
     );
     assert.equal(
       marker,
       expected ?? engine ?? marker,
-      "Mode server tidak sesuai",
+      prefix + "/health/ready mengembalikan mode server yang berbeda",
     );
   }
   engine = marker;
   const session = await read(prefix + "/session", 401);
+  if (apiOnly)
+    assert.equal(
+      session.headers.get("x-yonk-api"),
+      "express",
+      prefix + "/session harus mengembalikan X-Yonk-API express",
+    );
   assert.match(session.headers.get("cache-control") ?? "", /no-store/);
   assert.equal(typeof (await session.json()).error, "string");
   console.log(

@@ -88,6 +88,45 @@ const cookie = session.split(";", 1)[0];
 const actor = (await login.json()).actor;
 assert.match(actor, /:OWNER$/);
 const headers = { Cookie: cookie, "X-Workshop-Actor": actor };
+// These exercise the runtime assets that are easy to miss in an isolated
+// function, including native image codecs, the report font and workbook code.
+for (const [format, magic] of [
+  ["pdf", "%PDF-"],
+  ["xlsx", "PK"],
+]) {
+  const report = await request(web + "/api/v1/export?format=" + format, 200, {
+    headers,
+  });
+  assert.equal(
+    Buffer.from(await report.arrayBuffer()).toString("ascii", 0, magic.length),
+    magic,
+  );
+}
+const { default: sharp } = await import("sharp");
+const pixel = await sharp({
+  create: { width: 1, height: 1, channels: 3, background: "white" },
+})
+  .webp()
+  .toBuffer();
+const photo = web + "/api/v1/photos/profile";
+for (const image of [
+  "data:image/webp;base64," + pixel.toString("base64"),
+  null,
+]) {
+  await request(photo, 200, {
+    ...post({ image }, { Origin: web, ...headers }),
+    method: "PATCH",
+  });
+  if (image) {
+    const saved = await request(photo, 200, { headers });
+    assert.equal(saved.headers.get("content-type"), "image/webp");
+    assert.equal(
+      (await sharp(await saved.arrayBuffer()).metadata()).width,
+      192,
+    );
+  }
+}
+console.log("PASS PDF, XLSX and profile photo processing");
 const url = web + "/api/v1/snapshot?view=workspace";
 const original = await (await request(url, 200, { headers })).json();
 assert.ok(Array.isArray(original.products));

@@ -1,7 +1,9 @@
 import "dotenv/config";
 import assert from "node:assert/strict";
 import { spawn, spawnSync } from "node:child_process";
-import { cp, mkdir } from "node:fs/promises";
+import { cp, mkdir, mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, join, resolve } from "node:path";
 import { openSync, closeSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
@@ -10,6 +12,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { prepareFixture } from "./test-fixture.mjs";
 
 const split = process.argv.includes("--split-api");
+const vercelApi = process.argv.includes("--vercel-api");
+if (vercelApi && !split) throw new Error("--vercel-api requires --split-api");
 const apiOrigin = "http://127.0.0.1:3101";
 // Never send fixture credentials to an existing server or reset another run.
 for (const port of split ? [3100, 3101] : [3100]) {
@@ -100,17 +104,33 @@ async function waitForServer(child, origin, name) {
   throw new Error(`Fixture unavailable. See .work/qa/fixture-${name}.log`);
 }
 
-let server, api;
+let server, api, output;
 try {
   if (split) {
-    api = start("api", ["--import", "tsx", "src/api/server.ts"], {
+    let args = ["--import", "tsx", "src/api/server.ts"];
+    if (vercelApi) {
+      // Isolate the function from the repo's node_modules and public files.
+      const { buildApi } = await import("./build-vercel-api.mjs");
+      output = await mkdtemp(join(resolve(tmpdir()), "yonk-api-"));
+      const fn = await buildApi(output);
+      args = ["scripts/serve-api-fixture.mjs", fn];
+    }
+    api = start("api", args, {
       ...env,
+      ...(vercelApi && { VERCEL: "1", VERCEL_ENV: "development" }),
       API_ORIGIN: "",
       API_HOST: "127.0.0.1",
       API_PORT: "3101",
       NODE_ENV: "production",
     });
     await waitForServer(api, apiOrigin, "api");
+    if (vercelApi)
+      run([
+        "scripts/verify-deployment.mjs",
+        apiOrigin,
+        "express",
+        "--api-only",
+      ]);
   }
   // Prove that the split web process cannot fall back to a database connection.
   const webEnv = split
@@ -199,4 +219,6 @@ try {
   }
 } finally {
   await Promise.all([stop(server), stop(api)]);
+  if (output && dirname(output) === resolve(tmpdir()))
+    await rm(output, { recursive: true, force: true, maxRetries: 3 });
 }

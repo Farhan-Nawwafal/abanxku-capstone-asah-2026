@@ -66,6 +66,8 @@ jobs:
       - run: npm run build
       - name: Check legacy routes and the standalone Express API
         run: npm run test:api
+      - name: Test the isolated Vercel function behind the Next.js gateway
+        run: npm run test:vercel-api
       - run: npx playwright install --with-deps chromium
       - name: Capture operational screens with a fresh fixture
         run: npm run test:e2e -- --operation-previews

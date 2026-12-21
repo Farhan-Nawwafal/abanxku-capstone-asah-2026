@@ -1,7 +1,10 @@
-# Upload only inputs required by the Next.js build.
+# Inputs for the web and the separate Express build.
 /*
 !/src/
 /src/generated/
+!/scripts/
+/scripts/*
+!/scripts/build-vercel-api.mjs
 !/public/
 !/prisma/
 !/data/
