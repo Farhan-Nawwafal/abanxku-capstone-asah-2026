@@ -26,6 +26,63 @@ class DashboardTests(unittest.TestCase):
         components = (json.loads(element.proto.json) for element in app.get("bidi_component"))
         return parse_qs(next(data["view"] for data in components if "view" in data))
 
+    def test_monthly_table_includes_inactive_months_and_expense_only_periods(self):
+        from report_charts import monthly_totals
+
+        period = (date(2026, 1, 30), date(2026, 5, 2))
+        hourly = pd.DataFrame([
+            [date(2026, 2, 1), 8000, 2], [date(2026, 2, 1), 2500, 1],
+        ], columns=["day", "revenue", "receipts"])
+        expenses = pd.DataFrame([[date(2026, 4, 30), 3500]], columns=["day", "expense"])
+        trend = monthly_totals(hourly, expenses, period)
+        self.assertEqual([f"2026-0{i}" for i in range(1, 6)], trend.index.tolist())
+        self.assertEqual([0, 10500, 0, 0, 0], trend.revenue.tolist())
+        self.assertEqual([0, 3, 0, 0, 0], trend.receipts.tolist())
+        self.assertEqual([0, 0, 0, 3500, 0], trend.expense.tolist())
+        self.assertEqual(3500, monthly_totals(hourly.iloc[:0], expenses, period).expense.sum())
+        self.assertTrue(monthly_totals(hourly.iloc[:0], expenses.iloc[:0], period).empty)
+
+    def test_combined_breakdown_separates_sources_and_reconciles_with_workshop(self):
+        connection = MagicMock()
+        db = connection.engine.connect.return_value.execution_options.return_value.__enter__.return_value
+        db.scalar.return_value = True
+        day = date(2026, 1, 1)
+
+        def query(sql, *args, **kwargs):
+            if "paid_item_lines" in str(sql):
+                return pd.DataFrame([
+                    ["live:a", day, 8, "lunas", "part", "Ban baru", "Ban", 1, 12000, 8000],
+                    ["live:a", day, 8, "lunas", "oil", "Oli baru", "Oli", 2, 15000, 9000],
+                ], columns="sale_id date hour status item_id item category quantity revenue cogs".split())
+            if "expense_daily" in str(sql):
+                return pd.DataFrame(columns=["date", "expense"])
+            return pd.DataFrame(columns=["category", "stock", "minimum", "sku"])
+
+        with patch.object(st, "user", Viewer(email=Viewer.email, email_verified=True)), \
+             patch.object(st, "connection", return_value=connection), \
+             patch.object(pd, "read_sql_query", side_effect=query):
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py")))
+            app.query_params.update({"laporan": "Arsip dan penjualan baru", "kategori": "Oli",
+                                     "combined_period": ["2024-01-01", day.isoformat()]})
+            app.run(timeout=120)
+            self.assertFalse(list(app.exception))
+            totals = app.dataframe[0].value
+            self.assertEqual({"Arsip sintetis", "Bengkel"}, set(totals.Sumber))
+            self.assertEqual([["Bengkel", "Lunas", 1, 2, "Rp15.000"]],
+                             totals.loc[totals.Sumber.eq("Bengkel")].values.tolist())
+            self.assertEqual(int(app.metric[2].value.replace(".", "")), totals.Nota.sum())
+            app.button(key="workshop_only").click().run(timeout=120)
+            self.assertFalse(list(app.exception))
+            self.assertEqual((day, day), app.date_input[0].value)
+            self.assertEqual("Lunas", app.selectbox(key="status").value)
+            self.assertEqual("Semua kategori", app.selectbox(key="kategori").value)
+            self.assertEqual([["Bengkel", "Lunas", 1, 3, "Rp27.000"]], app.dataframe[0].value.values.tolist())
+            self.assertEqual([["2026-01", 1, "Rp27.000", "Rp0"]], app.dataframe[1].value.values.tolist())
+            self.assertEqual("Rp27.000", app.metric[0].value)
+            db.scalar.return_value = False
+            app.button(key="refresh_sales").click().run(timeout=120)
+            self.assertFalse(list(app.dataframe))
+
     def test_archive_guide_and_filter_reset_restore_parent_and_keep_theme(self):
         context = SimpleNamespace(is_embedded=True, url="https://example.org/", theme=SimpleNamespace(type="dark"))
         with patch.object(st, "context", context), patch.object(st, "user", {}), patch.object(st, "connection") as db:
@@ -283,6 +340,8 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual([["Rak 10", 1, 0, 0, 1], ["Rak 1", 0, 2, 1, 3]], counts.values.tolist())
             needs = app.dataframe[1].value.set_index("SKU")
             self.assertEqual({"A": 1, "B": 2, "D": 1}, needs["Tambah"].to_dict())
+            self.assertEqual({"A": "Rp3.000", "B": "Rp6.000", "D": "Rp3.000"}, needs["Estimasi biaya"].to_dict())
+            self.assertIn("Estimasi belanja **Rp12.000**", " ".join(e.value for e in app.markdown))
             self.assertEqual("liter", needs.at["B", "Satuan"])
             self.assertEqual("Salin daftar belanja per rak", app.expander[-1].label)
             busi = "• D · Busi 3 · Rak 1 | Sisa 1 · Minimum 1 | Tambah 1 pcs"
@@ -299,6 +358,7 @@ class DashboardTests(unittest.TestCase):
             self.assertEqual("Rp9.000", app.metric[1].value)
             app.text_input(key="stock_query").set_value("MESIN  busi").run(timeout=120)
             self.assertEqual(["D"], app.dataframe[-1].value["SKU"].tolist())
+            self.assertIn("Estimasi belanja **Rp3.000**", " ".join(e.value for e in app.markdown))
             self.assertEqual(f"Rak 1\n{busi}", app.code[0].value)
             self.assertNotIn("stock_location", app.query_params)
             stock["location"] = "Rak 10"

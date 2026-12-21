@@ -52,7 +52,7 @@ export async function financeHistory(
   return db.$transaction(
     async (tx) => {
       const buckets = await tx.cashEntry.groupBy({
-        by: ["date", "kind"],
+        by: ["date", "kind", "method"],
         where,
         _sum: { amount: true },
         _count: true,
@@ -62,6 +62,11 @@ export async function financeHistory(
         string,
         { income: number; expense: number; count: number }
       > = {};
+      const methods = {
+        CASH: { income: 0, expense: 0, count: 0 },
+        TRANSFER: { income: 0, expense: 0, count: 0 },
+        QRIS: { income: 0, expense: 0, count: 0 },
+      };
       let income = 0,
         expense = 0,
         total = 0;
@@ -71,6 +76,8 @@ export async function financeHistory(
           period === "daily" ? 10 : period === "monthly" ? 7 : 4,
         );
         const value = b._sum.amount ?? 0;
+        methods[b.method][b.kind === "INCOME" ? "income" : "expense"] += value;
+        methods[b.method].count += b._count;
         groups[date] ??= { income: 0, expense: 0, count: 0 };
         groups[date][b.kind === "INCOME" ? "income" : "expense"] += value;
         groups[date].count += b._count;
@@ -78,12 +85,15 @@ export async function financeHistory(
         else expense += value;
         total += b._count;
       }
-      const selected = group === "auto" ? Object.keys(groups)[0] : group;
+      // Integer-like year keys are enumerated in ascending order by JS.
+      const keys = Object.keys(groups).sort().reverse();
+      const selected = group === "auto" ? keys[0] : group;
       const itemsWhere: Prisma.CashEntryWhereInput = selected
         ? { AND: [where, { date: { startsWith: selected } }] }
         : where;
       const count = selected
-        ? await tx.cashEntry.count({ where: itemsWhere })
+        ? (groups[selected]?.count ??
+          (await tx.cashEntry.count({ where: itemsWhere })))
         : total;
       const pages = Math.max(1, Math.ceil(count / 12));
       const current = Math.min(page, pages);
@@ -101,7 +111,10 @@ export async function financeHistory(
         count,
         page: current,
         pages,
-        groups: Object.entries(groups),
+        methods,
+        groups: keys.map(
+          (date) => [date, groups[date]] as [string, (typeof groups)[string]],
+        ),
       };
     },
     { isolationLevel: "RepeatableRead" },

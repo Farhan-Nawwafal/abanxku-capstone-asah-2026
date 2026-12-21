@@ -50,7 +50,12 @@ export function useWorkshopSync(initialData: Snapshot) {
   );
   const initial = useRef<Snapshot | undefined>(initialData);
   const products = useRef(initialData.products);
+  const catalogVersion = useRef(initialData.catalogVersion);
   const dirty = useRef(false);
+  // Measure the tab's real subscription on demand. Don't open a second
+  // EventSource or re-render the entire workspace on every heartbeat.
+  const probe = useRef<() => number | null>(() => null);
+  const lastSignalAge = useCallback(() => probe.current(), []);
 
   const readWorkspace = useCallback((initialCheck = false) => {
     // A foreground read also covers any change already waiting for the timer.
@@ -59,7 +64,17 @@ export function useWorkshopSync(initialData: Snapshot) {
     dirty.current = false;
     const read = async () => {
       try {
-        const snapshot = await api<Snapshot>("snapshot?view=workspace");
+        const previous = catalogVersion.current;
+        const response = await api<Omit<Snapshot, "products"> & { products: Snapshot["products"] | null }>(
+          "snapshot?view=workspace", "GET", undefined, undefined, previous,
+        );
+        const unchanged = response.products === null && previous && previous === response.catalogVersion;
+        if (!unchanged && !Array.isArray(response.products)) {
+          catalogVersion.current = undefined;
+          throw new Error("Versi katalog perlu dimuat ulang.");
+        }
+        const snapshot: Snapshot = { ...response, products: response.products ?? products.current };
+        catalogVersion.current = response.catalogVersion;
         lastDay.current = snapshot.today;
         setLastSynced(new Date());
         setReadFailed(false);
@@ -115,8 +130,10 @@ export function useWorkshopSync(initialData: Snapshot) {
     let connectedOnce = false;
     let online = navigator.onLine;
     const healthy = () =>
-      source.readyState === EventSource.OPEN &&
+      source?.readyState === EventSource.OPEN &&
+      lastSignal > 0 &&
       Date.now() - lastSignal < 45_000;
+    probe.current = () => online && healthy() ? Math.max(0, Date.now() - lastSignal) : null;
     // The server sends a heartbeat every 20 seconds. Poll the snapshot when
     // delivery stops, a read failed, or the reporting day changes in Jakarta.
     const signal = () => {
@@ -147,6 +164,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     };
     const connect = () => {
       source?.close();
+      lastSignal = 0;
       source = new EventSource(apiPath("events"));
       source.addEventListener("ready", () => {
         signal();
@@ -214,6 +232,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     window.addEventListener("offline", disconnected);
     return () => {
       mounted = false;
+      probe.current = () => null;
       source?.close();
       clearTimeout(scheduled.current);
       scheduled.current = undefined;
@@ -229,6 +248,7 @@ export function useWorkshopSync(initialData: Snapshot) {
     refresh,
     revision,
     lastSynced,
+    lastSignalAge,
     syncStatus: offline ? "Luring" : readFailed ? "Data belum diperbarui" : syncStatus,
     inboxRevision: revision + inboxUpdates,
   };

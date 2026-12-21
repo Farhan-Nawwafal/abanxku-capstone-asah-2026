@@ -131,7 +131,29 @@ def horizontal_bars(values, measure, scale, money=False, axis_labels=None):
     draw(fig, 380, right=105 if money else 55)
 
 
-def sales_panels(result, source, details=None):
+def source_totals(sales, archive_end):
+    """Reconcile selected lines without counting multi-item receipts more than once."""
+    sources = sales.date.le(pd.Timestamp(archive_end)).map({True: "Arsip sintetis", False: "Bengkel"})
+    totals = sales.groupby([sources.rename("Sumber"), "status"]).agg(
+        Nota=("sale_id", "nunique"), Unit=("quantity", "sum"), Pendapatan=("revenue", "sum"),
+    ).reset_index().rename(columns={"status": "Status"})
+    totals["Status"] = totals.Status.replace({"lunas": "Lunas", "pending": "Menunggu", "selesai": "Selesai"})
+    totals["Pendapatan"] = totals.Pendapatan.map(rupiah)
+    return totals
+
+
+def monthly_totals(hourly, expense, period):
+    """Both the chart and table use the same months, including gaps in activity."""
+    sales = hourly.groupby(pd.to_datetime(hourly.day).dt.strftime("%Y-%m"))[["revenue", "receipts"]].sum()
+    outgoing = expense.groupby(pd.to_datetime(expense.day).dt.strftime("%Y-%m"))["expense"].sum()
+    trend = pd.concat([sales, outgoing], axis=1)
+    if trend.empty:
+        return trend
+    months = pd.period_range(*period, freq="M").astype(str)
+    return trend.reindex(months).fillna(0)
+
+
+def sales_panels(result, source, period, details=None):
     if st.context.theme.type == "dark":
         purple, orange, negative = "#b0a1ff", "#f0a067", "#ea8895"
         blue_scale = ["#7961ad", "#a08acc", purple, "#d8cfff"]
@@ -199,9 +221,7 @@ def sales_panels(result, source, details=None):
     first, second = st.columns(2)
     with first.container(border=True):
         st.subheader("Penjualan dan pengeluaran bulanan")
-        income = hourly.groupby(pd.to_datetime(hourly.day).dt.strftime("%Y-%m"))["revenue"].sum()
-        outgoing = expense.groupby(pd.to_datetime(expense.day).dt.strftime("%Y-%m"))["expense"].sum()
-        trend = pd.concat([income, outgoing], axis=1).fillna(0).sort_index()
+        trend = monthly_totals(hourly, expense, period)
         if trend.empty:
             st.caption("Belum ada penjualan atau pengeluaran pada periode ini.")
         else:
@@ -212,6 +232,14 @@ def sales_panels(result, source, details=None):
                                          hovertemplate="%{x}<br>%{customdata}<extra>%{fullData.name}</extra>"))
             fig.update_layout(legend=dict(orientation="h"), yaxis_title="Nominal (Rp)")
             draw(fig, 350)
+            with st.expander("Rincian per bulan"):
+                st.caption("Hanya tanggal terpilih yang dihitung, termasuk pada bulan pertama dan terakhir. "
+                           "Nol berarti tidak ada nilai tercatat untuk pilihan itu. "
+                           "Pengeluaran tetap mencakup seluruh bengkel.")
+                st.dataframe(pd.DataFrame({
+                    "Bulan": trend.index, "Nota": trend.receipts.astype(int),
+                    "Penjualan": trend.revenue.map(rupiah), "Pengeluaran": trend.expense.map(rupiah),
+                }), hide_index=True)
         st.caption("Pengeluaran meliputi belanja stok, ongkos montir, dan biaya operasional seluruh bengkel pada periode terpilih.")
     with second.container(border=True):
         st.subheader("Transaksi per jam (WIB)")

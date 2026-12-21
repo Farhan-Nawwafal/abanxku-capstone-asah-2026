@@ -1,3 +1,7 @@
+export function vehicleKey(value: string) {
+  return value.toUpperCase().replace(/[\s.-]+/g, "");
+}
+
 export const workLabels = {
   PENDING: "Menunggu",
   IN_PROGRESS: "Sedang dikerjakan",

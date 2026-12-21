@@ -30,7 +30,8 @@ def report_help(report):
                 "dan tidak melebihi batas minimum. *Habis* berarti stok nol.\n"
                 "3. Aktifkan **Ringkasan per lokasi**. Periksa rak dengan barang habis terlebih dahulu. "
                 "Kolom **Tambah** dihitung per barang. Jika stok 2 dan batas minimum 3, "
-                "tambahan 2 membuat stok menjadi 4.\n"
+                "tambahan 2 membuat stok menjadi 4. **Estimasi biaya** mengalikan jumlah tambahan "
+                "dengan harga beli di katalog. Pilih satu rak untuk menaksir belanja di rak itu saja.\n"
                 "4. Buka **Salin daftar belanja per rak** dan ketuk ikon salin. Daftar hanya memuat "
                 "barang habis atau menipis sesuai filter, tanpa harga.\n"
                 "5. Periksa jumlah dan nilai stok hasil pencarian. Klik **Atur ulang filter** "
@@ -64,11 +65,15 @@ def report_help(report):
                 st.markdown("Arsip sintetis berakhir pada **31 Desember 2025**. Mulai **1 Januari 2026**, "
                             "hanya nota lunas bengkel yang masuk. Pilih **Lunas** saat membandingkan "
                             "kedua periode. Pilihan **Menunggu** dan **Selesai** hanya berlaku pada arsip.")
+                st.markdown("Buka **Cocokkan nota arsip dan nota bengkel** untuk memisahkan jumlah dan nilai "
+                            "nota per sumber dan status. Jika periode melintasi akhir arsip, klik "
+                            "**Lihat semua nota bengkel** untuk menampilkan transaksi aplikasi saja.")
         if report != "Arsip penjualan":
             st.markdown("Saat dasbor dibuka dari Analisis, perubahan dari bengkel memicu pembacaan baru. "
                         "Dasbor juga memeriksa perubahan setiap 15 detik. Klik **Perbarui sekarang** "
                         "untuk membaca ulang data tanpa mengganti filter.")
-        st.markdown("Arahkan penunjuk atau ketuk grafik untuk melihat nilai. Pengeluaran mengikuti "
+        st.markdown("Arahkan penunjuk atau ketuk grafik untuk melihat nilai. Buka **Rincian per bulan** "
+                    "di bawah grafik penjualan untuk membaca nominal dan jumlah nota. Pengeluaran mengikuti "
                     "periode seluruh bengkel. Klik **Atur ulang filter** untuk kembali ke pilihan awal laporan.")
 
 
@@ -115,6 +120,13 @@ def sales_shortcuts(period_key, default):
 def show_all_in_period(period_key, period):
     st.button("Lihat semua nota pada periode ini", key="clear_sales_filters",
               on_click=_set_sales, args=(period_key, period))
+
+
+def show_workshop_only(period):
+    st.caption(f"Tombol ini memilih Lunas, semua kategori, serta semua barang dan jasa "
+               f"dari {period[0]:%d/%m/%Y} sampai {period[1]:%d/%m/%Y}.")
+    st.button("Lihat semua nota bengkel", key="workshop_only", on_click=_set_sales,
+              args=("combined_period", period, "Lunas"))
 
 
 def show_matching_statuses(labels, counts):

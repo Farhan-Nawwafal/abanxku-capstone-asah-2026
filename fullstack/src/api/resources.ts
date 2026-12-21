@@ -272,10 +272,12 @@ export async function handle(req: Request, path: string[], after: Defer) {
     }
     const user = await requireUser(session);
     assertWorkspaceActor(expectedActor, user);
+    const vehicleLookup = method === "POST" && route === "sales/vehicle";
+    const read = method === "GET" || vehicleLookup;
     await rateLimit(
-      method === "GET" ? "api-read" : "api-write",
+      read ? "api-read" : "api-write",
       user.id,
-      method === "GET" ? 900 : 180,
+      read ? 900 : 180,
     );
     if (method === "GET" && route === "session") return json(user);
     if (method === "GET" && route === "workspace")
@@ -309,6 +311,7 @@ export async function handle(req: Request, path: string[], after: Defer) {
           path[1],
           url.searchParams.get("page"),
           user,
+          Object.fromEntries(url.searchParams),
         ),
       );
     if (path.length === 2 && path[0] === "work" && method === "PATCH")
@@ -355,6 +358,12 @@ export async function handle(req: Request, path: string[], after: Defer) {
       await rateLimit("system-health", user.id, 12);
       const { systemHealth } = await import("@/backend/system-health");
       return json(await systemHealth(user.id));
+    }
+    // Keep the exact registration out of URL logs during this read-only lookup.
+    if (vehicleLookup) {
+      requireRole(user.role, ["OWNER", "CASHIER"]);
+      await rateLimit("vehicle-history", user.id, 60);
+      return json(await service.vehicleHistory(body));
     }
     if (method === "GET" && route === "sales/confirmation") {
       requireRole(user.role, ["OWNER", "CASHIER"]);
@@ -420,7 +429,11 @@ export async function handle(req: Request, path: string[], after: Defer) {
     if (method === "GET" && route === "snapshot") {
       const view =
         url.searchParams.get("view") === "workspace" ? "workspace" : "detail";
-      return json(await service.snapshot(user.role, user.id, view));
+      const data = await service.snapshot(user.role, user.id, view);
+      // Older clients and full snapshots always receive the entire catalog.
+      if (data.catalogVersion && req.headers.get("x-yonk-catalog") === data.catalogVersion)
+        return json({ ...data, products: null });
+      return json(data);
     }
     if (method === "GET" && route === "analytics") {
       requireRole(user.role, ["OWNER"]);

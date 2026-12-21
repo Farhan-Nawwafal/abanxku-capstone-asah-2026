@@ -399,6 +399,50 @@ export function Finance() {
             to={to}
           />
         )}
+      {owner &&
+        result.data?.methods &&
+        method === "all" &&
+        result.data.total > 0 && (
+          <details className="data-note glass mb-4 p-4">
+            <summary>Rincian tunai, transfer dan QRIS</summary>
+            <p className="small muted my-3">
+              Semua halaman dari {dateLabel(from)} hingga {dateLabel(to)} sesuai
+              filter. Pilih metode untuk menelusuri transaksinya di buku kas.
+            </p>
+            <div className="grid gap-3 md:grid-cols-3">
+              {Object.entries(result.data.methods).map(([key, row]) => {
+                const label =
+                  key === "CASH"
+                    ? "Tunai"
+                    : key === "TRANSFER"
+                      ? "Transfer"
+                      : "QRIS";
+                return (
+                  <div key={key} className="small min-w-0 wrap-anywhere">
+                    <strong>
+                      {label} · {row.count} transaksi
+                    </strong>
+                    <p>Masuk {money(row.income)}</p>
+                    <p>Keluar {money(row.expense)}</p>
+                    <p>Bersih {money(row.income - row.expense)}</p>
+                    {row.count > 0 && (
+                      <button
+                        type="button"
+                        className="text-link min-h-11"
+                        onClick={() => {
+                          setMethod(key);
+                          openLedger(from, to);
+                        }}
+                      >
+                        Telusuri {label}
+                      </button>
+                    )}
+                  </div>
+                );
+              })}
+            </div>
+          </details>
+        )}
       {view === "summary" ? (
         <section className="ink-panel workspace-panel">
           <div className="panel-topline">
@@ -571,6 +615,8 @@ export function Finance() {
                 ? `${dateLabel(from)} - ${dateLabel(to)}`
                 : "Periksa rentang tanggal"}
               {method === "CASH" && " · Tunai"}
+              {method === "TRANSFER" && " · Transfer"}
+              {method === "QRIS" && " · QRIS"}
             </span>
           </div>
           <div

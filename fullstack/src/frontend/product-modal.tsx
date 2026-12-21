@@ -21,6 +21,8 @@ import {
   productSchema,
 } from "@/lib/schemas";
 import type { Product } from "@/lib/types";
+import { priceCorrections } from "@/lib/stock-price-corrections";
+import { OtherRacks } from "./stock-other-racks";
 import { Button, Field, FormError, Modal } from "./ui";
 import { AppError } from "@/lib/errors";
 import { ProductNumberField } from "./product-number-field";
@@ -35,11 +37,16 @@ export function ProductModal({ product }: { product?: Product }) {
     useWorkshop();
   const [attempt, setAttempt] = useState(0);
   const [originalVersion] = useState(product?.updatedAt);
-  const currentVersion = product
-    ? [...data.products, ...reviewProducts].find(
-        (item) => item.id === product.id,
-      )?.updatedAt
-    : undefined;
+  const currentVersion = useMemo(
+    () =>
+      product
+        ? (
+            data.products.find((item) => item.id === product.id) ??
+            reviewProducts.find((item) => item.id === product.id)
+          )?.updatedAt
+        : undefined,
+    [data.products, reviewProducts, product],
+  );
   const conflict =
     originalVersion && originalVersion !== currentVersion
       ? "Data barang berubah. Tutup formulir ini dan buka kembali barang untuk memeriksa data terbaru."
@@ -56,6 +63,17 @@ export function ProductModal({ product }: { product?: Product }) {
     }
     return counts;
   }, [catalog.data]);
+  const usedCodeOptions = useMemo(
+    () =>
+      catalog.data?.codes
+        .filter((code) => code !== product?.sku)
+        .map((code) => (
+          <option value={code} key={code}>
+            {code}
+          </option>
+        )),
+    [catalog.data, product?.sku],
+  );
   const suggested = catalog.data?.suggested ?? "";
   const locations = useMemo(
     () =>
@@ -73,18 +91,24 @@ export function ProductModal({ product }: { product?: Product }) {
         ? manual
         : choice,
   );
-  const ownCode = product && sku === normalizeProductSku(product.sku);
-  const taken = (used.get(sku) ?? 0) > (ownCode ? 1 : 0);
+  const codeTaken = (code: string) =>
+    (used.get(code) ?? 0) >
+    (product && code === normalizeProductSku(product.sku) ? 1 : 0);
+  const taken = codeTaken(sku);
   const existing = taken
     ? data.products.find((item) => normalizeProductSku(item.sku) === sku)
     : undefined;
-  const categories = [
-    ...new Set(
-      data.products
-        .map((item) => item.category)
-        .concat(product?.category ?? []),
-    ),
-  ].sort((a, b) => a.localeCompare(b, "id"));
+  const categories = useMemo(
+    () =>
+      [
+        ...new Set(
+          data.products
+            .map((item) => item.category)
+            .concat(product?.category ?? []),
+        ),
+      ].sort((a, b) => a.localeCompare(b, "id")),
+    [data.products, product?.category],
+  );
   const [category, setCategory] = useState(
     product?.category ?? (!categories.length ? ":new" : ""),
   );
@@ -94,6 +118,15 @@ export function ProductModal({ product }: { product?: Product }) {
   const [minimum, setMinimum] = useState(String(product?.minStock ?? 5));
   const [review, setReview] = useState<ProductDetails | null>(null);
   const [priceReview, setPriceReview] = useState<PriceReview>();
+  const reviewConflict =
+    conflict ||
+    (review && codeTaken(review.sku)
+      ? `Kode ${review.sku} baru saja dipakai. Kembali mengubah dan periksa kode barang.`
+      : "");
+  const corrections =
+    review && priceReview
+      ? priceCorrections(review, product?.needsReview ? undefined : product)
+      : [];
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
@@ -152,7 +185,7 @@ export function ProductModal({ product }: { product?: Product }) {
 
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!review || saving.current || conflict) return;
+    if (!review || saving.current || reviewConflict) return;
     const confirmation = new FormData(event.currentTarget).get(
       "priceConfirmation",
     );
@@ -243,13 +276,7 @@ export function ProductModal({ product }: { product?: Product }) {
                 </option>
                 <option value=":custom">Masukkan kode sendiri</option>
                 <optgroup label="Kode yang telah digunakan">
-                  {catalog.data?.codes
-                    .filter((code) => code !== product?.sku)
-                    .map((code) => (
-                      <option value={code} key={code}>
-                        {code}
-                      </option>
-                    ))}
+                  {usedCodeOptions}
                 </optgroup>
               </select>
             </Field>
@@ -471,6 +498,12 @@ export function ProductModal({ product }: { product?: Product }) {
               </div>
             ))}
           </dl>
+          <OtherRacks
+            products={data.products}
+            selection={review}
+            currentId={product?.id}
+            reviewing
+          />
           {review.stock <= review.minStock && (
             <p className="data-note wrap-anywhere">
               {review.stock === 0
@@ -485,7 +518,38 @@ export function ProductModal({ product }: { product?: Product }) {
             </p>
           )}
           <CatalogPriceWarning review={priceReview} />
-          <FormError error={conflict || error} />
+          {corrections.length > 0 && !reviewConflict && (
+            <div className="mt-3 grid justify-items-start gap-2">
+              <p className="small muted">
+                Salah jumlah nol? Pilih nominal jika sesuai dengan nota. Periksa
+                ulang formulir sebelum menyimpan.
+              </p>
+              {corrections.map(({ field, amount }) => (
+                <Button
+                  key={field}
+                  type="button"
+                  className="max-w-full whitespace-normal!"
+                  disabled={busy}
+                  onClick={() => {
+                    if (field === "buyPrice") setBuy(String(amount));
+                    else setSell(String(amount));
+                    setReview(null);
+                    setPriceReview(undefined);
+                    setError("");
+                    requestAnimationFrame(() => {
+                      const control =
+                        reviewButton.current?.form?.elements.namedItem(field);
+                      if (control instanceof HTMLInputElement) control.focus();
+                    });
+                  }}
+                >
+                  Ubah harga {field === "buyPrice" ? "beli" : "jual"} ke{" "}
+                  {money(amount)}
+                </Button>
+              ))}
+            </div>
+          )}
+          <FormError error={reviewConflict || error} />
           <div className="modal-footer">
             <Button
               type="button"
@@ -501,7 +565,7 @@ export function ProductModal({ product }: { product?: Product }) {
             <Button
               type="submit"
               busy={busy}
-              disabled={!!conflict}
+              disabled={!!reviewConflict}
               variant="primary"
             >
               {product ? "Simpan perubahan" : "Simpan barang"}

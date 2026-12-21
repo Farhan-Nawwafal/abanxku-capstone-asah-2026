@@ -88,6 +88,30 @@ const cookie = session.split(";", 1)[0];
 const actor = (await login.json()).actor;
 assert.match(actor, /:OWNER$/);
 const headers = { Cookie: cookie, "X-Workshop-Actor": actor };
+const url = web + "/api/v1/snapshot?view=workspace";
+const original = await (await request(url, 200, { headers })).json();
+assert.ok(Array.isArray(original.products));
+assert.match(original.catalogVersion, /^[a-f0-9]{64}$/);
+const compact = await (
+  await request(url, 200, {
+    headers: { ...headers, "x-yonk-catalog": original.catalogVersion },
+  })
+).json();
+assert.equal(compact.products, null);
+assert.equal(compact.catalogVersion, original.catalogVersion);
+const refreshed = await (
+  await request(url, 200, {
+    headers: { ...headers, "x-yonk-catalog": "outdated" },
+  })
+).json();
+assert.deepEqual(refreshed.products, original.products);
+console.log(
+  "PASS Catalog reuse",
+  JSON.stringify(original).length,
+  "to",
+  JSON.stringify(compact).length,
+  "characters",
+);
 for (const origin of origins) {
   for (const prefix of prefixes) {
     const session = await request(origin + prefix + "/session", 200, {

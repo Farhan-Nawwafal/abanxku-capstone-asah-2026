@@ -19,10 +19,11 @@ const labels = {
 };
 
 export function SystemHealth() {
-  const { syncStatus, data, user, open } = useWorkshop();
+  const { syncStatus, data, user, open, lastSignalAge } = useWorkshop();
   const [report, setReport] = useState<{
     ownerId: string;
     address: string;
+    signalAge: number | null;
     result: HealthReport;
   }>();
   const [busy, setBusy] = useState(false);
@@ -49,6 +50,7 @@ export function SystemHealth() {
       setReport({
         ownerId: user.id,
         address: data.settings.streamlitUrl,
+        signalAge: lastSignalAge(),
         result: report.value,
       });
     } catch {
@@ -94,9 +96,24 @@ export function SystemHealth() {
             Memeriksa akses laporan, layanan AI, dan antrean stok…
           </p>
         )}
-        {current && (
+        {current && report && (
           <>
             <ul className="mt-4 grid gap-4 sm:grid-cols-2">
+              <li className="min-w-0">
+                <div className="flex flex-wrap items-center gap-2">
+                  <strong>Pembaruan langsung</strong>
+                  {report.signalAge === null ? (
+                    <Badge tone="warning">Perlu diperiksa</Badge>
+                  ) : (
+                    <Badge tone="success">Sinyal diterima</Badge>
+                  )}
+                </div>
+                <p className="small muted mt-2">
+                  {report.signalAge === null
+                    ? "Saat diperiksa, tab ini belum menerima sinyal baru. Periksa jaringan dan coba lagi setelah 30 detik."
+                    : `Tab ini menerima sinyal server ${Math.floor(report.signalAge / 1000)} detik sebelum pemeriksaan selesai.`}
+                </p>
+              </li>
               {current.checks.map(({ name, status, detail, recovery }) => (
                 <li key={name} className="min-w-0">
                   <div className="flex flex-wrap items-center gap-2">

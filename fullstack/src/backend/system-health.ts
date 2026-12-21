@@ -159,24 +159,22 @@ async function reportingHealth(): Promise<Probe> {
     if (reader?.unsafe)
       return {
         status: "failed",
-        detail:
-          "Server aktif. Batasi akun streamlit_reader ke akses baca laporan saja.",
+        detail: "Batasi akun streamlit_reader ke akses baca laporan saja.",
       };
     if (!reader?.allowed || reader.views !== 7)
       return {
         status: "partial",
-        detail:
-          "Server aktif. Periksa izin streamlit_reader dan kelengkapan laporan di PostgreSQL.",
+        detail: `Akses baca tersedia untuk ${reader?.views ?? 0} dari 7 sumber. Periksa login, izin dan fungsi can_view untuk streamlit_reader.`,
       };
     return {
       status: "ready",
       detail:
-        "Server aktif dan izin baca 7 sumber laporan sesuai. Buka Analisis untuk menguji sesi dan tampilan data.",
+        "Izin baca 7 sumber laporan sesuai. Uji sesi dan data aktual melalui Analisis.",
     };
   } catch {
     return {
       status: "partial",
-      detail: "Server aktif. Izin pembaca laporan belum dapat diperiksa.",
+      detail: "Izin pembaca laporan belum dapat diperiksa.",
     };
   }
 }
@@ -202,11 +200,7 @@ async function workshopHealth() {
   const dashboard: Probe = workshop
     ? await dashboardHealth(workshop.address)
     : { status: "unknown", detail: "Alamat dasbor belum dapat diperiksa." };
-  return {
-    database,
-    dashboard:
-      dashboard.status === "ready" ? await reportingHealth() : dashboard,
-  };
+  return { database, dashboard };
 }
 
 async function samplePrediction(active: number): Promise<Probe> {
@@ -324,18 +318,21 @@ export async function genaiPersistence(
 }
 
 export async function systemHealth(ownerId: string) {
-  const [model, { database, dashboard }, stock, genai] = await Promise.all([
-    modelHealth(),
-    workshopHealth(),
-    stockWorkerHealth(),
-    genaiPersistence(ownerId),
-  ]);
+  const [model, { database, dashboard }, stock, genai, reporting] =
+    await Promise.all([
+      modelHealth(),
+      workshopHealth(),
+      stockWorkerHealth(),
+      genaiPersistence(ownerId),
+      reportingHealth(),
+    ]);
   return {
     checkedAt: new Date().toISOString(),
     genai,
     checks: [
       { name: "PostgreSQL", ...database },
       { name: "Streamlit", ...dashboard },
+      { name: "Akses data laporan", ...reporting },
       { name: "Layanan AI", ...model },
       { name: "Prediksi stok otomatis", ...stock },
     ],

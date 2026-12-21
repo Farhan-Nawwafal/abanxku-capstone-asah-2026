@@ -2,7 +2,7 @@
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { availability, workLabels, type WorkStage } from "@/lib/service-work";
-import { matchesWorkload, serviceMatch } from "@/lib/workshop-handoff";
+import { matchesWorkload } from "@/lib/workshop-handoff";
 import { compareAssignments } from "@/lib/counter-review";
 import { paymentSlip, payrollNeighbors } from "@/lib/workday";
 import styles from "./workshop-handoff.module.css";
@@ -28,7 +28,7 @@ import {
   Field,
   Modal,
 } from "./ui";
-import { money, initials, dateLabel } from "@/lib/format";
+import { money, initials, dateLabel, timeLabel } from "@/lib/format";
 import { cycleLabels } from "@/lib/payroll";
 import type { Mechanic, Serialized } from "@/lib/types";
 import type { payrollQuote, payrollHistory } from "@/backend/payroll-query";
@@ -333,21 +333,22 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
   const [search, setSearch] = useState("");
   const [stage, setStage] = useState("all");
   const [invoice, setInvoice] = useState("");
-  const result = useQuery<Awaited<ReturnType<typeof openServiceWork>>>(
-    `mechanics/${mechanic.id}/work?page=${page}`,
-    revision,
-  );
+  const [oldest, setOldest] = useState(false);
+  const params = new URLSearchParams({ page: String(page) });
+  if (stage !== "all") params.set("stage", stage);
+  if (invoice) params.set("invoice", invoice);
+  if (search.trim()) params.set("query", search.trim());
+  if (oldest) params.set("order", "oldest");
+  const result = useQuery<
+    Serialized<Awaited<ReturnType<typeof openServiceWork>>>
+  >(`mechanics/${mechanic.id}/work?${params}`, revision, search);
   const jobs = result.data?.rows ?? [];
   const invoices = new Map(jobs.map((job) => [job.sale.id, job.sale.number]));
   const filtered = Boolean(search.trim() || invoice) || stage !== "all";
-  const visible = filtered
-    ? jobs
-        .filter(serviceMatch(search, stage))
-        .filter((job) => !invoice || job.sale.id === invoice)
-    : jobs;
-  const pages = Math.max(1, Math.ceil((result.data?.count ?? 0) / 10));
-  // openServiceWork returns newest invoices first, ten jobs per page.
-  const oldestWaiting = visible.findLast((job) => job.progress === "PENDING");
+  const pages = result.data?.pages ?? 1;
+  const current = result.data?.page ?? page;
+  const waiting = jobs.filter((job) => job.progress === "PENDING");
+  const oldestWaiting = oldest ? waiting[0] : waiting.at(-1);
   const waitingRow = useRef<HTMLDivElement>(null);
   async function advance(id: string, progress: WorkStage) {
     setPending(true);
@@ -387,23 +388,34 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
       </div>
       <FormError error={error || result.error || ""} />
       {result.loading && <p role="status">Memuat pekerjaan servis…</p>}
-      {(jobs.length > 1 || filtered) && (
+      {(jobs.length > 1 ||
+        filtered ||
+        oldest ||
+        page > 1 ||
+        result.loading ||
+        result.error) && (
         <div className={styles.queueTools}>
           <div className="search-box">
             <Search size={16} aria-hidden />
             <input
-              aria-label="Cari pekerjaan pada halaman antrean ini"
+              aria-label="Cari pekerjaan di seluruh antrean montir"
               type="search"
               placeholder="Jasa, nota, atau nomor kendaraan"
               maxLength={120}
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
             />
           </div>
           <select
-            aria-label="Status pekerjaan pada halaman ini"
+            aria-label="Status pekerjaan di seluruh antrean"
             value={stage}
-            onChange={(e) => setStage(e.target.value)}
+            onChange={(e) => {
+              setStage(e.target.value);
+              setPage(1);
+            }}
           >
             <option value="all">Semua status</option>
             <option value="unfinished">Belum selesai</option>
@@ -413,15 +425,29 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               </option>
             ))}
           </select>
+          <select
+            aria-label="Urutan antrean servis"
+            value={oldest ? "oldest" : "newest"}
+            onChange={(e) => {
+              setOldest(e.target.value === "oldest");
+              setPage(1);
+            }}
+          >
+            <option value="newest">Nota terbaru dahulu</option>
+            <option value="oldest">Nota tertua dahulu</option>
+          </select>
           {(invoice || (invoices.size > 1 && jobs.length > invoices.size)) && (
             <select
-              aria-label="Fokus nota pada halaman ini"
+              aria-label="Fokus pada nota"
               value={invoice}
-              onChange={(event) => setInvoice(event.target.value)}
+              onChange={(event) => {
+                setInvoice(event.target.value);
+                setPage(1);
+              }}
             >
               <option value="">Semua nota</option>
               {invoice && !invoices.has(invoice) && (
-                <option value={invoice}>Nota di luar halaman ini</option>
+                <option value={invoice}>Nota terpilih</option>
               )}
               {[...invoices].map(([id, number]) => (
                 <option key={id} value={id}>
@@ -436,6 +462,7 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
                 setSearch("");
                 setStage("all");
                 setInvoice("");
+                setPage(1);
               }}
             >
               Hapus filter
@@ -443,14 +470,14 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
           )}
           {result.data && (filtered || result.data.count > 10) && (
             <small role="status" className="muted">
-              {visible.length} dari {jobs.length} pekerjaan di halaman ini.
-              {result.data.count > 10 && " Pencarian berlaku per halaman."}
-              {!visible.length &&
-                jobs.length > 0 &&
-                " Hapus filter untuk melihat semua pekerjaan di halaman ini."}
+              {result.data.count} pekerjaan{" "}
+              {filtered ? "sesuai filter" : "di seluruh antrean"}.
+              {filtered &&
+                !jobs.length &&
+                " Hapus filter untuk melihat semua pekerjaan."}
             </small>
           )}
-          {oldestWaiting && visible.length > 1 && (
+          {oldestWaiting && jobs.length > 1 && (
             <button
               type="button"
               className={`text-link ${styles.queueJump}`}
@@ -468,23 +495,18 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               className={`text-link ${styles.queueJump}`}
               disabled={result.loading}
               onClick={() => {
-                setInvoice("");
-                setPage(page === pages ? 1 : pages);
+                setPage(current === pages ? 1 : pages);
               }}
             >
-              {page === pages ? "Ke halaman pertama" : "Ke halaman terakhir"}
+              {current === pages ? "Ke halaman pertama" : "Ke halaman terakhir"}
             </button>
           )}
         </div>
       )}
-      {result.data && !result.data.rows.length && (
-        <p>
-          {page === 1
-            ? "Antrean kosong. Tugas baru dari kasir akan muncul di sini."
-            : "Belum ada pekerjaan pada halaman ini."}
-        </p>
+      {result.data && !filtered && !jobs.length && (
+        <p>Antrean kosong. Tugas baru dari kasir akan muncul di sini.</p>
       )}
-      {visible.map((job) => (
+      {jobs.map((job) => (
         <div
           className={`row space-between flex-wrap ${styles.task}`}
           key={job.id}
@@ -504,6 +526,12 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
               · {job.sale.plate || "Nomor kendaraan belum dicatat"} ·{" "}
               {job.progress ? workLabels[job.progress] : "Menunggu pemeriksaan"}
             </p>
+            {job.sale.createdAt && (
+              <p className="small muted">
+                Nota dibuat {dateLabel(job.sale.createdAt)} ·{" "}
+                {timeLabel(job.sale.createdAt)} WIB
+              </p>
+            )}
           </div>
           {job.progress === null && (
             <p className="small" role="status">
@@ -550,15 +578,12 @@ export function ServiceWork({ mechanic }: { mechanic: Mechanic }) {
           )}
         </div>
       ))}
-      {result.data && (page > 1 || result.data.count > 10) && (
+      {result.data && pages > 1 && (
         <Pagination
-          page={page}
+          page={current}
           pages={pages}
           count={result.data.count}
-          onChange={(next) => {
-            setInvoice("");
-            setPage(next);
-          }}
+          onChange={setPage}
         />
       )}
     </section>

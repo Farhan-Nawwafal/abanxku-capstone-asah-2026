@@ -1,4 +1,7 @@
 import { z } from "zod";
+import { catalogTextKey, cleanText } from "./catalog-text";
+export { catalogTextKey } from "./catalog-text";
+
 const text = (max = 120) =>
   z.string().trim().min(1, "Kolom ini wajib diisi.").max(max);
 export const newPasswordSchema = z
@@ -47,16 +50,6 @@ export function availableProductCode(codes: string[]) {
   }
 }
 
-// Pasted labels can contain invisible formatting characters. Normalize before
-// both validation and duplicate checks so the reviewed and saved text agree.
-const cleanText = (value: string) =>
-  value
-    .replace(/\p{White_Space}/gu, " ")
-    .replace(/[\p{Default_Ignorable_Code_Point}\p{Cc}]/gu, "")
-    .normalize("NFC")
-    .trim()
-    .replace(/ +/g, " ");
-export const catalogTextKey = (value: string) => cleanText(value).toLowerCase();
 const catalogText = (max: number) =>
   z.string().transform(cleanText).pipe(text(max));
 

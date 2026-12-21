@@ -1,3 +1,4 @@
+import { catalogTextKey } from "./catalog-text";
 import type { Product } from "./types";
 
 type Item = Pick<
@@ -6,6 +7,31 @@ type Item = Pick<
 >;
 
 const compare = new Intl.Collator("id", { numeric: true, sensitivity: "base" });
+
+type RackIdentity = Pick<Product, "name" | "unit" | "category" | "location">;
+
+// Compare the complete catalog, even when the user is filtering a single rack.
+// A different SKU still requires its own stock movement and receipt.
+export function otherRackItems<
+  T extends RackIdentity & Pick<Product, "id" | "stock">,
+>(products: T[], selection: RackIdentity, currentId?: string) {
+  const name = catalogTextKey(selection.name);
+  const unit = catalogTextKey(selection.unit);
+  const category = catalogTextKey(selection.category);
+  const location = catalogTextKey(selection.location);
+  return products
+    .filter(
+      (item) =>
+        item.id !== currentId &&
+        catalogTextKey(item.name) === name &&
+        catalogTextKey(item.unit) === unit &&
+        catalogTextKey(item.category) === category &&
+        catalogTextKey(item.location) !== location,
+    )
+    .sort(
+      (a, b) => b.stock - a.stock || compare.compare(a.location, b.location),
+    );
+}
 
 // The map and inventory share one search, including combined queries like "busi rak 2".
 export function catalogMatch(query: string) {

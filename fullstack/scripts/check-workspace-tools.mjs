@@ -34,7 +34,8 @@ async function navigationPalette(page, width) {
         icon: getComputedStyle(inactive.querySelector("svg")).stroke,
         selected: getComputedStyle(active).color,
         selectedIcon: getComputedStyle(active.querySelector("svg")).stroke,
-        fill: getComputedStyle(active, raised ? "::before" : null).backgroundColor,
+        fill: getComputedStyle(active, raised ? "::before" : null)
+          .backgroundColor,
       },
       touchTargets: [...bar.children].every(
         (el) =>
@@ -47,10 +48,15 @@ async function navigationPalette(page, width) {
   assert.notEqual(colors.surface, colors.fill);
   assert.match(colors.glass, /blur\(/);
   if (mobile)
-    assert.ok(touchTargets, "Setiap tombol dapat disentuh tanpa label terpotong");
+    assert.ok(
+      touchTargets,
+      "Setiap tombol dapat disentuh tanpa label terpotong",
+    );
   const link = nav.locator("a:not([aria-current])").first();
   await link.hover();
-  const hover = await link.evaluate((el) => getComputedStyle(el).backgroundColor);
+  const hover = await link.evaluate(
+    (el) => getComputedStyle(el).backgroundColor,
+  );
   assert.notEqual(hover, "rgba(0, 0, 0, 0)");
   await page.mouse.move(0, 0);
   return { ...colors, hover };
@@ -110,9 +116,17 @@ try {
     await page.getByRole("button", { name: "Gunakan tema gelap" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "tinted");
     const tinted = await navigationPalette(page, width);
-    assert.notEqual(clear.surface, tinted.surface, "Tema gelap harus ikut mengubah navigasi");
+    assert.notEqual(
+      clear.surface,
+      tinted.surface,
+      "Tema gelap harus ikut mengubah navigasi",
+    );
     desktop ??= { clear, tinted };
-    assert.deepEqual({ clear, tinted }, desktop, "Warna navigasi pada lebar " + width);
+    assert.deepEqual(
+      { clear, tinted },
+      desktop,
+      "Warna navigasi pada lebar " + width,
+    );
     await page.getByRole("button", { name: "Gunakan tema terang" }).click();
     await expect(page.locator("html")).toHaveAttribute("data-theme", "clear");
     if ([320, 390, 1440].includes(width)) {
@@ -170,6 +184,15 @@ try {
   const compare = page.locator(".workspace-compare");
   await compare.locator("summary").click();
   await expect(compare.locator("dt")).toHaveCount(4);
+  await page.goto(base + "/keuangan");
+  const methods = page.getByText("Rincian tunai, transfer dan QRIS", { exact: true });
+  await methods.click();
+  await page.getByRole("button", { name: "Telusuri Tunai", exact: true }).click();
+  const payment = page.getByLabel("Metode pembayaran laporan");
+  await expect(payment).toHaveValue("CASH");
+  await page.getByRole("button", { name: /Kembali ke rekap/ }).click();
+  await expect(payment).toHaveValue("all");
+  await expect(methods).toBeVisible();
   await page.goto(base + "/pengaturan");
   await page.getByText("Sesi masuk akun saya").click();
   await expect(page.getByText(/Sesi ini berlaku hingga/)).toBeVisible();
@@ -177,6 +200,15 @@ try {
   await expect(page.getByLabel("Jenis tindakan")).toBeVisible();
   await expect(
     page.getByRole("button", { name: "Periksa koneksi" }),
+  ).toBeVisible();
+  const checks = page.getByRole("region", { name: "Koneksi layanan" });
+  await checks.getByRole("button", { name: "Periksa koneksi" }).click();
+  await expect(checks.getByText("Akses data laporan")).toBeVisible({
+    timeout: 45000,
+  });
+  await expect(checks.getByText("Sinyal diterima")).toBeVisible();
+  await expect(
+    checks.getByText(/API v1 · .*ms untuk memeriksa akses database/),
   ).toBeVisible();
   await page.setViewportSize({ width: 360, height: 800 });
   await page.getByRole("button", { name: "Pencarian global" }).click();

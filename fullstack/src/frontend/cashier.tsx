@@ -19,7 +19,7 @@ import {
   Save,
   UserRound,
 } from "lucide-react";
-import { availability } from "@/lib/service-work";
+import { availability, vehicleKey } from "@/lib/service-work";
 import {
   hasUnfinishedService,
   recentPaidInvoice,
@@ -50,6 +50,7 @@ import {
   type CheckoutDraft,
 } from "@/lib/checkout-storage";
 import { CheckoutCheck, PaymentCheck } from "./checkout-check";
+import { VehicleHistory } from "./vehicle-history";
 
 const subscribe = () => () => {};
 export function Cashier() {
@@ -135,6 +136,7 @@ function Checkout() {
   }
   const [customer, setCustomer] = useState(draft?.customer ?? "");
   const [plate, setPlate] = useState(draft?.plate ?? "");
+  const registration = vehicleKey(plate);
   const unpaid = recentUnpaidInvoices(data.sales, plate);
   const previous = unpaid.length
     ? undefined
@@ -726,6 +728,13 @@ function Checkout() {
                 maxLength={20}
               />
             </Field>
+            {registration && (
+              <VehicleHistory
+                key={registration}
+                plate={registration}
+                onName={customer.trim() ? undefined : setCustomer}
+              />
+            )}
             {unpaid.length > 0 && (
               <div className="small">
                 <p role="status">

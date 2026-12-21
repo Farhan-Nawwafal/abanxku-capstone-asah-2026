@@ -13,6 +13,7 @@ export async function api<T>(
   method = "GET",
   data?: unknown,
   signal?: AbortSignal,
+  catalogVersion?: string,
 ): Promise<T> {
   const actor =
     typeof document === "undefined"
@@ -30,6 +31,8 @@ export async function api<T>(
       timeout: read ? 30_000 : 0,
       headers: {
         ...(actor ? { [actorHeader]: actor } : {}),
+        ...(read && catalogVersion && path === "snapshot?view=workspace"
+          ? { "x-yonk-catalog": catalogVersion } : {}),
         ...(read ? {} : { "Content-Type": "application/json" }),
       },
       data: read ? undefined : (data ?? {}),

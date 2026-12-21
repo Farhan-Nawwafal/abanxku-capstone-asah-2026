@@ -13,10 +13,10 @@ from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
 from dashboard_theme import theme_picker
 from report_access import request_ticket, verified_email
-from report_charts import apply_brand, archive_summary, number, rupiah, sales_panels
+from report_charts import apply_brand, archive_summary, number, rupiah, sales_panels, source_totals
 from report_navigation import (
     login_navigation, public_app_url, report_help, report_period, report_query, sales_option,
-    sales_shortcuts, show_all_in_period, show_matching_day, show_matching_statuses,
+    sales_shortcuts, show_all_in_period, show_matching_day, show_matching_statuses, show_workshop_only,
 )
 
 st.set_page_config(page_title="Kinerja Bengkel Terus Jaya", page_icon=":material/garage:", layout="wide")
@@ -204,8 +204,14 @@ def inventory_review(stock):
         return
     needs["Tambah"] = needs.minimum - needs.stock + 1
     needs = needs.sort_values(["location", "stock", "sku"])
+    # Use Python integers before multiplying or adding across many high-value SKUs.
+    estimates = [int(quantity) * int(price) for quantity, price in
+                 zip(needs.Tambah, stock.loc[needs.index, "buy_price"])]
+    needs["Estimasi biaya"] = [rupiah(cost) for cost in estimates]
     st.markdown("**Jumlah tambahan per barang**")
+    st.markdown(f"Estimasi belanja **{rupiah(sum(estimates))}** untuk {number(len(needs))} jenis barang.")
     st.caption("Kolom Tambah menunjukkan jumlah agar stok satu satuan di atas batas minimum. "
+               "Biaya memakai harga beli di katalog saat ini. Harga pemasok dapat berbeda. "
                "Cocokkan dengan Hitung stok fisik di peta rak YONK JAYA sebelum memesan. "
                "Laporan ini tidak mengubah stok atau mengirim pesanan.")
     st.dataframe(needs.rename(columns={
@@ -285,7 +291,7 @@ def dashboard(period):
         days = (period[1] - period[0]).days + 1
         st.caption(f"{period[0]:%d/%m/%Y} sampai {period[1]:%d/%m/%Y} WIB · {days} hari · "
                    "Nota lunas menurut tanggal pembayaran")
-        sales_panels(result[0], "live")
+        sales_panels(result[0], "live", period)
 
 
 @st.cache_data(show_spinner=False)
@@ -416,9 +422,10 @@ def archive_report(combined=False):
     ).rename(columns={"item": "name"})
     catalog = item_catalog(items)
     counts = Counter()
-    baskets = sales[["sale_id", "item_id"]].drop_duplicates()
-    for basket in baskets.groupby("sale_id", sort=False)["item_id"].agg(list):
-        counts.update(combinations(sorted(basket), 2))
+    if len(catalog) > 1:
+        baskets = sales[["sale_id", "item_id"]].drop_duplicates()
+        for basket in baskets.groupby("sale_id", sort=False)["item_id"].agg(list):
+            counts.update(combinations(sorted(basket), 2))
     strongest = sorted(counts, key=lambda pair: (-counts[pair], pair))[:12]
     selected = matrix_items(catalog, strongest)
     matrix = make_matrix(catalog, selected, ((a, b, counts[tuple(sorted((a, b)))])
@@ -454,7 +461,19 @@ def archive_report(combined=False):
         st.caption(f"Menampilkan {number(selected_count)} dari {number(available)} nota pada periode ini.")
     if status != "lunas" and period[0] <= ARCHIVE_END:
         st.caption("Nilai nota arsip yang belum lunas tidak menunjukkan uang yang sudah diterima.")
-    if not combined:
+    if combined:
+        with st.expander("Cocokkan nota arsip dan nota bengkel"):
+            st.caption("Rincian mengikuti tanggal, status, kategori, dan barang yang dipilih. "
+                       "Hanya baris Bengkel yang berasal dari transaksi aplikasi. "
+                       "Untuk mencocokkan dengan Kinerja penjualan, gunakan tanggal yang sama, "
+                       "Semua kategori, dan Semua barang dan jasa.")
+            if sales.empty:
+                st.caption("Tidak ada nota yang sesuai untuk dirinci.")
+            else:
+                st.dataframe(source_totals(sales, ARCHIVE_END), hide_index=True)
+            if period[0] <= ARCHIVE_END < period[1]:
+                show_workshop_only((ARCHIVE_END + timedelta(days=1), period[1]))
+    else:
         if not selected_count and not filtered.empty:
             # All matching dates lie outside the empty interval. For equal
             # distances prefer the earlier day, preserving every other filter.
@@ -469,7 +488,7 @@ def archive_report(combined=False):
             item_label = item_lines.item.iloc[0] if choice in lookup else "Semua barang dan jasa"
             summary = archive_summary(filtered, sales, period, ARCHIVE_START, status_label, category, item_label)
             st.code(summary, language=None, wrap_lines=True)
-    sales_panels((hourly, items, catalog, matrix, counts_frame, expenses), source, details=items)
+    sales_panels((hourly, items, catalog, matrix, counts_frame, expenses), source, period, details=items)
 
 
 st.sidebar.markdown("### Filter dasbor")

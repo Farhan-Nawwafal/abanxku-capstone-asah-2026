@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { Prisma } from "@/generated/prisma/client";
 import { db } from "./db";
 import { AppError } from "../lib/errors";
@@ -679,45 +680,7 @@ export async function discardSale(id: string, userId: string) {
     );
   });
 }
-export async function openServiceWork(
-  mechanicId: string,
-  pageInput: unknown,
-  user: User,
-) {
-  const page = z.coerce
-    .number()
-    .int()
-    .min(1)
-    .max(100000)
-    .parse(pageInput ?? 1);
-  const where = {
-    mechanicId,
-    kind: "service" as const,
-    sale: { status: "DRAFT" as const },
-    ...(user.role === "MECHANIC"
-      ? { mechanic: { account: { id: user.id, status: "ACTIVE" as const } } }
-      : {}),
-  };
-  const [count, rows] = await db.$transaction(
-    [
-      db.saleLine.count({ where }),
-      db.saleLine.findMany({
-        where,
-        take: 10,
-        skip: (page - 1) * 10,
-        orderBy: [{ sale: { createdAt: "desc" } }, { id: "asc" }],
-        select: {
-          id: true,
-          name: true,
-          progress: true,
-          sale: { select: { id: true, number: true, plate: true } },
-        },
-      }),
-    ],
-    { isolationLevel: "RepeatableRead" },
-  );
-  return { rows, count };
-}
+export { openServiceWork, vehicleHistory } from "./service-lookup";
 
 export async function advanceWork(id: string, body: unknown, user: User) {
   if (user.role === "CASHIER")
@@ -1148,6 +1111,14 @@ export async function snapshot(
     wages: m.wages ?? [],
     workload: workloads.get(m.id) ?? { waiting: 0, working: 0, finishing: 0 },
   }));
+  const catalog = role === "MECHANIC"
+    ? products.map((p) => ({ ...p, buyPrice: 0, movements: [] }))
+    : products;
+  // Compare exactly what this account is allowed to see. A price, rack,
+  // activation or stock change must invalidate the copy already in this tab.
+  const catalogVersion = view === "workspace"
+    ? createHash("sha256").update(JSON.stringify([userId, role, catalog])).digest("hex")
+    : undefined;
   return {
     settings: {
       photoVersion: 0,
@@ -1171,9 +1142,8 @@ export async function snapshot(
           0,
         ),
     },
-    products: products.map((p) =>
-      role === "MECHANIC" ? { ...p, buyPrice: 0, movements: [] } : p,
-    ),
+    products: catalog,
+    catalogVersion,
     sales,
     mechanics:
       role === "CASHIER"

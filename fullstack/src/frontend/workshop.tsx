@@ -111,6 +111,7 @@ type WorkshopContext = {
   reviewProducts: Product[];
   revision: number;
   syncStatus: string;
+  lastSignalAge: () => number | null;
   user: User;
   open: (modal: ModalRequest) => void;
   close: () => void;
@@ -227,7 +228,7 @@ export function Workshop({
   user: User;
   initialData: Snapshot;
 }) {
-  const { data, revision, syncStatus, lastSynced, refresh, inboxRevision } =
+  const { data, revision, syncStatus, lastSynced, refresh, inboxRevision, lastSignalAge } =
     useWorkshopSync(initialData);
   const [refreshing, setRefreshing] = useState(false);
   const { products, reviewProducts } = useMemo(() => {
@@ -298,13 +299,14 @@ export function Workshop({
     reviewProducts,
     revision,
     syncStatus,
+    lastSignalAge,
     user,
     open: setModal,
     close: () => setModal(null),
     refresh,
     refreshAfterSave,
     notify,
-  }), [operationalData, reviewProducts, revision, syncStatus, user, refresh, refreshAfterSave, notify, setModal]);
+  }), [operationalData, reviewProducts, revision, syncStatus, lastSignalAge, user, refresh, refreshAfterSave, notify, setModal]);
   // Keep the active page mounted and stable when only the toolbar or a dialog changes.
   const content = useMemo(() => {
     switch (module) {

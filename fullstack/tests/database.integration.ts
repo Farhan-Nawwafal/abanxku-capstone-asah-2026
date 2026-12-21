@@ -566,6 +566,18 @@ test("histori berhalaman tidak mengubah total dan filter berlaku di server", asy
   const entries = await db.cashEntry.findMany({
     where: { date: today, method: "CASH" },
   });
+  assert.deepEqual(ledger.methods.CASH, {
+    income: ledger.income, expense: ledger.expense, count: entries.length,
+  });
+  assert.equal(ledger.methods.QRIS.count + ledger.methods.TRANSFER.count, 0);
+  const annual = await financeHistory({ period: "yearly", group: "auto" });
+  const breakdown = Object.values(annual.methods);
+  for (const key of ["income", "expense", "count"] as const) {
+    assert.equal(breakdown.reduce((n,row) => n + row[key], 0),
+      key === "count" ? annual.total : annual[key]);
+  }
+  assert.equal(annual.count, annual.groups[0]?.[1].count ?? 0);
+  assert.ok(annual.items.every(entry => entry.date.startsWith(annual.groups[0][0])));
   assert.equal(
     ledger.income - ledger.expense,
     entries.reduce(
@@ -899,6 +911,7 @@ test("kemajuan servis hanya dapat diubah oleh montir yang ditugaskan atau pengel
   const receipt = await service.createSale(
     {
       ...sale(1, "DRAFT"),
+      plate: "Z 9417-BC",
       lines: [
         {
           kind: "service",
@@ -920,6 +933,21 @@ test("kemajuan servis hanya dapat diubah oleh montir yang ditugaskan atau pengel
   assert.ok(mine.mechanics[0].workload.waiting > 0);
   assert.deepEqual((await workspace(other.id)).mechanics, []);
   assert.deepEqual((await workspace(owner)).mechanics, []);
+  const filters = { query: "z9417bc servis", stage: "unfinished", order: "oldest" };
+  const queue = await service.openServiceWork(mechanic, 7, assigned, filters);
+  assert.equal(queue.page, 1);
+  assert.deepEqual(queue.rows.map((job) => job.id), [line.id]);
+  const separated = await service.openServiceWork(mechanic, 1, assigned, {
+    query: "Z.9417-BC servis",
+  });
+  assert.deepEqual(separated.rows.map((job) => job.id), [line.id]);
+  assert.equal((await service.openServiceWork(mechanic, 1, assigned, { query: "..." })).count, 0);
+  assert.equal((await service.openServiceWork(mechanic, 1, other, filters)).count, 0);
+  assert.equal((await service.openServiceWork(mechanic, 1, assigned, { query: "%" })).count, 0);
+  const history = await service.vehicleHistory({ plate: "Z.9417 bc" });
+  assert.equal(history.unpaid, 1);
+  assert.equal(history.items[0]?.id, receipt.id);
+  assert.equal((await service.vehicleHistory({ plate: "Z9417B" })).count, 0);
   await assert.rejects(
     service.advanceWork(line.id, { progress: "IN_PROGRESS" }, other),
     /tidak tersedia/,
@@ -930,6 +958,7 @@ test("kemajuan servis hanya dapat diubah oleh montir yang ditugaskan atau pengel
   );
   await service.advanceWork(line.id, { progress: "IN_PROGRESS" }, assigned);
   await service.advanceWork(line.id, { progress: "DONE" }, assigned);
+  assert.equal((await service.openServiceWork(mechanic, 1, assigned, filters)).count, 0);
   const related = await db.notification.findMany({
     where: { title: "Pekerjaan servis selesai" },
   });

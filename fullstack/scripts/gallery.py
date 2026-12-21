@@ -5,6 +5,7 @@ import hashlib
 import html
 import json
 import struct
+import zlib
 
 root = Path(__file__).resolve().parents[1]
 folder = root / 'docs/previews'
@@ -20,12 +21,35 @@ for path in sorted(source_files):
     source_digest.update(path.relative_to(root).as_posix().encode() + b'\0')
     source_digest.update(hashlib.sha256(path.read_bytes()).digest())
 
+def validate_png(content, name):
+    """Fail before publishing a truncated or damaged browser capture."""
+    if not content.startswith(b'\x89PNG\r\n\x1a\n'):
+        raise ValueError(f'Invalid PNG signature: {name}')
+    offset = 8
+    pixels = False
+    while offset + 12 <= len(content):
+        size, kind = struct.unpack_from('>I4s', content, offset)
+        end = offset + 8 + size
+        if end + 4 > len(content):
+            break
+        if offset == 8 and (kind != b'IHDR' or size != 13):
+            raise ValueError(f'Invalid PNG header: {name}')
+        if zlib.crc32(content[offset + 4:end]) != struct.unpack_from('>I', content, end)[0]:
+            raise ValueError(f'Invalid PNG checksum: {name}')
+        pixels |= kind == b'IDAT' and size > 0
+        offset = end + 4
+        if kind == b'IEND':
+            width, height = struct.unpack_from('>II', content, 16)
+            if pixels and width and height and not size and offset == len(content):
+                return width, height
+            break
+    raise ValueError(f'Incomplete PNG: {name}')
+
+
 cards, images = [], []
 for path in sorted(folder.glob('*.png')):
     content = path.read_bytes()
-    if content[:8] != b'\x89PNG\r\n\x1a\n':
-        raise ValueError(f'Invalid PNG: {path.name}')
-    width, height = struct.unpack('>II', content[16:24])
+    width, height = validate_png(content, path.name)
     label = path.stem.replace('-', ' ').title()
     name = html.escape(path.name, quote=True)
     cards.append(
@@ -38,6 +62,8 @@ for path in sorted(folder.glob('*.png')):
         'sha256': hashlib.sha256(content).hexdigest(),
         'captured_at': datetime.fromtimestamp(path.stat().st_mtime, timezone.utc).isoformat(),
     })
+if not images:
+    raise ValueError('No browser captures available')
 manifest = {
     'generated_at': datetime.now(timezone.utc).isoformat(),
     'app_source_sha256': source_digest.hexdigest(),
@@ -53,7 +79,7 @@ nav{display:flex;flex-wrap:wrap;gap:12px}nav a{display:inline-flex;align-items:c
 label{display:block;margin:24px 0 6px;font-weight:600}input{width:100%;min-height:48px;padding:12px 18px;border:1px solid #b8b0d1;border-radius:999px;font:inherit;background:#fff;color:#191731}
 .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(260px,100%),1fr));gap:24px;max-width:1400px;margin:auto}
 .card{background:#ffffffc9;border:1px solid white;border-radius:20px;overflow:hidden;text-decoration:none;color:inherit;box-shadow:0 12px 28px #3520600b}
-.card img{width:100%;height:260px;object-fit:cover;object-position:top;background:#ece8f9}.card strong,.card span{display:block;margin:12px 18px}.card span{font-size:12px;color:#58536d}
+.card img{width:100%;height:260px;object-fit:contain;object-position:center;background:#ece8f9}.card strong,.card span{display:block;margin:12px 18px}.card span{font-size:12px;color:#58536d}
 [hidden]{display:none!important}a:focus-visible,input:focus-visible{outline:3px solid #6550ea;outline-offset:4px}@media(max-width:600px){body{padding:20px}h1{font-size:28px}}
 </style></head><body><header><p>YONK JAYA · A26-CS049 · HANDOFF UI/UX</p>
 <h1>Ruang kerja bengkel, dari desktop sampai ponsel.</h1>

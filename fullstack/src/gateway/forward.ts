@@ -39,7 +39,7 @@ export async function forward(
   target.search = source.search;
   const route = path.join("/");
   const headers = new Headers();
-  for (const key of ["content-type", "origin", actorHeader]) {
+  for (const key of ["content-type", "origin", actorHeader, "x-yonk-catalog"]) {
     const value = request.headers.get(key);
     if (value !== null) headers.set(key, value);
   }

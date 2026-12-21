@@ -449,7 +449,15 @@ try {
     .getByRole("button", { name: "Simpan barang", exact: true })
     .click();
   assert.equal(productPosts, 0);
-  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  await dialog
+    .getByRole("button", { name: "Ubah harga jual ke Rp50.000", exact: true })
+    .click();
+  await expect(reviewTitle).toHaveCount(0);
+  await expect(dialog.getByLabel("Harga jual (Rp)")).toHaveValue("50000");
+  await expect(dialog.getByLabel("Harga beli / modal (Rp)")).toHaveValue(
+    "40000",
+  );
+  assert.equal(productPosts, 0);
   await dialog.getByLabel("Harga beli / modal (Rp)").fill("20000");
   await dialog.getByLabel("Harga jual (Rp)").fill("35000");
   await review.click();
@@ -540,6 +548,15 @@ try {
   ).toBeVisible();
   await expect(reviewTitle).toHaveCount(0);
   assert.equal(productPosts, 1);
+  await dialog.getByLabel("Lokasi penyimpanan").fill("Rak QA-2");
+  await review.click();
+  await dialog.getByText(/Periksa barang serupa di rak lain/).click();
+  const alternateRack = dialog.locator("details").filter({ hasText: "QA-001" });
+  await expect(alternateRack).toContainText("Rak QA-1");
+  await expect(alternateRack).toContainText("Sisa 10 pcs");
+  await expect(alternateRack).not.toContainText("Rp20.000");
+  await dialog.getByRole("button", { name: "Kembali mengubah" }).click();
+  assert.equal(productPosts, 1);
   await dialog.getByRole("button", { name: "Batal", exact: true }).click();
   await page.getByLabel("Cari barang", { exact: true }).fill("QA-001");
   await page.locator(".master-row").first().click();
@@ -629,6 +646,7 @@ try {
     await page
       .getByLabel("Nama pelanggan", { exact: true })
       .fill("Pelanggan pengujian UI");
+    await page.getByLabel("Nomor kendaraan (opsional)").fill("Z 9988 QA");
     page.once("dialog", (dialog) => dialog.accept());
     await page.reload();
     await expect(
@@ -730,6 +748,20 @@ try {
         (n) => n.title === "Tugas servis baru" && n.href.includes(assigned.id),
       ),
     );
+    const vehicleLookup = { plate: "Z.9988-QA" };
+    assert.equal((await api("sales/vehicle", "POST", vehicleLookup, worker)).status, 403);
+    const earlier = await api("sales/vehicle", "POST", vehicleLookup, cashier);
+    assert.equal(earlier.status, 200);
+    assert.equal(earlier.body.unpaid, 1);
+    const jobs = await api(
+      `mechanics/${assigned.id}/work?query=z9988qa+servis&stage=PENDING&order=oldest`,
+      "GET",
+      undefined,
+      worker,
+    );
+    assert.equal(jobs.status, 200);
+    assert.equal(jobs.body.count, 1);
+    assert.equal(jobs.body.rows[0].sale.id, earlier.body.items[0].id);
     await job.getByRole("button", { name: "Mulai pekerjaan" }).click();
     await job.getByRole("button", { name: "Tandai hampir selesai" }).click();
     await expect(page.locator(".service-line-detail")).toContainText(
@@ -777,6 +809,13 @@ try {
     await dialog
       .getByRole("button", { name: "Tutup dialog", exact: true })
       .click();
+    await page.goto(base + "/kasir?buat=1");
+    await page.getByLabel("Nomor kendaraan (opsional)").fill("Z9988QA");
+    await page.getByRole("button", { name: "Periksa seluruh riwayat kendaraan" }).click();
+    await expect(page.getByText(/1 nota · 0 belum lunas/)).toBeVisible();
+    await page.getByRole("button", { name: "Pakai nama Pelanggan pengujian UI" }).click();
+    await expect(page.getByLabel("Nama pelanggan", { exact: true })).toHaveValue("Pelanggan pengujian UI");
+    pass("Riwayat kendaraan lintas tanggal, pembatasan akses dan pencarian antrean montir");
     await cashier.close();
   }
   assert.equal(

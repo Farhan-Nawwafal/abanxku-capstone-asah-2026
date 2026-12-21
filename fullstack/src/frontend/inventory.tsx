@@ -1,5 +1,6 @@
 "use client";
 import { WindowedProducts } from "./windowed-products";
+import { OtherRacks } from "./stock-other-racks";
 import { useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { useSearchParams } from "next/navigation";
 import {
@@ -96,12 +97,14 @@ export function Inventory() {
   const reviewPanel = useRef<HTMLElement>(null);
   const canWrite = user.role !== "MECHANIC";
   const activeCheck = canWrite ? check : "";
-  const { categories, locations } = useMemo(
+  const { categories, locations, totalUnits, needsRestock } = useMemo(
     () => ({
       categories: [...new Set(data.products.map((p) => p.category))].sort(),
       locations: [...new Set(data.products.map((p) => p.location))].sort(
         new Intl.Collator("id", { numeric: true }).compare,
       ),
+      totalUnits: data.products.reduce((n, p) => n + p.stock, 0),
+      needsRestock: data.products.filter((p) => p.stock <= p.minStock).length,
     }),
     [data.products],
   );
@@ -180,13 +183,13 @@ export function Inventory() {
         </Kpi>
         <Kpi
           label="Unit tersedia"
-          value={number(data.products.reduce((n, p) => n + p.stock, 0))}
+          value={number(totalUnits)}
           caption="Stok operasional saat ini"
           icon={<Package size={16} />}
         />
         <Kpi
           label="Stok perlu perhatian"
-          value={data.products.filter((p) => p.stock <= p.minStock).length}
+          value={needsRestock}
           caption={
             canWrite
               ? "Lihat daftar belanja semua rak"
@@ -539,6 +542,12 @@ export function Inventory() {
                 </div>
                 <MapPin size={34} className="text-white/70" />
               </div>
+              <OtherRacks
+                key={product.id}
+                products={data.products}
+                selection={product}
+                currentId={product.id}
+              />
               <div className="button-row mb-6">
                 <Button
                   variant="ghost"
