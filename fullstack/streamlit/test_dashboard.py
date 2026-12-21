@@ -21,6 +21,19 @@ class Viewer(dict):
 
 
 class DashboardTests(unittest.TestCase):
+    def test_worker_with_old_report_modules_recovers_after_deploy(self):
+        import report_charts
+        import report_navigation
+
+        with patch.object(report_charts, "source_totals"), patch.object(report_navigation, "show_workshop_only"):
+            del report_charts.source_totals
+            del report_navigation.show_workshop_only
+            app = AppTest.from_file(str(Path(__file__).with_name("app.py"))).run(timeout=120)
+            self.assertFalse(app.exception)
+            self.assertTrue(callable(report_charts.source_totals))
+            self.assertTrue(callable(report_navigation.show_workshop_only))
+            self.assertEqual("7.770", app.metric[2].value)
+
     @staticmethod
     def embedded_view(app):
         components = (json.loads(element.proto.json) for element in app.get("bidi_component"))

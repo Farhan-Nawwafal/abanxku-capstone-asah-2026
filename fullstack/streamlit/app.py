@@ -1,6 +1,7 @@
 """Dasbor penjualan dan persediaan Bengkel Terus Jaya Motor."""
 from collections import Counter
 from datetime import date, datetime, timedelta
+from importlib import reload
 from itertools import combinations
 from time import monotonic
 from zoneinfo import ZoneInfo
@@ -13,6 +14,16 @@ from streamlit.errors import StreamlitAPIException, StreamlitSecretNotFoundError
 
 from dashboard_theme import theme_picker
 from report_access import request_ticket, verified_email
+import report_charts
+import report_navigation
+
+# Community Cloud can rerun app.py in a worker that still holds the previous
+# helper modules. Refresh only those old modules, never the DB or auth state.
+if not hasattr(report_charts, "source_totals"):
+    reload(report_charts)
+if not hasattr(report_navigation, "show_workshop_only"):
+    reload(report_navigation)
+
 from report_charts import apply_brand, archive_summary, number, rupiah, sales_panels, source_totals
 from report_navigation import (
     login_navigation, public_app_url, report_help, report_period, report_query, sales_option,
