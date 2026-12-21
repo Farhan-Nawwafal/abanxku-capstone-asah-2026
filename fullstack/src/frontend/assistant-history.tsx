@@ -10,6 +10,26 @@ import { useWorkshop } from "./workshop";
 import { useQuery } from "./use-query";
 import { Button, Field, FormError } from "./ui";
 
+export function GuideText({ text }: { text: string }) {
+  return (
+    <div className="guide-text">
+      {text.split(/\n{2,}/).map((paragraph, index) => {
+        const [heading, ...body] = paragraph.split("\n");
+        return (
+          <p key={index}>
+            {heading.startsWith("Contoh ") && body.length ? (
+              <>
+                <strong className="block">{heading}</strong>
+                {body.join("\n")}
+              </>
+            ) : paragraph}
+          </p>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AssistantHistory({ back }: { back: () => void }) {
   const [retry, setRetry] = useState(0);
   const [query, setQuery] = useState("");
@@ -168,9 +188,11 @@ export function AssistantHistory({ back }: { back: () => void }) {
               )}
             </summary>
             <p className="small muted mb-2">{row.context.message}</p>
-            <p className="small whitespace-pre-wrap wrap-anywhere pb-3">
-              {row.answer.replace(/\*\*([^*\n]+)\*\*/g, "$1")}
-            </p>
+            <div className="small whitespace-pre-wrap wrap-anywhere pb-3">
+              {row.mode === "gemini_rag" || row.mode === "rag_fallback" ? (
+                <GuideText text={row.answer} />
+              ) : row.answer.replace(/\*\*([^*\n]+)\*\*/g, "$1")}
+            </div>
           </details>
         ))}
       </div>

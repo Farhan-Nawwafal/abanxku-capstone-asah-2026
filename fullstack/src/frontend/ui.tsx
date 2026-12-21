@@ -2,6 +2,7 @@
 import * as Dialog from "@radix-ui/react-dialog";
 import {
   X,
+  type LucideIcon,
   LoaderCircle,
   PackageOpen,
   ArrowUpRight,
@@ -39,6 +40,29 @@ export function Button({
     >
       {busy ? <LoaderCircle size={17} className="spin" /> : null}
       {children}
+    </button>
+  );
+}
+
+export function CompactIconButton({
+  label,
+  icon: Icon,
+  onClick,
+  disabled,
+}: Pick<ButtonHTMLAttributes<HTMLButtonElement>, "onClick" | "disabled"> & {
+  label: string;
+  icon: LucideIcon;
+}) {
+  return (
+    <button
+      type="button"
+      className="icon-button compact"
+      aria-label={label}
+      title={label}
+      onClick={onClick}
+      disabled={disabled}
+    >
+      <Icon size={16} aria-hidden="true" />
     </button>
   );
 }

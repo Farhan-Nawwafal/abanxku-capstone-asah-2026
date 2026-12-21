@@ -1,9 +1,15 @@
 import { z } from "zod";
 import type { User } from "../lib/types";
+import {
+  guideAnswer,
+  guidePayload,
+  restockExample,
+  restockTopic,
+} from "./guide-answer";
 import { requestModel } from "./model-service";
 
 const responseSchema = z.object({
-  answer: z.string().trim().min(1).max(6000),
+  answer: guidePayload,
   intent: z.string().max(80),
   // Match the threshold on the AE classifier's out-of-scope guard.
   confidence: z.number().min(0.28).max(1),
@@ -17,13 +23,16 @@ const guides = [
   {
     intent: "restock_recommendation",
     source: "policy-restock",
-    title: "Rekomendasi pengadaan",
+    title: restockTopic,
     topic:
       /resto(?:k|ck)|pengadaan|pesan ulang|stok minimum|batas minimum|stok pengaman/i,
     question:
       "Bagaimana cara menentukan jumlah restock berdasarkan stok minimum dan permintaan mingguan?",
-    answer:
-      "Bandingkan stok di rak dengan batas minimum dan perkiraan permintaan. Perhitungkan waktu tunggu pengiriman serta cadangan sebelum menentukan jumlah pesanan.",
+    answer: [
+      "Jika stok masih di atas titik pesan ulang, belum perlu memesan. Jika stok sudah di batas itu atau lebih rendah, kurangi target stok dengan stok yang tersedia. Bulatkan hasilnya ke atas.",
+      "Target stok mencakup perkiraan kebutuhan empat minggu dan cadangan yang setidaknya sebesar stok minimum.",
+      restockExample,
+    ].join("\n\n"),
   },
   {
     intent: "inventory_stock",
@@ -102,25 +111,16 @@ export async function answerGuide(guide: (typeof guides)[number]) {
       // The deployed classifier groups weekly demand with procurement.
       // This exception applies only to the exact demand-model document.
       (result.intent !== guide.intent &&
-        !(guide.source === "policy-demand-model" &&
-          result.intent === "restock_recommendation")) ||
-      result.sources[0]?.id !== guide.source ||
-      /https?:\/\/|@|(?:Rp|IDR)\s*\d|harga beli|gaji|password|token|api[_ -]?key/i.test(
-        result.answer,
-      )
+        !(
+          guide.source === "policy-demand-model" &&
+          result.intent === "restock_recommendation"
+        )) ||
+      result.sources[0]?.id !== guide.source
     )
       return local;
-    return {
-      mode: result.mode,
-      source: guide.title,
-      answer: result.answer
-        .replace(/^\s*\*\*Jawaban:\*\*\s*/i, "")
-        .replace(/\*\*([^*\n]+)\*\*/g, "$1")
-        .replace(/aplikasi\/Firestore/gi, "aplikasi bengkel")
-        .replace(/modul Gudang/gi, "Stok & Lokasi")
-        .replace(/knowledge base/gi, "panduan bengkel")
-        .replace(/\s*\u2014\s*/g, " - "),
-    };
+    const answer = guideAnswer(result.answer, guide.title);
+    if (!answer) return local;
+    return { mode: result.mode, source: guide.title, answer };
   } catch {
     return local;
   }

@@ -1,9 +1,10 @@
 "use client";
 import Link from "next/link";
+import { Volume2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api } from "@/lib/client";
 import { dateLabel, timeLabel } from "@/lib/format";
-import { Button, Badge, Empty, FormError } from "./ui";
+import { Button, Badge, CompactIconButton, Empty, FormError } from "./ui";
 import { StockAttention } from "./stock-attention";
 import type { Serialized } from "@/lib/types";
 import type { inbox } from "@/backend/notifications";
@@ -170,8 +171,9 @@ export function NotificationInbox({
           />{" "}
           Bunyi pemberitahuan
         </label>
-        <Button
-          type="button"
+        <CompactIconButton
+          icon={Volume2}
+          label="Coba nada"
           onClick={async () => {
             const context = await prepareSound();
             if (context) playChime(context, false);
@@ -180,9 +182,7 @@ export function NotificationInbox({
                 "Suara belum dapat diputar. Periksa izin audio dan volume perangkat.",
               );
           }}
-        >
-          Coba nada
-        </Button>
+        />
       </div>
       <StockAttention />
       <div className="button-row">

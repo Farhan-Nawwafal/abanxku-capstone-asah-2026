@@ -126,6 +126,8 @@ try {
     ]);
   if (process.argv.includes("--api-only")) {
     run(["scripts/check-api-compatibility.mjs"]);
+  } else if (process.argv.includes("--messages-only")) {
+    run(["scripts/check-message-sidebar.mjs"]);
   } else if (process.argv.includes("--operation-previews")) {
     run(["scripts/check-operation-previews.mjs"]);
   } else if (process.argv.includes("--accounts-only")) {

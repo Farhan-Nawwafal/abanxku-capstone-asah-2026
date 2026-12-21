@@ -19,6 +19,65 @@ const page = await context.newPage();
 const report = [],
   errors = [];
 page.on("pageerror", (error) => errors.push(error.message));
+
+async function compactButton(dialog, name) {
+  const button = dialog.getByRole("button", { name, exact: true });
+  await expect(button).toHaveAttribute("type", "button");
+  await expect(button).toHaveAttribute("title", name);
+  await expect(button).toHaveText("");
+  await expect(button.locator('svg[aria-hidden="true"]')).toHaveCount(1);
+  await expect(button.locator("svg")).toHaveAttribute("width", "16");
+  await expect(button).toBeInViewport({ ratio: 1 });
+  const { width, height } = await button.boundingBox();
+  assert.ok(
+    height >= 32 && height <= 36 && height === width,
+    `${name} harus ringkas dan mudah ditekan (${width} × ${height}).`,
+  );
+  return button;
+}
+
+async function cancelAndRetry(dialog, input, send, history) {
+  const prompt = "Bagaimana cuaca hari ini?";
+  const endpoint = "**/api/v1/assistant";
+  const pending = Promise.withResolvers();
+  let intercepted;
+  await page.route(
+    endpoint,
+    async (route) => {
+      intercepted = route.request().postDataJSON().prompt;
+      await pending.promise;
+      await route.abort("aborted");
+    },
+    { times: 1 },
+  );
+  try {
+    await input.fill(prompt);
+    await input.press("Enter");
+    await expect.poll(() => intercepted).toBe(prompt);
+    await expect(history).toBeDisabled();
+    const stop = await compactButton(dialog, "Berhenti menunggu");
+    await stop.click();
+    await expect(stop).toHaveCount(0);
+    await expect(input).toBeFocused();
+    await expect(input).toHaveValue(prompt);
+    await expect(send).toBeEnabled();
+    await expect(history).toBeEnabled();
+  } finally {
+    pending.resolve();
+  }
+  // Only the cancelled request was intercepted. Retry against the fixture.
+  const [reply] = await Promise.all([
+    page.waitForResponse(endpoint),
+    input.press("Enter"),
+  ]);
+  assert.equal(reply.request().postDataJSON().prompt, prompt);
+  assert.equal(reply.status(), 200);
+  await expect(
+    dialog.locator(".chat-bubble.user").getByText(prompt),
+  ).toHaveCount(1);
+  await expect(dialog.getByRole("alert")).toHaveCount(0);
+}
+
 await fs.mkdir(".work/qa", { recursive: true });
 try {
   assert.equal(
@@ -33,6 +92,14 @@ try {
     ).status(),
     200,
   );
+  await page.addInitScript(() => {
+    window.testNotes = [];
+    const start = OscillatorNode.prototype.start;
+    OscillatorNode.prototype.start = function (...args) {
+      window.testNotes.push(Math.round(this.frequency.value));
+      return start.apply(this, args);
+    };
+  });
   await page.goto(base + "/dashboard");
   for (const theme of ["clear", "tinted"]) {
     if (theme === "tinted")
@@ -65,6 +132,14 @@ try {
         path: `${previews}/message-sidebar-${theme}-${width}.png`,
         caret: "initial",
       });
+      const sound = await compactButton(inbox, "Coba nada");
+      await page.evaluate(() => {
+        window.testNotes = [];
+      });
+      await sound.click();
+      await expect
+        .poll(() => page.evaluate(() => window.testNotes))
+        .toEqual([523, 659]);
       await page.keyboard.press("Escape");
       await expect(bell).toBeFocused();
       await trigger.click();
@@ -100,8 +175,25 @@ try {
         await page.screenshot({
           path: `${previews}/asisten-bengkel-restok-${width}.png`,
         });
-      await input.fill("Bagaimana cuaca hari ini?");
-      await input.press("Enter");
+      const history = await compactButton(dialog, "Riwayat jawaban");
+      await history.click();
+      await expect(
+        dialog.getByRole("heading", { name: "Riwayat jawaban" }),
+      ).toBeFocused();
+      const saved = dialog.getByRole("region", { name: "Jawaban tersimpan" });
+      await expect(
+        saved
+          .getByRole("searchbox")
+          .or(
+            saved.getByText("Belum ada jawaban layanan model yang tersimpan."),
+          ),
+      ).toBeVisible();
+      await dialog
+        .getByRole("button", { name: "Kembali", exact: true })
+        .click();
+      await expect(input).toBeFocused();
+      await expect(dialog.locator(".chat-bubble")).toHaveCount(2);
+      await cancelAndRetry(dialog, input, send, history);
       await expect(dialog.locator(".chat-bubble")).toHaveCount(4);
       await expect(
         dialog.getByText("Di luar konteks", { exact: true }),
@@ -132,11 +224,41 @@ try {
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(trigger).toBeFocused();
+      if (captureChat) {
+        await trigger.click();
+        // Hold the real request for a stable image of the waiting state.
+        const resume = Promise.withResolvers();
+        await page.route("**/api/v1/assistant", async (route) => {
+          await resume.promise;
+          await route.continue();
+        }, { times: 1 });
+        try {
+          await input.fill("Bagaimana menentukan jumlah restok?");
+          await input.press("Enter");
+          await compactButton(dialog, "Berhenti menunggu");
+          await page.screenshot({
+            path: `${previews}/asisten-bengkel-menunggu-${width}.png`,
+          });
+        } finally {
+          resume.resolve();
+        }
+        const answer = dialog.locator(".guide-text");
+        await expect(answer).toContainText("15 botol");
+        await expect(answer).not.toContainText(/"\w+"\s*:/);
+        await expect(answer.locator("strong")).toContainText("Contoh");
+        await page.screenshot({
+          path: `${previews}/asisten-bengkel-panduan-restok-${width}.png`,
+        });
+        await page.keyboard.press("Escape");
+        await expect(trigger).toBeFocused();
+      }
       report.push({
         theme,
         width,
         sidebar: true,
-        messages: 4,
+        messages: captureChat ? 6 : 4,
+        compactActions: true,
+        guide: captureChat,
         keyboard: true,
         violations: 0,
         overflow: 0,

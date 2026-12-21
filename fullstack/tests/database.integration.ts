@@ -1657,11 +1657,15 @@ test("riwayat GenAI terbatas pada akun, peran, dan masa simpan jawaban", async (
       status: "ACTIVE",
     },
   });
+  const legacyAnswer = JSON.stringify({
+    answer: "Periksa stok minimum dan titik pesan ulang.",
+    limitation: "Periksa stok di aplikasi atau Firestore.",
+  });
   t.mock.method(globalThis, "fetch", async () =>
     Response.json({
       mode: "gemini_rag",
       in_scope: true,
-      answer: "Periksa stok minimum.",
+      answer: legacyAnswer,
       intent: "restock_recommendation",
       confidence: 0.94,
       prompt_version: "btjm-assistant-v1.0",
@@ -1678,12 +1682,24 @@ test("riwayat GenAI terbatas pada akun, peran, dan masa simpan jawaban", async (
   assert.equal(rows.length, 1);
   assert.equal(rows[0].topic, "Rekomendasi pengadaan");
   assert.equal(rows[0].answer, result.answer);
+  assert.match(result.answer, /15 botol/);
+  assert.doesNotMatch(result.answer, /[{}]|Firestore|limitation/);
   assert.equal(rows[0].mode, "gemini_rag");
   const id = rows[0].id;
   const stored = await withRowActor(user.id, (tx) =>
     tx.modelJob.findUniqueOrThrow({ where: { id } }),
   );
   assert.doesNotMatch(JSON.stringify(stored), /prompt|context|example.test|internal|hidden/);
+  assert.equal((stored.output as { answer: string }).answer, result.answer);
+  const oldOutput = { version: "1", modelVersion: "gemini_rag", answer: legacyAnswer, findings: [] };
+  await withRowActor(user.id, (tx) =>
+    tx.modelJob.update({ where: { id }, data: { output: oldOutput } }),
+  );
+  assert.equal((await assistantHistory(user.id))[0].answer, result.answer);
+  const unchanged = await withRowActor(user.id, (tx) =>
+    tx.modelJob.findUniqueOrThrow({ where: { id } }),
+  );
+  assert.deepEqual(unchanged.output, oldOutput);
   assert.ok(!(await assistantHistory(owner)).some((row) => row.id === id));
   await assert.rejects(assistantResult(user.id, id), { status: 404 });
   await db.user.update({ where: { id: user.id }, data: { role: "OWNER" } });

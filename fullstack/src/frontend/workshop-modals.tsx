@@ -7,6 +7,7 @@ import {
   MapPin,
   ArrowRight,
   History,
+  CircleStop,
   Send,
   Sparkles,
   Printer,
@@ -20,7 +21,7 @@ import {
 import { useWorkshop, type ModalRequest } from "./workshop";
 import { ProductModal } from "./product-modal";
 import { RackMap } from "./rack-map";
-import { AssistantHistory } from "./assistant-history";
+import { AssistantHistory, GuideText } from "./assistant-history";
 import { productSuggestions } from "@/lib/stock-locations";
 import { CashCloseReview } from "./operations-review";
 import { PaymentCheck } from "./checkout-check";
@@ -40,6 +41,7 @@ import {
   DateInput,
   Modal,
   Button,
+  CompactIconButton,
   Field,
   FormError,
   Badge,
@@ -1468,12 +1470,16 @@ export function Assistant() {
                   {sourceLabels[m.mode] ?? "Di luar konteks"}
                 </Badge>
               )}
-              <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>
-                {m.text}
-              </p>
+              {m.mode === "guide" || m.mode === "gemini_rag" || m.mode === "rag_fallback" ? (
+                <GuideText text={m.text} />
+              ) : (
+                <p className={m.mode ? "mt-2 whitespace-pre-line" : ""}>
+                  {m.text}
+                </p>
+              )}
               {m.source && (
                 <small className="muted mt-2 block">
-                  Rujukan · {m.source}. Periksa angka terkini di aplikasi.
+                  Rujukan · {m.source}
                 </small>
               )}
               {m.showStock && <StockAttention />}
@@ -1486,10 +1492,12 @@ export function Assistant() {
           ))}
           {busy && (
             <p className="chat-pending flex-wrap" role="status">
-              <span /> Sedang menyiapkan ringkasan…
-              <Button type="button" onClick={stopWaiting}>
-                Berhenti menunggu
-              </Button>
+              <span /> Menyiapkan jawaban…
+              <CompactIconButton
+                icon={CircleStop}
+                label="Berhenti menunggu"
+                onClick={stopWaiting}
+              />
             </p>
           )}
         </div>
@@ -1583,17 +1591,12 @@ export function Assistant() {
         </Button>
       </form>
       <div className="flex shrink-0 items-center gap-3">
-        <button
-          type="button"
-          aria-label="Riwayat jawaban"
-          title="Riwayat jawaban"
-          className="button secondary"
+        <CompactIconButton
+          icon={History}
+          label="Riwayat jawaban"
           disabled={busy}
           onClick={() => setHistoryOpen(true)}
-        >
-          <History size={16} aria-hidden />
-          <span className="hidden sm:inline">Riwayat</span>
-        </button>
+        />
         <p className="small muted text-xs!">
           Asisten tidak mengubah transaksi. Riwayat jawaban model tersedia selama 7 hari.
         </p>

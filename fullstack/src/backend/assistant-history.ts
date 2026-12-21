@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { withRowActor } from "./row-access";
+import { guideAnswer } from "./guide-answer";
 import { modelOutputSchema } from "../lib/model-contract";
 import type { User } from "../lib/types";
 
@@ -131,11 +132,17 @@ export async function assistantHistory(userId: string) {
         !safeAnswer(output.data.answer)
       )
         return [];
+      const { mode, topic } = input.data.history;
+      const answer =
+        mode === "gemini_rag" || mode === "rag_fallback"
+          ? guideAnswer(output.data.answer, topic)
+          : output.data.answer;
+      if (!answer || !safeAnswer(answer)) return [];
       return [
         {
           id: row.id,
           ...input.data.history,
-          answer: output.data.answer,
+          answer,
           finishedAt: row.finishedAt.toISOString(),
         },
       ];

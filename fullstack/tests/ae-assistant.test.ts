@@ -3,6 +3,7 @@ import { once } from "node:events";
 import { createServer } from "node:http";
 import test, { type TestContext } from "node:test";
 import { answerGuide, guideFor } from "../src/backend/assistant-guide";
+import { guideAnswer } from "../src/backend/guide-answer";
 import { requestModel } from "../src/backend/model-service";
 import { dashboardHealth, modelHealth } from "../src/backend/system-health";
 import { streamlitOrigin } from "../src/lib/streamlit";
@@ -110,6 +111,89 @@ test("panduan AE hanya mengirim pertanyaan baku dan mengenali sumber jawaban", a
     top_k: 1,
   });
   assert.doesNotMatch(guide.question, /example/);
+});
+
+test("panduan restok memisahkan jawaban AE dari JSON, catatan teknis dan metadata", async (t) => {
+  service(t);
+  const guide = guideFor("Bagaimana menentukan jumlah restok?", "OWNER");
+  assert.ok(guide);
+  const parts = {
+    answer:
+      "Jumlah restock mempertimbangkan stok minimum, lead time pemasok dan titik pesan ulang. Informasi ini bersumber dari aturan bisnis pada api/model_service.py.",
+    limitation: "Periksa stok aktual melalui aplikasi atau Firestore.",
+    debug: "internal-only",
+  };
+  const json = JSON.stringify(parts, null, 2);
+  for (const answer of [
+    json,
+    parts,
+    "```json\n" + json + "\n```",
+    JSON.stringify(json),
+  ]) {
+    const formatted = guideAnswer(answer, guide.title);
+    assert.ok(formatted);
+    assert.match(formatted, /Jumlah restok.*waktu tunggu pemasok/);
+    assert.match(formatted, /Contoh.*\n.*15 botol/);
+    assert.match(formatted, /Stok & Lokasi/);
+    assert.doesNotMatch(
+      formatted,
+      /answer|limitation|internal|Firestore|model_service|[`{}]/i,
+    );
+    assert.equal(guideAnswer(formatted, guide.title), formatted);
+  }
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ ...reply, answer: json }),
+  );
+  assert.deepEqual(await answerGuide(guide), {
+    mode: reply.mode,
+    source: guide.title,
+    answer: guideAnswer(json, guide.title),
+  });
+});
+
+test("panduan lain mempertahankan catatan yang berguna tanpa contoh restok", () => {
+  const topic = "Prediksi permintaan";
+  assert.equal(
+    guideAnswer(
+      {
+        answer: "**Jawaban:** Periksa **permintaan**.",
+        limitation: "Hasilnya berupa perkiraan.",
+      },
+      topic,
+    ),
+    "Periksa permintaan.\n\nHasilnya berupa perkiraan.",
+  );
+  assert.equal(
+    guideAnswer("Periksa modul Gudang.", topic),
+    "Periksa Stok & Lokasi.",
+  );
+});
+
+test("JSON rusak dan data terlarang setelah diurai kembali ke panduan lokal", async (t) => {
+  service(t);
+  const guide = guideFor("Bagaimana menentukan jumlah restok?", "OWNER");
+  assert.ok(guide);
+  const answers = [
+    '{"answer":"terpotong',
+    '{"answer":42}',
+    { answer: "   " },
+    { answer: "Lihat stok", limitation: ["internal"] },
+    '{ "answer": "g\\u0061ji" }',
+    '{ "answer": "OK", "limitation": "R\\u007050000" }',
+    '{"answer":"https\\u003a//example.test"}',
+    'Berikut hasilnya {"answer":"internal"}',
+    { answer: "Lihat api/model_service.py" },
+    "```json\n{\n```",
+  ];
+  t.mock.method(globalThis, "fetch", async () =>
+    Response.json({ ...reply, answer: answers.shift() }),
+  );
+  for (let remaining = answers.length; remaining > 0; remaining--) {
+    assert.deepEqual(await answerGuide(guide), {
+      mode: "guide",
+      answer: guide.answer,
+    });
+  }
 });
 
 test("kelas pengadaan pada prediksi mingguan harus menyertakan sumber prediksi yang tepat", async (t) => {
