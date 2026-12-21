@@ -36,8 +36,10 @@ async function compactButton(dialog, name) {
   return button;
 }
 
-async function cancelAndRetry(dialog, input, send, history) {
-  const prompt = "Bagaimana cuaca hari ini?";
+async function cancelAndRetry(dialog, input, send, history, previewWidth) {
+  const prompt = previewWidth
+    ? "Bagaimana menentukan jumlah restok?"
+    : "Bagaimana cuaca hari ini?";
   const endpoint = "**/api/v1/assistant";
   const pending = Promise.withResolvers();
   let intercepted;
@@ -56,6 +58,10 @@ async function cancelAndRetry(dialog, input, send, history) {
     await expect.poll(() => intercepted).toBe(prompt);
     await expect(history).toBeDisabled();
     const stop = await compactButton(dialog, "Berhenti menunggu");
+    if (previewWidth)
+      await page.screenshot({
+        path: `${previews}/asisten-bengkel-menunggu-${previewWidth}.png`,
+      });
     await stop.click();
     await expect(stop).toHaveCount(0);
     await expect(input).toBeFocused();
@@ -193,11 +199,34 @@ try {
         .click();
       await expect(input).toBeFocused();
       await expect(dialog.locator(".chat-bubble")).toHaveCount(2);
-      await cancelAndRetry(dialog, input, send, history);
-      await expect(dialog.locator(".chat-bubble")).toHaveCount(4);
-      await expect(
-        dialog.getByText("Di luar konteks", { exact: true }),
-      ).toBeVisible();
+      // The full suite shares one account. Use the retry for the guide
+      // previews too, keeping two real assistant requests per viewport.
+      if (captureChat) {
+        await page.keyboard.press("Escape");
+        await expect(dialog).toHaveCount(0);
+        await trigger.click();
+      }
+      await cancelAndRetry(
+        dialog,
+        input,
+        send,
+        history,
+        captureChat ? width : null,
+      );
+      if (captureChat) {
+        const answer = dialog.locator(".guide-text");
+        await expect(answer).toContainText("15 botol");
+        await expect(answer).not.toContainText(/"\w+"\s*:/);
+        await expect(answer.locator("strong")).toContainText("Contoh");
+        await page.screenshot({
+          path: `${previews}/asisten-bengkel-panduan-restok-${width}.png`,
+        });
+      } else {
+        await expect(dialog.locator(".chat-bubble")).toHaveCount(4);
+        await expect(
+          dialog.getByText("Di luar konteks", { exact: true }),
+        ).toBeVisible();
+      }
       await expect(input).toBeInViewport();
       await expect(send).toBeInViewport();
       const axe = await new AxeBuilder({ page })
@@ -220,43 +249,15 @@ try {
         ),
         0,
       );
-      await expect(stock).toHaveCount(1);
+      await expect(stock).toHaveCount(captureChat ? 0 : 1);
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await expect(trigger).toBeFocused();
-      if (captureChat) {
-        await trigger.click();
-        // Hold the real request for a stable image of the waiting state.
-        const resume = Promise.withResolvers();
-        await page.route("**/api/v1/assistant", async (route) => {
-          await resume.promise;
-          await route.continue();
-        }, { times: 1 });
-        try {
-          await input.fill("Bagaimana menentukan jumlah restok?");
-          await input.press("Enter");
-          await compactButton(dialog, "Berhenti menunggu");
-          await page.screenshot({
-            path: `${previews}/asisten-bengkel-menunggu-${width}.png`,
-          });
-        } finally {
-          resume.resolve();
-        }
-        const answer = dialog.locator(".guide-text");
-        await expect(answer).toContainText("15 botol");
-        await expect(answer).not.toContainText(/"\w+"\s*:/);
-        await expect(answer.locator("strong")).toContainText("Contoh");
-        await page.screenshot({
-          path: `${previews}/asisten-bengkel-panduan-restok-${width}.png`,
-        });
-        await page.keyboard.press("Escape");
-        await expect(trigger).toBeFocused();
-      }
       report.push({
         theme,
         width,
         sidebar: true,
-        messages: captureChat ? 6 : 4,
+        messages: 4,
         compactActions: true,
         guide: captureChat,
         keyboard: true,
